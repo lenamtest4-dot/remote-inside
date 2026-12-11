@@ -51,6 +51,12 @@ import {
   triggerFoxErpPushUserSession,
 } from '../core/transport.js';
 import {
+  ticketSafetyClassifySelectedId,
+  ticketSafetyIsPositiveSafeInt,
+  ticketSafetyParseStrictInt,
+  ticketSafetySanitizeServerMessage,
+} from '../core/ticket-safety.js';
+import {
   buildScanReport,
   createNetworkRecorder,
   extractAjaxSignaturesFromHtml,
@@ -105,17 +111,29 @@ import {
 import {
   DEPLOYMENT_CATALOG_KEYS,
   DEPLOYMENT_ENDPOINTS,
+  buildDeploymentServiceRows,
   canEditDeploymentCameraPhone,
   clearDeploymentTicketMac,
   completeDeploymentTicket,
   fetchDeploymentAssignedEmps,
+  fetchDeploymentAttributeInfo,
+  fetchDeploymentDebtEquipmentInfo,
   fetchDeploymentEContracts,
+  fetchDeploymentEquipmentDebtMac,
+  fetchDeploymentEquipmentHistory,
+  fetchDeploymentEquipmentReimbursement,
   fetchDeploymentEquipments,
+  fetchDeploymentHistoryActivity,
+  fetchDeploymentHistoryAppointment,
+  fetchDeploymentHistoryInOut,
+  fetchDeploymentHistoryReturnResult,
   fetchDeploymentModemMetrics,
+  fetchDeploymentOperatingInfo,
   fetchDeploymentPartnerData,
   fetchDeploymentPayment,
   fetchDeploymentPhones,
   fetchDeploymentTicket,
+  fetchDeploymentTicketDiscussion,
   fetchDeploymentUserInfo,
   filterBlocksByPartner,
   filterEmployeesByBlock,
@@ -138,14 +156,27 @@ import {
   MAINT_DISCUSSION_CODES,
   MAINT_ENDPOINTS,
   addMaintenanceDiscussion,
+  buildMaintenanceBbntViewUrl,
+  buildMaintenanceUrgentReplyPreview,
   canReturnMaintenanceTicketStatus,
   evaluateMaintenanceCameraCloud,
+  fetchMaintenanceAppointmentHistory,
+  fetchMaintenanceAssignHistory,
+  fetchMaintenanceChecklistEs,
+  fetchMaintenanceConnectionInfo,
+  fetchMaintenanceEmployeeInfo,
   fetchMaintenanceErrorCatalog,
+  fetchMaintenanceErrorEquipments,
+  fetchMaintenanceHiFptHistory,
   fetchMaintenanceMaterialCatalogs,
+  fetchMaintenanceOperatingInfo,
   fetchMaintenanceTicket,
   fetchMaintenanceTicketDetail,
+  fetchMaintenanceTicketExtends,
+  fetchMaintenanceUrgentDetail,
   filterAllowedMaintenanceStatuses,
   maintFoldText,
+  maintIsFinalStatusInBacklogs,
   normalizeMaintenanceMaterials,
   parseMaintenanceComboOptions,
   returnMaintenanceTicketStatus,
@@ -317,6 +348,39 @@ function downloadJsonFile(filename, content) {
 }
 
 /**
+ * Sao chép sâu dữ liệu thuần JSON cho snapshot/nháp trước khi chờ bất đồng bộ.
+ */
+function uiTicketClonePlain(value) {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(uiTicketClonePlain);
+  }
+  const out = {};
+  for (const key of Object.keys(value)) {
+    const v = value[key];
+    if (typeof v === 'function' || typeof v === 'symbol') continue;
+    out[key] = uiTicketClonePlain(v);
+  }
+  return out;
+}
+
+/**
+ * Kiểm tra chính xác trạng thái Biên bản điện tử đã ký (Signed), không nhận Unsigned.
+ */
+function uiTicketIsExactEContractSigned(rec) {
+  return String((rec && rec.State) || '').trim().toLowerCase() === 'signed';
+}
+
+/**
+ * Kiểm tra chính xác trạng thái Biên bản điện tử đang chờ ký (Pending).
+ */
+function uiTicketIsExactEContractPending(rec) {
+  return String((rec && rec.State) || '').trim().toLowerCase() === 'pending';
+}
+
+/**
  * Khoi tao va gan giao dien Remote Inside vao rootContainer.
  */
 export function mountRemoteInside({
@@ -405,12 +469,15 @@ export function mountRemoteInside({
     openViews: {},
     viewReloadKeys: {},
     confirmAction: null,
+    confirmGeneration: 0,
     confirmNewMac: '',
+    modemReqSeq: 0,
     modemLoading: false,
     modemError: '',
     modemLoginUrl: '',
     modemInfo: null,
     boxTab: 'replace',
+    boxReqSeq: 0,
     boxLoading: false,
     boxError: '',
     boxLoginUrl: '',
@@ -420,6 +487,9 @@ export function mountRemoteInside({
     boxLogLoading: false,
     boxLogError: '',
     boxLogs: [],
+    oltInitReqSeq: 0,
+    oltListReqSeq: 0,
+    oltContractReqSeq: 0,
     oltLoading: false,
     oltError: '',
     oltLoginUrl: '',
@@ -439,6 +509,7 @@ export function mountRemoteInside({
     oltDetectedInfo: null,
     oltAutoMatched: false,
     oltUserTouched: false,
+    killReqSeq: 0,
     killLoading: false,
     killError: '',
     killLoginUrl: '',
@@ -461,6 +532,15 @@ export function mountRemoteInside({
     bypassEditType: '',
     bypassEditContent: '',
     bypassArmedDelete: '',
+    portContextReqSeq: 0,
+    portBranchReqSeq: 0,
+    portPopReqSeq: 0,
+    portConboxReqSeq: 0,
+    portSlotReqSeq: 0,
+    portHistoryReqSeq: 0,
+    radiusReqSeq: 0,
+    deployReqSeq: 0,
+    maintReqSeq: 0,
     portModalLoading: false,
     portModalError: '',
     portModalLoginUrl: '',
@@ -519,6 +599,25 @@ export function mountRemoteInside({
     deployReasonUnuseCapLan: '0',
     deployBusyAction: '',
     deployArmedAction: '',
+    deployExtrasSeq: 0,
+    deployReassignSeq: 0,
+    deployEquipSeq: 0,
+    deployPaySeq: 0,
+    deployMetricsSeq: 0,
+    deployRevealSeq: 0,
+    deployAttrInfo: null,
+    deployAttrLoading: false,
+    deployAttrSeq: 0,
+    deployLookupKind: 'discussion',
+    deployLookupLoading: false,
+    deployLookupError: '',
+    deployLookupData: {},
+    deployLookupSeq: 0,
+    deployEquipLookupKind: '',
+    deployEquipLookupLoading: false,
+    deployEquipLookupError: '',
+    deployEquipLookupData: {},
+    deployEquipLookupSeq: 0,
     deployUserInfo: null,
     deployReassignLoading: false,
     deployReassignError: '',
@@ -568,6 +667,7 @@ export function mountRemoteInside({
     maintInitAndErrors: [],
     maintErrorCatalog: null,
     maintErrorCatalogLoading: false,
+    maintErrorCatalogError: '',
     maintErrServiceCode: '',
     maintErrInitCode: '',
     maintErrElementCode: '',
@@ -592,6 +692,25 @@ export function mountRemoteInside({
     maintTargetStatus: '1',
     maintBusyKey: '',
     maintArmedAction: '',
+    maintMatCatalogSeq: 0,
+    maintErrCatalogSeq: 0,
+    maintDetailSeq: 0,
+    maintLookupKind: 'appointment',
+    maintLookupLoading: false,
+    maintLookupError: '',
+    maintLookupData: {},
+    maintLookupSeq: 0,
+    maintExtendsData: null,
+    maintExtendsLoading: false,
+    maintExtendsSeq: 0,
+    maintEmpInfoData: null,
+    maintEmpInfoLoading: false,
+    maintEmpInfoError: '',
+    maintEmpInfoSeq: 0,
+    maintBbntOpening: false,
+    maintUrgentReplyDraft: null,
+    maintUrgentReplyPreview: null,
+    maintUrgentPreviewError: '',
     recallLoading: false,
     recallProgress: '',
     recallError: '',
@@ -669,6 +788,68 @@ export function mountRemoteInside({
   );
 
   let pollTimer = null;
+  let ticketOpSeq = 0;
+  let activeDeployOpToken = 0;
+  let activeMaintOpToken = 0;
+  let maintUrgentComposerRenderSeq = 0;
+  const ticketOpRegistry = new Map();
+
+  function isAnyTicketWriteBusy() {
+    if (state.deployBusyAction || state.maintBusyKey) return true;
+    for (const entry of ticketOpRegistry.values()) {
+      if (entry && entry.state === 'in_flight') return true;
+    }
+    return false;
+  }
+
+  function buildTicketScopePrefix(portalKind, contract, objId, supId) {
+    return [
+      String(portalKind || '').trim(),
+      normalizeContractId(contract || ''),
+      ticketSafetyParseStrictInt(objId) || 0,
+      ticketSafetyParseStrictInt(supId) || 0,
+    ].join(':');
+  }
+
+  function buildTicketOpKey(portalKind, contract, objId, supId, actionKey) {
+    return `${buildTicketScopePrefix(portalKind, contract, objId, supId)}:${String(actionKey || '').trim()}`;
+  }
+
+  function getBlockedTicketOpEntry(portalKind, contract, objId, supId) {
+    const cleanContract = normalizeContractId(contract || '');
+    if (!cleanContract || !ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+      return null;
+    }
+    const scopePrefix = buildTicketScopePrefix(portalKind, cleanContract, objId, supId);
+    let unresolved = null;
+    for (const entry of ticketOpRegistry.values()) {
+      if (!entry || entry.ticketPrefix !== scopePrefix) {
+        continue;
+      }
+      if (entry.state === 'in_flight') return entry;
+      if (entry.state === 'unknown' || entry.state === 'partial') {
+        unresolved = entry;
+      }
+    }
+    return unresolved;
+  }
+
+  function buildTicketOpBlockMessage(entry) {
+    if (!entry) return '';
+    const act = entry.actionLabel || entry.actionKey || 'thao tác trước';
+    if (entry.state === 'in_flight') {
+      return `Đang có lệnh "${act}" chờ phản hồi/đối chiếu cho phiếu này. Vui lòng đợi hoàn tất trước khi gửi tiếp.`;
+    }
+    if (entry.state === 'partial') {
+      const doneStep = entry.completedStep ? ` (đã xong: ${entry.completedStep})` : '';
+      const leftStep = entry.remainingStep ? ` (chưa xong: ${entry.remainingStep})` : '';
+      return `Phiếu đang bị khóa ghi trong phiên hiện tại vì "${act}" mới hoàn tất một phần${doneStep}${leftStep}. Bấm Tải lại chỉ để đối chiếu và không tự mở khóa; không tự gửi lại — cần kiểm tra trực tiếp trên phiếu gốc.`;
+    }
+    if (entry.state === 'unknown') {
+      return `Phiếu đang bị khóa ghi trong phiên hiện tại vì kết quả "${act}" trước đó chưa được xác nhận. Bấm Tải lại chỉ để đối chiếu và không tự mở khóa; cần kiểm tra trực tiếp trên phiếu gốc.`;
+    }
+    return '';
+  }
 
   const wrapper = el('div', { className: 'ri-root' });
   const mainLayer = el('div', { className: 'ri-layer-main' });
@@ -1039,12 +1220,29 @@ export function mountRemoteInside({
   }
 
   function setContractValue(val) {
+    if (isAnyTicketWriteBusy() || state.isRunning) return;
     state.contractInput = normalizeContractId(val);
+    if (
+      state.maintUrgentReplyPreview &&
+      normalizeContractId(state.maintUrgentReplyPreview.contract || '') !== state.contractInput
+    ) {
+      state.maintUrgentReplyPreview = null;
+      state.maintUrgentPreviewError = '';
+    }
     setState(STORAGE_KEYS.LAST_CONTRACT, state.contractInput);
     render();
   }
 
   async function handlePasteContract() {
+    if (isAnyTicketWriteBusy() || state.isRunning) return;
+    const startGen = Number(state.confirmGeneration) || 0;
+    const startInput = String(state.contractInput || '');
+    const canApplyPaste = () =>
+      !isAnyTicketWriteBusy() &&
+      !state.isRunning &&
+      !state.confirmAction &&
+      (Number(state.confirmGeneration) || 0) === startGen &&
+      String(state.contractInput || '') === startInput;
     try {
       if (
         isAndroidAppEnv() &&
@@ -1053,6 +1251,7 @@ export function mountRemoteInside({
         typeof window.RemoteInsideNative.readClipboardAsync === 'function'
       ) {
         const asyncText = await readNativeClipboardAsync();
+        if (!canApplyPaste()) return;
         const asyncCleaned = normalizeContractId(asyncText);
         if (asyncCleaned) {
           setContractValue(asyncCleaned);
@@ -1066,6 +1265,7 @@ export function mountRemoteInside({
         typeof window.RemoteInsideNative.readClipboard === 'function'
       ) {
         const nativeText = window.RemoteInsideNative.readClipboard();
+        if (!canApplyPaste()) return;
         const nativeCleaned = normalizeContractId(nativeText);
         if (nativeCleaned) {
           setContractValue(nativeCleaned);
@@ -1074,12 +1274,14 @@ export function mountRemoteInside({
       }
       if (navigator.clipboard && navigator.clipboard.readText) {
         const text = await navigator.clipboard.readText();
+        if (!canApplyPaste()) return;
         const cleaned = normalizeContractId(text);
         if (cleaned) {
           setContractValue(cleaned);
           return;
         }
       }
+      if (!canApplyPaste()) return;
       state.result = {
         status: 'warn',
         title: 'Chưa dán được tự động',
@@ -1087,6 +1289,7 @@ export function mountRemoteInside({
       };
       render();
     } catch {
+      if (!canApplyPaste()) return;
       state.result = {
         status: 'warn',
         title: 'Chưa dán được tự động',
@@ -1097,6 +1300,7 @@ export function mountRemoteInside({
   }
 
   function resetDeployModalState() {
+    activeDeployOpToken = 0;
     state.deployTab = 'overview';
     state.deployLoading = false;
     state.deployError = '';
@@ -1130,6 +1334,25 @@ export function mountRemoteInside({
     state.deployReasonUnuseCapLan = '0';
     state.deployBusyAction = '';
     state.deployArmedAction = '';
+    state.deployExtrasSeq = (Number(state.deployExtrasSeq) || 0) + 1;
+    state.deployReassignSeq = (Number(state.deployReassignSeq) || 0) + 1;
+    state.deployEquipSeq = (Number(state.deployEquipSeq) || 0) + 1;
+    state.deployPaySeq = (Number(state.deployPaySeq) || 0) + 1;
+    state.deployMetricsSeq = (Number(state.deployMetricsSeq) || 0) + 1;
+    state.deployRevealSeq = (Number(state.deployRevealSeq) || 0) + 1;
+    state.deployAttrInfo = null;
+    state.deployAttrLoading = false;
+    state.deployAttrSeq = (Number(state.deployAttrSeq) || 0) + 1;
+    state.deployLookupKind = 'discussion';
+    state.deployLookupLoading = false;
+    state.deployLookupError = '';
+    state.deployLookupData = {};
+    state.deployLookupSeq = (Number(state.deployLookupSeq) || 0) + 1;
+    state.deployEquipLookupKind = '';
+    state.deployEquipLookupLoading = false;
+    state.deployEquipLookupError = '';
+    state.deployEquipLookupData = {};
+    state.deployEquipLookupSeq = (Number(state.deployEquipLookupSeq) || 0) + 1;
     state.deployUserInfo = null;
     state.deployReassignLoading = false;
     state.deployReassignError = '';
@@ -1143,6 +1366,7 @@ export function mountRemoteInside({
   }
 
   function resetMaintModalState() {
+    activeMaintOpToken = 0;
     state.maintTab = 'overview';
     state.maintLoading = false;
     state.maintError = '';
@@ -1182,6 +1406,27 @@ export function mountRemoteInside({
     state.maintInitAndErrors = [];
     state.maintErrorCatalog = null;
     state.maintErrorCatalogLoading = false;
+    state.maintErrorCatalogError = '';
+    state.maintMatCatalogSeq = (Number(state.maintMatCatalogSeq) || 0) + 1;
+    state.maintErrCatalogSeq = (Number(state.maintErrCatalogSeq) || 0) + 1;
+    state.maintDetailSeq = (Number(state.maintDetailSeq) || 0) + 1;
+    state.maintLookupKind = 'appointment';
+    state.maintLookupLoading = false;
+    state.maintLookupError = '';
+    state.maintLookupData = {};
+    state.maintLookupSeq = (Number(state.maintLookupSeq) || 0) + 1;
+    state.maintExtendsData = null;
+    state.maintExtendsLoading = false;
+    state.maintExtendsSeq = (Number(state.maintExtendsSeq) || 0) + 1;
+    state.maintEmpInfoData = null;
+    state.maintEmpInfoLoading = false;
+    state.maintEmpInfoError = '';
+    state.maintEmpInfoSeq = (Number(state.maintEmpInfoSeq) || 0) + 1;
+    state.maintBbntOpening = false;
+    state.maintUrgentReplyDraft = null;
+    state.maintUrgentReplyPreview = null;
+    state.maintUrgentPreviewError = '';
+    maintUrgentComposerRenderSeq += 1;
     state.maintErrServiceCode = '';
     state.maintErrInitCode = '';
     state.maintErrElementCode = '';
@@ -1286,7 +1531,64 @@ export function mountRemoteInside({
   }
 
   function resetConfirmState() {
+    activeDeployOpToken = 0;
+    activeMaintOpToken = 0;
     state.confirmAction = null;
+    state.confirmGeneration = (Number(state.confirmGeneration) || 0) + 1;
+    state.modemReqSeq = (Number(state.modemReqSeq) || 0) + 1;
+    state.boxReqSeq = (Number(state.boxReqSeq) || 0) + 1;
+    state.oltInitReqSeq = (Number(state.oltInitReqSeq) || 0) + 1;
+    state.oltListReqSeq = (Number(state.oltListReqSeq) || 0) + 1;
+    state.oltContractReqSeq = (Number(state.oltContractReqSeq) || 0) + 1;
+    state.killReqSeq = (Number(state.killReqSeq) || 0) + 1;
+    state.portContextReqSeq = (Number(state.portContextReqSeq) || 0) + 1;
+    state.portBranchReqSeq = (Number(state.portBranchReqSeq) || 0) + 1;
+    state.portPopReqSeq = (Number(state.portPopReqSeq) || 0) + 1;
+    state.portConboxReqSeq = (Number(state.portConboxReqSeq) || 0) + 1;
+    state.portSlotReqSeq = (Number(state.portSlotReqSeq) || 0) + 1;
+    state.portHistoryReqSeq = (Number(state.portHistoryReqSeq) || 0) + 1;
+    state.radiusReqSeq = (Number(state.radiusReqSeq) || 0) + 1;
+    state.deployReqSeq = (Number(state.deployReqSeq) || 0) + 1;
+    state.deployExtrasSeq = (Number(state.deployExtrasSeq) || 0) + 1;
+    state.deployReassignSeq = (Number(state.deployReassignSeq) || 0) + 1;
+    state.deployEquipSeq = (Number(state.deployEquipSeq) || 0) + 1;
+    state.deployPaySeq = (Number(state.deployPaySeq) || 0) + 1;
+    state.deployMetricsSeq = (Number(state.deployMetricsSeq) || 0) + 1;
+    state.deployRevealSeq = (Number(state.deployRevealSeq) || 0) + 1;
+    state.deployAttrInfo = null;
+    state.deployAttrLoading = false;
+    state.deployAttrSeq = (Number(state.deployAttrSeq) || 0) + 1;
+    state.deployLookupKind = 'discussion';
+    state.deployLookupLoading = false;
+    state.deployLookupError = '';
+    state.deployLookupData = {};
+    state.deployLookupSeq = (Number(state.deployLookupSeq) || 0) + 1;
+    state.deployEquipLookupKind = '';
+    state.deployEquipLookupLoading = false;
+    state.deployEquipLookupError = '';
+    state.deployEquipLookupData = {};
+    state.deployEquipLookupSeq = (Number(state.deployEquipLookupSeq) || 0) + 1;
+    state.maintReqSeq = (Number(state.maintReqSeq) || 0) + 1;
+    state.maintMatCatalogSeq = (Number(state.maintMatCatalogSeq) || 0) + 1;
+    state.maintErrCatalogSeq = (Number(state.maintErrCatalogSeq) || 0) + 1;
+    state.maintDetailSeq = (Number(state.maintDetailSeq) || 0) + 1;
+    state.maintLookupKind = 'appointment';
+    state.maintLookupLoading = false;
+    state.maintLookupError = '';
+    state.maintLookupData = {};
+    state.maintLookupSeq = (Number(state.maintLookupSeq) || 0) + 1;
+    state.maintExtendsData = null;
+    state.maintExtendsLoading = false;
+    state.maintExtendsSeq = (Number(state.maintExtendsSeq) || 0) + 1;
+    state.maintEmpInfoData = null;
+    state.maintEmpInfoLoading = false;
+    state.maintEmpInfoError = '';
+    state.maintEmpInfoSeq = (Number(state.maintEmpInfoSeq) || 0) + 1;
+    state.maintBbntOpening = false;
+    state.maintUrgentReplyDraft = null;
+    state.maintUrgentReplyPreview = null;
+    state.maintUrgentPreviewError = '';
+    maintUrgentComposerRenderSeq += 1;
     state.confirmNewMac = '';
     state.modemLoading = false;
     state.modemError = '';
@@ -1467,6 +1769,10 @@ export function mountRemoteInside({
   }
 
   async function loadKillSessionsForModal(contractId) {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.killReqSeq) || 0) + 1;
+    state.killReqSeq = reqSeq;
+    const expectedContract = normalizeContractId(contractId || state.contractInput);
     state.killLoading = true;
     state.killError = '';
     state.killLoginUrl = '';
@@ -1476,7 +1782,13 @@ export function mountRemoteInside({
 
     try {
       const res = await fetchInsideOnlineSessions(contractId);
-      if (!state.confirmAction || state.confirmAction.id !== 'kill_session') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'kill_session' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.killReqSeq) || 0) !== reqSeq ||
+        (expectedContract && normalizeContractId(state.contractInput) !== expectedContract)
+      ) {
         return;
       }
       state.killLoading = false;
@@ -1487,7 +1799,12 @@ export function mountRemoteInside({
         state.killLoginUrl = res.loginUrl || '';
       }
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'kill_session') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'kill_session' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.killReqSeq) || 0) !== reqSeq
+      ) {
         return;
       }
       state.killLoading = false;
@@ -1618,12 +1935,125 @@ export function mountRemoteInside({
     state.deployReasonUnuseCapLan = t ? String(t.reasonUnuseCapLan ?? 0) : '0';
   }
 
+  function buildDeployWriteSnapshot() {
+    if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') {
+      return { ok: false, message: 'Cửa sổ phiếu triển khai đã đóng.' };
+    }
+    const summary = state.deploySummary;
+    const ticket = summary && summary.ticket ? summary.ticket : null;
+    if (!summary || !ticket) {
+      return { ok: false, message: 'Thiếu dữ liệu phiếu triển khai đang mở.' };
+    }
+    const loadedContract = normalizeContractId(summary.contract || '');
+    const inputContract = normalizeContractId(state.contractInput || '');
+    if (!loadedContract || !inputContract) {
+      return { ok: false, status: 'contract_mismatch', message: 'Thiếu mã hợp đồng đang nhập hoặc mã hợp đồng xác thực trên phiếu triển khai.' };
+    }
+    if (loadedContract !== inputContract) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        message: `Bị chặn do lệch hợp đồng: đang nhập ${inputContract}, phiếu đang tải ${loadedContract}.`,
+      };
+    }
+    const numObjId = ticketSafetyParseStrictInt(summary.objId);
+    const numSupId = ticketSafetyParseStrictInt(ticket.supId);
+    if (!ticketSafetyIsPositiveSafeInt(numObjId) || !ticketSafetyIsPositiveSafeInt(numSupId)) {
+      return { ok: false, message: 'Thiếu ObjId hoặc SupId hợp lệ của phiếu triển khai.' };
+    }
+    if (ticket.objId !== undefined && ticket.objId !== null && ticketSafetyParseStrictInt(ticket.objId) !== numObjId) {
+      return { ok: false, status: 'contract_mismatch', message: 'ObjId trên dòng phiếu triển khai không khớp ObjId hợp đồng.' };
+    }
+    const ticketRows = Array.isArray(summary.tickets) ? summary.tickets : [];
+    const matchedRows = ticketRows.filter((t) => t && ticketSafetyParseStrictInt(t.supId) === numSupId);
+    if (matchedRows.length !== 1) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        message: matchedRows.length > 1
+          ? `Phát hiện nhiều phiếu triển khai trùng SupId ${numSupId}.`
+          : `Không tìm thấy duy nhất phiếu triển khai SupId ${numSupId}.`,
+      };
+    }
+    return {
+      ok: true,
+      snapshot: {
+        gen: Number(state.confirmGeneration) || 0,
+        reqSeq: Number(state.deployReqSeq) || 0,
+        modalKind: 'deploy_ticket',
+        contract: loadedContract,
+        expectedContract: inputContract,
+        objId: numObjId,
+        supId: numSupId,
+        depCode: String(ticket.depCode || ''),
+        grant: String(state.deployGrant || ''),
+        hash: String(state.deployHash || ''),
+        ticketStatus: Number(ticket.status ?? 0),
+        ticketStatusDesc: String(ticket.statusDesc || ''),
+        ticketCopy: uiTicketClonePlain(ticket),
+        draft: {
+          outDoorReUsed: String(state.deployOutDoorReUsed ?? '0'),
+          descriptionRD: String(state.deployDescriptionRD ?? ''),
+          reasonDelay: String(state.deployReasonDelay ?? '0'),
+          reasonHiFPT: String(state.deployReasonHiFPT ?? '0'),
+          notCompleteWifi: String(state.deployNotCompleteWifi ?? '0'),
+          reasonUnuseCapLan: String(state.deployReasonUnuseCapLan ?? '0'),
+          editingPhoneValue: String(state.deployEditingPhoneValue ?? ''),
+        },
+      },
+    };
+  }
+
+  function isDeploySnapshotCurrent(snap, expectedToken = 0) {
+    if (!snap || !state.confirmAction || state.confirmAction.id !== 'deploy_ticket') return false;
+    if ((Number(state.confirmGeneration) || 0) !== snap.gen) return false;
+    if ((Number(state.deployReqSeq) || 0) !== snap.reqSeq) return false;
+    if (expectedToken > 0 && activeDeployOpToken !== expectedToken) return false;
+    const summary = state.deploySummary;
+    const ticket = summary && summary.ticket ? summary.ticket : null;
+    if (!summary || !ticket) return false;
+    const curLoaded = normalizeContractId(summary.contract || '');
+    const curInput = normalizeContractId(state.contractInput || '');
+    if (!curLoaded || !curInput || curLoaded !== snap.contract || curInput !== snap.contract) return false;
+    if (ticketSafetyParseStrictInt(summary.objId) !== snap.objId) return false;
+    if (ticketSafetyParseStrictInt(ticket.supId) !== snap.supId) return false;
+    if (ticket.objId !== undefined && ticket.objId !== null && ticketSafetyParseStrictInt(ticket.objId) !== snap.objId) {
+      return false;
+    }
+    const ticketRows = Array.isArray(summary.tickets) ? summary.tickets : [];
+    const matchedRows = ticketRows.filter((t) => t && ticketSafetyParseStrictInt(t.supId) === snap.supId);
+    return matchedRows.length === 1;
+  }
+
   async function loadDeployExtrasForModal({ forceReload = false } = {}) {
     const summary = state.deploySummary;
-    if (!summary || !summary.objId) return;
+    const ticket = summary && summary.ticket ? summary.ticket : null;
+    if (!summary || !summary.objId || !ticket || !ticket.supId) return;
     if (!forceReload && state.deployPhones.length > 0 && state.deployEContracts.length > 0) {
       return;
     }
+
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.deployReqSeq) || 0;
+    const expectedExtrasSeq = (Number(state.deployExtrasSeq) || 0) + 1;
+    state.deployExtrasSeq = expectedExtrasSeq;
+    const expectedObjId = ticketSafetyParseStrictInt(summary.objId) || 0;
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId) || 0;
+    const expectedContract = normalizeContractId(summary.contract || '');
+
+    const stillSameContext = () =>
+      Boolean(
+        state.confirmAction &&
+          state.confirmAction.id === 'deploy_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.deployReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.deployExtrasSeq) || 0) === expectedExtrasSeq &&
+          state.deploySummary &&
+          ticketSafetyParseStrictInt(state.deploySummary.objId) === expectedObjId &&
+          normalizeContractId(state.deploySummary.contract || '') === expectedContract &&
+          state.deploySummary.ticket &&
+          ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) === expectedSupId
+      );
 
     state.deployPhonesLoading = true;
     state.deployPhonesError = '';
@@ -1632,21 +2062,20 @@ export function mountRemoteInside({
     renderConfirm();
 
     const grant = state.deployGrant || '';
+    let resultSummary = { ok: false, stale: true, eContractError: '' };
     try {
       const [phoneRes, recRes] = await Promise.all([
         fetchDeploymentPhones({
-          contract: summary.contract,
-          objId: summary.objId,
+          contract: expectedContract,
+          objId: expectedObjId,
           grant,
         }),
         fetchDeploymentEContracts({
-          objId: summary.objId,
+          objId: expectedObjId,
           grant,
         }),
       ]);
-      if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') {
-        return;
-      }
+      if (!stillSameContext()) return { ok: false, stale: true };
 
       state.deployPhonesLoading = false;
       if (phoneRes.status === 'ok') {
@@ -1661,33 +2090,65 @@ export function mountRemoteInside({
       } else {
         state.deployEContractsError = recRes.message || 'Không tải được Biên bản điện tử.';
       }
+      resultSummary = {
+        ok: phoneRes.status === 'ok' && recRes.status === 'ok',
+        stale: false,
+        eContractError: state.deployEContractsError || state.deployPhonesError || '',
+      };
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') {
-        return;
-      }
+      if (!stillSameContext()) return { ok: false, stale: true };
       state.deployPhonesLoading = false;
       state.deployEContractsLoading = false;
-      const errMsg = err && err.message ? err.message : 'Lỗi tải SĐT & Biên bản điện tử.';
+      const errMsg = ticketSafetySanitizeServerMessage(err && err.message, 'Lỗi tải SĐT & Biên bản điện tử.');
       state.deployPhonesError = errMsg;
       state.deployEContractsError = errMsg;
+      resultSummary = { ok: false, stale: false, eContractError: errMsg };
     }
     renderConfirm();
+    return resultSummary;
   }
 
   async function refreshDeployEquipmentsInModal() {
     const summary = state.deploySummary;
     const ticket = summary && summary.ticket ? summary.ticket : null;
-    if (!summary || !summary.objId || !ticket || !ticket.supId) return;
-    const eqRes = await fetchDeploymentEquipments({
-      objId: summary.objId,
-      supId: ticket.supId,
-      grant: state.deployGrant || '',
-    });
-    if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') {
-      return;
-    }
-    if (eqRes.status === 'ok' && eqRes.equipments) {
-      state.deployEquipments = eqRes.equipments;
+    if (!summary || !summary.objId || !ticket || !ticket.supId) return { ok: false, stale: true };
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.deployReqSeq) || 0;
+    const expectedEquipSeq = (Number(state.deployEquipSeq) || 0) + 1;
+    state.deployEquipSeq = expectedEquipSeq;
+    const expectedObjId = ticketSafetyParseStrictInt(summary.objId) || 0;
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId) || 0;
+    const expectedContract = normalizeContractId(summary.contract || '');
+    const stillSameEquipCtx = () =>
+      Boolean(
+        state.confirmAction &&
+          state.confirmAction.id === 'deploy_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.deployReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.deployEquipSeq) || 0) === expectedEquipSeq &&
+          state.deploySummary &&
+          normalizeContractId(state.deploySummary.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.deploySummary.objId) === expectedObjId &&
+          state.deploySummary.ticket &&
+          ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) === expectedSupId
+      );
+    try {
+      const eqRes = await fetchDeploymentEquipments({
+        objId: expectedObjId,
+        supId: expectedSupId,
+        grant: state.deployGrant || '',
+      });
+      if (!stillSameEquipCtx()) {
+        return { ok: false, stale: true };
+      }
+      if (eqRes && eqRes.status === 'ok' && eqRes.equipments) {
+        state.deployEquipments = eqRes.equipments;
+        return { ok: true };
+      }
+      return { ok: false, message: (eqRes && eqRes.message) || 'Không tải lại được danh sách thiết bị.' };
+    } catch {
+      if (!stillSameEquipCtx()) return { ok: false, stale: true };
+      return { ok: false, message: 'Lỗi tải lại danh sách thiết bị.' };
     }
   }
 
@@ -1695,38 +2156,86 @@ export function mountRemoteInside({
     const summary = state.deploySummary;
     const ticket = summary && summary.ticket ? summary.ticket : null;
     if (!summary || !summary.objId || !ticket || !ticket.supId) return;
-    const payRes = await fetchDeploymentPayment({
-      objId: summary.objId,
-      supId: ticket.supId,
-      grant: state.deployGrant || '',
-    });
-    if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') {
-      return;
-    }
-    if (payRes.status === 'ok') {
-      state.deployPayment = payRes.paymentInfo || null;
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.deployReqSeq) || 0;
+    const expectedPaySeq = (Number(state.deployPaySeq) || 0) + 1;
+    state.deployPaySeq = expectedPaySeq;
+    const expectedObjId = ticketSafetyParseStrictInt(summary.objId) || 0;
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId) || 0;
+    const expectedContract = normalizeContractId(summary.contract || '');
+    try {
+      const payRes = await fetchDeploymentPayment({
+        objId: expectedObjId,
+        supId: expectedSupId,
+        grant: state.deployGrant || '',
+      });
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'deploy_ticket' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.deployReqSeq) || 0) !== expectedReqSeq ||
+        (Number(state.deployPaySeq) || 0) !== expectedPaySeq ||
+        !state.deploySummary ||
+        normalizeContractId(state.deploySummary.contract || '') !== expectedContract ||
+        ticketSafetyParseStrictInt(state.deploySummary.objId) !== expectedObjId ||
+        !state.deploySummary.ticket ||
+        ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) !== expectedSupId
+      ) {
+        return;
+      }
+      if (payRes && payRes.status === 'ok') {
+        state.deployPayment = payRes.paymentInfo || null;
+      }
+    } catch {
+      // ignore non-critical payment reload error on view switch
     }
   }
 
   async function refreshDeployMetricsInModal() {
+    if (isAnyTicketWriteBusy()) return;
     const summary = state.deploySummary;
-    if (!summary || !summary.contract) return;
+    const ticket = summary && summary.ticket ? summary.ticket : null;
+    if (!summary || !summary.contract || !ticket) return;
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.deployReqSeq) || 0;
+    const expectedMetricsSeq = (Number(state.deployMetricsSeq) || 0) + 1;
+    state.deployMetricsSeq = expectedMetricsSeq;
+    const expectedContract = normalizeContractId(summary.contract);
+    const expectedObjId = ticketSafetyParseStrictInt(summary.objId) || 0;
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId) || 0;
+    const stillSameMetricsCtx = () =>
+      Boolean(
+        state.confirmAction &&
+          state.confirmAction.id === 'deploy_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.deployReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.deployMetricsSeq) || 0) === expectedMetricsSeq &&
+          state.deploySummary &&
+          normalizeContractId(state.deploySummary.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.deploySummary.objId) === expectedObjId &&
+          state.deploySummary.ticket &&
+          ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) === expectedSupId
+      );
     state.deployNotice = 'Đang làm mới thông số kết nối NET…';
     state.deployNoticeTone = 'info';
     renderConfirm();
-    const res = await fetchDeploymentModemMetrics({
-      contract: summary.contract,
-      grant: state.deployGrant || '',
-    });
-    if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') {
-      return;
-    }
-    if (res.status === 'ok' && res.data) {
-      state.deployModemMetrics = res.data;
-      state.deployNotice = 'Đã cập nhật thông số kết nối NET mới nhất.';
-      state.deployNoticeTone = 'ok';
-    } else {
-      state.deployNotice = res.message || 'Không làm mới được thông số kết nối NET.';
+    try {
+      const res = await fetchDeploymentModemMetrics({
+        contract: expectedContract,
+        grant: state.deployGrant || '',
+      });
+      if (!stillSameMetricsCtx()) return;
+      if (res.status === 'ok' && res.data) {
+        state.deployModemMetrics = res.data;
+        state.deployNotice = 'Đã cập nhật thông số kết nối NET mới nhất.';
+        state.deployNoticeTone = 'ok';
+      } else {
+        state.deployNotice = res.message || 'Không làm mới được thông số kết nối NET.';
+        state.deployNoticeTone = 'error';
+      }
+    } catch {
+      if (!stillSameMetricsCtx()) return;
+      state.deployNotice = 'Không làm mới được thông số kết nối NET.';
       state.deployNoticeTone = 'error';
     }
     renderConfirm();
@@ -1777,6 +2286,30 @@ export function mountRemoteInside({
       return;
     }
 
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.deployReqSeq) || 0;
+    const expectedReassignSeq = (Number(state.deployReassignSeq) || 0) + 1;
+    state.deployReassignSeq = expectedReassignSeq;
+    const expectedContract = normalizeContractId(summary.contract || '');
+    const expectedObjId = ticketSafetyParseStrictInt(summary.objId) || 0;
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId) || 0;
+    const frozenTicket = uiTicketClonePlain(ticket);
+    const frozenSummary = { ...uiTicketClonePlain(summary), ticket: frozenTicket };
+
+    const stillSameReassignContext = () =>
+      Boolean(
+        state.confirmAction &&
+          state.confirmAction.id === 'deploy_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.deployReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.deployReassignSeq) || 0) === expectedReassignSeq &&
+          state.deploySummary &&
+          normalizeContractId(state.deploySummary.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.deploySummary.objId) === expectedObjId &&
+          state.deploySummary.ticket &&
+          ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) === expectedSupId
+      );
+
     state.deployReassignLoading = true;
     state.deployReassignError = '';
     renderConfirm();
@@ -1786,7 +2319,7 @@ export function mountRemoteInside({
       let userInfo = state.deployUserInfo;
       if (!userInfo || forceReload) {
         const userRes = await fetchDeploymentUserInfo({ grant });
-        if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') return;
+        if (!stillSameReassignContext()) return;
         if (userRes.status === 'ok' && userRes.userInfo) {
           userInfo = userRes.userInfo;
           state.deployUserInfo = userInfo;
@@ -1803,9 +2336,9 @@ export function mountRemoteInside({
       const locs = userInfo && Array.isArray(userInfo.locations) ? userInfo.locations : [];
       const userLocId = userInfo ? userInfo.locationId : 0;
       const targetLocationId = locationIdOverride
-        ? Number(locationIdOverride)
+        ? ticketSafetyParseStrictInt(locationIdOverride) || 0
         : Number(state.deployReassignLocationId || 0) ||
-          resolveDefaultDeploymentLocationId(ticket, summary, locs, userLocId);
+          resolveDefaultDeploymentLocationId(frozenTicket, frozenSummary, locs, userLocId);
 
       state.deployReassignLocationId = targetLocationId ? String(targetLocationId) : '';
       state.deployReassignPartnerData = null;
@@ -1817,7 +2350,7 @@ export function mountRemoteInside({
         locationId: targetLocationId,
         grant,
       });
-      if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') return;
+      if (!stillSameReassignContext()) return;
       state.deployReassignLoading = false;
 
       if (partnerRes.status !== 'ok') {
@@ -1828,22 +2361,53 @@ export function mountRemoteInside({
         }
       } else {
         state.deployReassignPartnerData = partnerRes.partnerData || null;
-        applyDefaultDeployReassignSelection(state.deployReassignPartnerData, ticket);
+        applyDefaultDeployReassignSelection(state.deployReassignPartnerData, frozenTicket);
       }
-    } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') return;
+    } catch {
+      if (!stillSameReassignContext()) return;
       state.deployReassignLoading = false;
-      state.deployReassignError =
-        err && err.message ? err.message : 'Lỗi tải dữ liệu Phân tuyến KTV.';
+      state.deployReassignError = 'Lỗi tải dữ liệu Phân tuyến KTV.';
     }
     renderConfirm();
   }
 
   async function switchDeployTicketSupId(nextSupId) {
+    if (isAnyTicketWriteBusy()) return;
     const summary = state.deploySummary;
     if (!summary || !Array.isArray(summary.tickets)) return;
-    const target = summary.tickets.find((t) => String(t.supId) === String(nextSupId));
-    if (!target) return;
+    const parsedSupId = ticketSafetyParseStrictInt(nextSupId);
+    if (!ticketSafetyIsPositiveSafeInt(parsedSupId)) return;
+    const matched = summary.tickets.filter(
+      (t) => t && ticketSafetyParseStrictInt(t.supId) === parsedSupId
+    );
+    if (matched.length !== 1) return;
+    const target = matched[0];
+    if (summary.ticket && ticketSafetyParseStrictInt(summary.ticket.supId) === parsedSupId) return;
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.deployReqSeq) || 0) + 1;
+    state.deployReqSeq = reqSeq;
+    state.deployExtrasSeq = (Number(state.deployExtrasSeq) || 0) + 1;
+    state.deployReassignSeq = (Number(state.deployReassignSeq) || 0) + 1;
+    state.deployEquipSeq = (Number(state.deployEquipSeq) || 0) + 1;
+    state.deployPaySeq = (Number(state.deployPaySeq) || 0) + 1;
+    state.deployMetricsSeq = (Number(state.deployMetricsSeq) || 0) + 1;
+    state.deployRevealSeq = (Number(state.deployRevealSeq) || 0) + 1;
+    state.deployAttrInfo = null;
+    state.deployAttrLoading = false;
+    state.deployAttrSeq = (Number(state.deployAttrSeq) || 0) + 1;
+    state.deployLookupLoading = false;
+    state.deployLookupError = '';
+    state.deployLookupData = {};
+    state.deployLookupSeq = (Number(state.deployLookupSeq) || 0) + 1;
+    state.deployEquipLookupLoading = false;
+    state.deployEquipLookupError = '';
+    state.deployEquipLookupData = {};
+    state.deployEquipLookupSeq = (Number(state.deployEquipLookupSeq) || 0) + 1;
+    state.deployPhonesLoading = false;
+    state.deployEContractsLoading = false;
+    state.deployReassignLoading = false;
+    state.deployEquipments = { importItems: [], revokeItems: [], macCount: 0 };
+    state.deployPayment = null;
     state.deploySummary = { ...summary, ticket: target };
     state.deployNotice = '';
     state.deployArmedAction = '';
@@ -1859,28 +2423,391 @@ export function mountRemoteInside({
     }
     renderConfirm();
     await Promise.all([refreshDeployEquipmentsInModal(), refreshDeployPaymentInModal()]);
-    if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') return;
+    if (
+      !state.confirmAction ||
+      state.confirmAction.id !== 'deploy_ticket' ||
+      (Number(state.confirmGeneration) || 0) !== expectedGen ||
+      (Number(state.deployReqSeq) || 0) !== reqSeq ||
+      !state.deploySummary ||
+      !state.deploySummary.ticket ||
+      ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) !== parsedSupId
+    ) {
+      return;
+    }
     if (state.deployTab === 'reassign' && !state.deployReassignPartnerData) {
       loadDeployReassignData({ forceReload: true });
+      return;
+    }
+    if (state.deployTab === 'history') {
+      loadDeployLookupSection(state.deployLookupKind || 'discussion', { forceReload: true });
+      return;
+    }
+    if (state.deployTab === 'equipment' && state.deployEquipLookupKind) {
+      loadDeployEquipLookupSection(state.deployEquipLookupKind, { forceReload: true });
       return;
     }
     renderConfirm();
   }
 
+  /**
+   * Nạp thông tin thuộc tính phiếu TK (chỉ đọc) với guard ngữ cảnh/sequence.
+   */
+  async function loadDeployAttributeInfoInModal({ forceReload = false } = {}) {
+    if (isAnyTicketWriteBusy()) return;
+    const summary = state.deploySummary;
+    const ticket = summary && summary.ticket ? summary.ticket : null;
+    if (!summary || !ticket) return;
+    const expectedContract = normalizeContractId(summary.contract || '');
+    const expectedObjId = ticketSafetyParseStrictInt(summary.objId);
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId);
+    if (
+      !expectedContract ||
+      !ticketSafetyIsPositiveSafeInt(expectedObjId) ||
+      !ticketSafetyIsPositiveSafeInt(expectedSupId)
+    ) {
+      return;
+    }
+    if (!forceReload && state.deployAttrInfo) return;
+
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.deployReqSeq) || 0;
+    const attrSeq = (Number(state.deployAttrSeq) || 0) + 1;
+    state.deployAttrSeq = attrSeq;
+    const stillSameAttrCtx = () =>
+      Boolean(
+        !isAnyTicketWriteBusy() &&
+          state.confirmAction &&
+          state.confirmAction.id === 'deploy_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.deployReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.deployAttrSeq) || 0) === attrSeq &&
+          state.deploySummary &&
+          normalizeContractId(state.deploySummary.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.deploySummary.objId) === expectedObjId &&
+          state.deploySummary.ticket &&
+          ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) === expectedSupId
+      );
+
+    state.deployAttrLoading = true;
+    renderConfirm();
+    try {
+      const res = await fetchDeploymentAttributeInfo({
+        objId: expectedObjId,
+        supId: expectedSupId,
+        grant: state.deployGrant || '',
+      });
+      if (!stillSameAttrCtx()) return;
+      state.deployAttrLoading = false;
+      if (res && res.status === 'ok' && res.data) {
+        state.deployAttrInfo = res.data;
+      } else {
+        state.deployNotice = (res && res.message) || 'Không tải được thuộc tính phiếu.';
+        state.deployNoticeTone = 'warn';
+      }
+    } catch {
+      if (!stillSameAttrCtx()) return;
+      state.deployAttrLoading = false;
+      state.deployNotice = 'Lỗi tải thuộc tính phiếu.';
+      state.deployNoticeTone = 'warn';
+    }
+    renderConfirm();
+  }
+
+  /**
+   * Tải các bảng tra cứu lịch sử / ghi chú chỉ đọc trên phiếu TK với guard sequence chống race.
+   */
+  async function loadDeployLookupSection(kind = 'discussion', { forceReload = false } = {}) {
+    if (isAnyTicketWriteBusy()) return;
+    const validKinds = ['discussion', 'appointment', 'assignment', 'activity', 'return_result', 'operating'];
+    const cleanKind = validKinds.includes(kind) ? kind : 'discussion';
+    state.deployLookupKind = cleanKind;
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.deployReqSeq) || 0;
+    const lookupSeq = (Number(state.deployLookupSeq) || 0) + 1;
+    state.deployLookupSeq = lookupSeq;
+    state.deployLookupLoading = false;
+    state.deployLookupError = '';
+
+    const summary = state.deploySummary;
+    const ticket = summary && summary.ticket ? summary.ticket : null;
+    const expectedContract = summary ? normalizeContractId(summary.contract || '') : '';
+    const startInputContract = normalizeContractId(state.contractInput || '');
+    const expectedObjId = summary ? ticketSafetyParseStrictInt(summary.objId) : null;
+    const expectedSupId = ticket ? ticketSafetyParseStrictInt(ticket.supId) : null;
+    const ticketObjMismatch = Boolean(
+      ticket &&
+        ticket.objId !== undefined &&
+        ticket.objId !== null &&
+        ticketSafetyParseStrictInt(ticket.objId) !== expectedObjId
+    );
+    if (
+      !summary ||
+      !ticket ||
+      !expectedContract ||
+      (startInputContract && startInputContract !== expectedContract) ||
+      !ticketSafetyIsPositiveSafeInt(expectedObjId) ||
+      !ticketSafetyIsPositiveSafeInt(expectedSupId) ||
+      ticketObjMismatch
+    ) {
+      state.deployLookupData = {};
+      renderConfirm();
+      return;
+    }
+    if (!forceReload && state.deployLookupData && state.deployLookupData[cleanKind] !== undefined) {
+      renderConfirm();
+      return;
+    }
+
+    const stillSameLookupCtx = () =>
+      Boolean(
+        !isAnyTicketWriteBusy() &&
+          state.confirmAction &&
+          state.confirmAction.id === 'deploy_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.deployReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.deployLookupSeq) || 0) === lookupSeq &&
+          state.deployLookupKind === cleanKind &&
+          normalizeContractId(state.contractInput || '') === startInputContract &&
+          state.deploySummary &&
+          normalizeContractId(state.deploySummary.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.deploySummary.objId) === expectedObjId &&
+          state.deploySummary.ticket &&
+          ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) === expectedSupId &&
+          (state.deploySummary.ticket.objId === undefined ||
+            state.deploySummary.ticket.objId === null ||
+            ticketSafetyParseStrictInt(state.deploySummary.ticket.objId) === expectedObjId)
+      );
+
+    const stillOwnsLookupRequest = () =>
+      Boolean(
+        state.confirmAction &&
+          state.confirmAction.id === 'deploy_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.deployReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.deployLookupSeq) || 0) === lookupSeq &&
+          state.deployLookupKind === cleanKind
+      );
+
+    state.deployLookupLoading = true;
+    state.deployLookupError = '';
+    renderConfirm();
+
+    const grant = state.deployGrant || '';
+    const deployLookupFetchers = {
+      discussion: () => fetchDeploymentTicketDiscussion({ objId: expectedObjId, supId: expectedSupId, grant }),
+      appointment: () =>
+        fetchDeploymentHistoryAppointment({
+          contract: expectedContract,
+          objId: expectedObjId,
+          supId: expectedSupId,
+          grant,
+        }),
+      assignment: () =>
+        fetchDeploymentHistoryInOut({
+          contract: expectedContract,
+          objId: expectedObjId,
+          supId: expectedSupId,
+          status: ticket.status,
+          grant,
+        }),
+      activity: () => fetchDeploymentHistoryActivity({ objId: expectedObjId, supId: expectedSupId, grant }),
+      return_result: () => fetchDeploymentHistoryReturnResult({ objId: expectedObjId, supId: expectedSupId, grant }),
+      operating: () =>
+        fetchDeploymentOperatingInfo({
+          contract: expectedContract,
+          objId: expectedObjId,
+          supId: expectedSupId,
+          status: ticket.status,
+          grant,
+        }),
+    };
+    let shouldRender = false;
+    try {
+      const res = await deployLookupFetchers[cleanKind]();
+      if (!stillSameLookupCtx()) return;
+      if (res && res.status === 'ok') {
+        state.deployLookupData = { ...(state.deployLookupData || {}), [cleanKind]: res.data };
+      } else {
+        state.deployLookupError = (res && res.message) || 'Không tải được dữ liệu lịch sử phiếu.';
+      }
+      shouldRender = true;
+    } catch {
+      if (!stillSameLookupCtx()) return;
+      state.deployLookupError = 'Lỗi tải dữ liệu lịch sử phiếu.';
+      shouldRender = true;
+    } finally {
+      if (stillOwnsLookupRequest() && state.deployLookupLoading) {
+        state.deployLookupLoading = false;
+        shouldRender = true;
+      }
+      if (shouldRender) {
+        renderConfirm();
+      }
+    }
+  }
+
+  /**
+   * Tải các hộp tra cứu vật tư chỉ đọc trên phiếu TK (Lịch sử VT, MAC tạm ứng, VT nợ, Hoàn ứng).
+   */
+  async function loadDeployEquipLookupSection(kind = 'equip_history', { forceReload = false } = {}) {
+    if (isAnyTicketWriteBusy()) return;
+    const cleanKind = ['equip_history', 'debt_mac', 'debt_equip', 'reimbursement'].includes(kind)
+      ? kind
+      : 'equip_history';
+    state.deployEquipLookupKind = cleanKind;
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.deployReqSeq) || 0;
+    const eqLookupSeq = (Number(state.deployEquipLookupSeq) || 0) + 1;
+    state.deployEquipLookupSeq = eqLookupSeq;
+    state.deployEquipLookupLoading = false;
+    state.deployEquipLookupError = '';
+
+    const summary = state.deploySummary;
+    const ticket = summary && summary.ticket ? summary.ticket : null;
+    const expectedContract = summary ? normalizeContractId(summary.contract || '') : '';
+    const startInputContract = normalizeContractId(state.contractInput || '');
+    const expectedObjId = summary ? ticketSafetyParseStrictInt(summary.objId) : null;
+    const expectedSupId = ticket ? ticketSafetyParseStrictInt(ticket.supId) : null;
+    const ticketObjMismatch = Boolean(
+      ticket &&
+        ticket.objId !== undefined &&
+        ticket.objId !== null &&
+        ticketSafetyParseStrictInt(ticket.objId) !== expectedObjId
+    );
+    if (
+      !summary ||
+      !ticket ||
+      !expectedContract ||
+      (startInputContract && startInputContract !== expectedContract) ||
+      !ticketSafetyIsPositiveSafeInt(expectedObjId) ||
+      !ticketSafetyIsPositiveSafeInt(expectedSupId) ||
+      ticketObjMismatch
+    ) {
+      state.deployEquipLookupData = {};
+      renderConfirm();
+      return;
+    }
+    if (!forceReload && state.deployEquipLookupData && state.deployEquipLookupData[cleanKind] !== undefined) {
+      renderConfirm();
+      return;
+    }
+
+    const accountEmp = String((ticket.mainEmp && ticket.mainEmp.account) || '').trim();
+    const locId = Number(ticket.addressLocationId || summary.locationId || 0);
+    const stillSameEqLookupCtx = () =>
+      Boolean(
+        !isAnyTicketWriteBusy() &&
+          state.confirmAction &&
+          state.confirmAction.id === 'deploy_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.deployReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.deployEquipLookupSeq) || 0) === eqLookupSeq &&
+          state.deployEquipLookupKind === cleanKind &&
+          normalizeContractId(state.contractInput || '') === startInputContract &&
+          state.deploySummary &&
+          normalizeContractId(state.deploySummary.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.deploySummary.objId) === expectedObjId &&
+          state.deploySummary.ticket &&
+          ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) === expectedSupId &&
+          (state.deploySummary.ticket.objId === undefined ||
+            state.deploySummary.ticket.objId === null ||
+            ticketSafetyParseStrictInt(state.deploySummary.ticket.objId) === expectedObjId)
+      );
+
+    const stillOwnsEqLookupRequest = () =>
+      Boolean(
+        state.confirmAction &&
+          state.confirmAction.id === 'deploy_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.deployReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.deployEquipLookupSeq) || 0) === eqLookupSeq &&
+          state.deployEquipLookupKind === cleanKind
+      );
+
+    state.deployEquipLookupLoading = true;
+    state.deployEquipLookupError = '';
+    renderConfirm();
+
+    const grant = state.deployGrant || '';
+    const eqLookupFetchers = {
+      equip_history: () => fetchDeploymentEquipmentHistory({ objId: expectedObjId, supId: expectedSupId, grant }),
+      debt_mac: () =>
+        fetchDeploymentEquipmentDebtMac({
+          accountEmp,
+          locationId: locId,
+          objId: expectedObjId,
+          supId: expectedSupId,
+          grant,
+        }),
+      debt_equip: () =>
+        fetchDeploymentDebtEquipmentInfo({
+          objId: expectedObjId,
+          supId: expectedSupId,
+          insideAccount: accountEmp,
+          grant,
+        }),
+      reimbursement: () => fetchDeploymentEquipmentReimbursement({ objId: expectedObjId, supId: expectedSupId, grant }),
+    };
+    let shouldRender = false;
+    try {
+      const res = await eqLookupFetchers[cleanKind]();
+      if (!stillSameEqLookupCtx()) return;
+      if (res && res.status === 'ok') {
+        state.deployEquipLookupData = { ...(state.deployEquipLookupData || {}), [cleanKind]: res.data };
+      } else {
+        state.deployEquipLookupError = (res && res.message) || 'Không tải được dữ liệu tra cứu vật tư.';
+      }
+      shouldRender = true;
+    } catch {
+      if (!stillSameEqLookupCtx()) return;
+      state.deployEquipLookupError = 'Lỗi tải dữ liệu tra cứu vật tư.';
+      shouldRender = true;
+    } finally {
+      if (stillOwnsEqLookupRequest() && state.deployEquipLookupLoading) {
+        state.deployEquipLookupLoading = false;
+        shouldRender = true;
+      }
+      if (shouldRender) {
+        renderConfirm();
+      }
+    }
+  }
+
   async function loadDeployTicketModal(rawContractId, selectedSupId = 0) {
+    if (isAnyTicketWriteBusy()) return;
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.deployReqSeq) || 0) + 1;
+    state.deployReqSeq = reqSeq;
     const prevTab = state.deployTab || 'overview';
     resetDeployModalState();
     state.deployTab = prevTab;
     state.deployLoading = true;
     renderConfirm();
 
+    const selectedCheck = ticketSafetyClassifySelectedId(selectedSupId);
+    if (!selectedCheck.valid) {
+      state.deployLoading = false;
+      state.deployError = 'Bị chặn: SupId phiếu được chọn không hợp lệ.';
+      renderConfirm();
+      return;
+    }
     const cleanId = normalizeContractId(rawContractId || '');
+    const hadInitialInput = Boolean(cleanId);
+    const startInputContract = normalizeContractId(state.contractInput || '');
+    const parsedSelectedSupId = selectedCheck.value || 0;
     try {
       const res = await fetchDeploymentTicket(cleanId, {
         pageLocation: pageWindow ? pageWindow.location : null,
-        selectedSupId,
+        selectedSupId: parsedSelectedSupId,
       });
-      if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'deploy_ticket' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.deployReqSeq) || 0) !== reqSeq ||
+        isAnyTicketWriteBusy() ||
+        normalizeContractId(state.contractInput || '') !== startInputContract
+      ) {
         return;
       }
       state.deployLoading = false;
@@ -1892,6 +2819,35 @@ export function mountRemoteInside({
         return;
       }
 
+      const loadedContract = normalizeContractId((res.summary && res.summary.contract) || '');
+      if (!loadedContract || (hadInitialInput && loadedContract !== cleanId)) {
+        state.deployError = loadedContract
+          ? `Bị chặn: phiếu tải về thuộc hợp đồng ${loadedContract}, không khớp ${cleanId}.`
+          : 'Bị chặn: phiếu triển khai thiếu mã hợp đồng xác thực.';
+        renderConfirm();
+        return;
+      }
+      if (selectedCheck.hasSelection) {
+        const retTicket = res.summary && res.summary.ticket ? res.summary.ticket : null;
+        const retTickets = res.summary && Array.isArray(res.summary.tickets) ? res.summary.tickets : null;
+        const retSupId = retTicket ? ticketSafetyParseStrictInt(retTicket.supId) : null;
+        const sumObjId = res.summary ? ticketSafetyParseStrictInt(res.summary.objId) : null;
+        const retTicketObjMismatch = Boolean(
+          retTicket &&
+            retTicket.objId !== undefined &&
+            retTicket.objId !== null &&
+            ticketSafetyParseStrictInt(retTicket.objId) !== sumObjId
+        );
+        const listMatchCount = retTickets
+          ? retTickets.filter((t) => t && ticketSafetyParseStrictInt(t.supId) === parsedSelectedSupId).length
+          : 1;
+        if (!retTicket || retSupId !== parsedSelectedSupId || listMatchCount !== 1 || retTicketObjMismatch) {
+          state.deployError = `Bị chặn: phiếu triển khai trả về không khớp duy nhất SupId ${parsedSelectedSupId} đã chọn.`;
+          renderConfirm();
+          return;
+        }
+      }
+
       state.deployTicketUrl = res.ticketUrl || '';
       state.deployHash = res.hash || '';
       state.deployGrant = res.grant || '';
@@ -1901,19 +2857,11 @@ export function mountRemoteInside({
       state.deployPayment = res.paymentInfo || null;
       state.deployModemMetrics = res.modemMetrics || null;
       applyDeployTicketDraftFromSummary(state.deploySummary);
-      if (
-        res.summary &&
-        res.summary.contract &&
-        normalizeContractId(state.contractInput) !== res.summary.contract
-      ) {
-        state.contractInput = res.summary.contract;
-        state.recentContracts = addRecentContract(res.summary.contract);
-      }
       addLog(
         'Inside',
         'Mở phiếu triển khai',
         (res.summary && res.summary.ticket && res.summary.ticket.depCode) ||
-          (res.summary && res.summary.contract) ||
+          loadedContract ||
           cleanId,
         res.mode === 'demo' ? 'demo' : 'ok'
       );
@@ -1923,20 +2871,116 @@ export function mountRemoteInside({
         loadDeployExtrasForModal({ forceReload: true });
       } else if (state.deployTab === 'reassign') {
         loadDeployReassignData({ forceReload: true });
+      } else if (state.deployTab === 'history') {
+        loadDeployLookupSection(state.deployLookupKind || 'discussion', { forceReload: true });
+      } else if (state.deployTab === 'equipment' && state.deployEquipLookupKind) {
+        loadDeployEquipLookupSection(state.deployEquipLookupKind, { forceReload: true });
       }
-    } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') {
+    } catch {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'deploy_ticket' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.deployReqSeq) || 0) !== reqSeq ||
+        normalizeContractId(state.contractInput || '') !== startInputContract
+      ) {
         return;
       }
       state.deployLoading = false;
-      state.deployError = err && err.message ? err.message : 'Lỗi tải Phiếu triển khai.';
+      state.deployError = 'Lỗi tải Phiếu triển khai.';
       state.deployLoginUrl = DEPLOYMENT_ENDPOINTS.foxTicketPage;
       state.deployLoginLabel = 'Mở FOX-ERP';
       renderConfirm();
     }
   }
 
-  async function runDeployMutation({
+  function invalidatePendingTicketLoaders(portalKind) {
+    if (portalKind === 'tk') {
+      state.deployExtrasSeq = (Number(state.deployExtrasSeq) || 0) + 1;
+      state.deployReassignSeq = (Number(state.deployReassignSeq) || 0) + 1;
+      state.deployEquipSeq = (Number(state.deployEquipSeq) || 0) + 1;
+      state.deployPaySeq = (Number(state.deployPaySeq) || 0) + 1;
+      state.deployMetricsSeq = (Number(state.deployMetricsSeq) || 0) + 1;
+      state.deployRevealSeq = (Number(state.deployRevealSeq) || 0) + 1;
+      state.deployAttrSeq = (Number(state.deployAttrSeq) || 0) + 1;
+      state.deployLookupSeq = (Number(state.deployLookupSeq) || 0) + 1;
+      state.deployEquipLookupSeq = (Number(state.deployEquipLookupSeq) || 0) + 1;
+      state.deployPhonesLoading = false;
+      state.deployEContractsLoading = false;
+      state.deployReassignLoading = false;
+      state.deployAttrLoading = false;
+      state.deployLookupLoading = false;
+      state.deployEquipLookupLoading = false;
+      return;
+    }
+    if (portalKind === 'bt') {
+      state.maintDetailSeq = (Number(state.maintDetailSeq) || 0) + 1;
+      state.maintMatCatalogSeq = (Number(state.maintMatCatalogSeq) || 0) + 1;
+      state.maintErrCatalogSeq = (Number(state.maintErrCatalogSeq) || 0) + 1;
+      state.maintLookupSeq = (Number(state.maintLookupSeq) || 0) + 1;
+      state.maintExtendsSeq = (Number(state.maintExtendsSeq) || 0) + 1;
+      state.maintEmpInfoSeq = (Number(state.maintEmpInfoSeq) || 0) + 1;
+      state.maintMatCatalogLoading = false;
+      state.maintErrorCatalogLoading = false;
+      state.maintLookupLoading = false;
+      state.maintExtendsLoading = false;
+      state.maintEmpInfoLoading = false;
+      if (state.maintLookupData && Object.prototype.hasOwnProperty.call(state.maintLookupData, 'urgent')) {
+        const nextLookupData = { ...state.maintLookupData };
+        delete nextLookupData.urgent;
+        state.maintLookupData = nextLookupData;
+      }
+      state.maintUrgentReplyDraft = null;
+      state.maintUrgentReplyPreview = null;
+      state.maintUrgentPreviewError = '';
+      maintUrgentComposerRenderSeq += 1;
+    }
+  }
+
+  function classifyTicketMutationOutcome(res) {
+    const isPartial = Boolean(res && (res.status === 'partial' || res.outcome === 'partial'));
+    if (isPartial) return { kind: 'partial', isDemoOk: false, isLiveOk: false };
+    const isCancelled = Boolean(
+      res && (res.status === 'cancelled' || res.outcome === 'cancelled') && res.mutationAttempted !== true
+    );
+    if (isCancelled) return { kind: 'cancelled', isDemoOk: false, isLiveOk: false };
+    const isDemoOk = Boolean(res && res.status === 'ok' && res.mode === 'demo');
+    const isLiveOk = Boolean(res && res.status === 'ok' && res.mode !== 'demo' && res.outcome === 'succeeded');
+    if (isDemoOk || isLiveOk) return { kind: 'ok', isDemoOk, isLiveOk };
+    const isUnknown = Boolean(
+      !res ||
+        res.status === 'unknown' ||
+        res.outcome === 'unknown' ||
+        (res.status === 'ok' && res.mode !== 'demo' && res.outcome !== 'succeeded') ||
+        (res.mutationAttempted === true && res.outcome !== 'failed')
+    );
+    return { kind: isUnknown ? 'unknown' : 'failed', isDemoOk: false, isLiveOk: false };
+  }
+
+  function settleTicketOpEntry(opEntry, stateName, extra = {}) {
+    opEntry.state = stateName;
+    opEntry.outcome = extra.outcome || stateName;
+    if (extra.completedStep !== undefined) opEntry.completedStep = String(extra.completedStep || '');
+    if (extra.remainingStep !== undefined) opEntry.remainingStep = String(extra.remainingStep || '');
+    opEntry.updatedAt = Date.now();
+  }
+
+  /**
+   * Điều phối vòng đời thao tác ghi phiếu TK/BT theo phiên: khóa đồng thời theo phiếu,
+   * chụp snapshot/nháp bất biến, giữ busy suốt readback + onOk, và cập nhật UI stale-safe.
+   */
+  async function runTicketLifecycleMutation({
+    portalKind,
+    busyField,
+    armedField,
+    noticeField,
+    noticeToneField,
+    loginUrlField,
+    getToken,
+    setToken,
+    buildSnapshot,
+    isSnapshotCurrent,
+    validateSync,
     busyKey,
     pendingText,
     fallbackErr,
@@ -1944,57 +2988,278 @@ export function mountRemoteInside({
     fn,
     onOk,
   }) {
-    const summary = state.deploySummary;
-    const ticket = summary && summary.ticket ? summary.ticket : null;
-    if (!summary || !ticket || state.deployBusyAction) return;
-    state.deployArmedAction = '';
-    state.deployBusyAction = busyKey;
-    state.deployNotice = pendingText;
-    state.deployNoticeTone = 'info';
-    renderConfirm();
+    if (isAnyTicketWriteBusy()) {
+      return {
+        status: 'error',
+        reason: 'write_in_flight',
+        outcome: 'blocked',
+        mutationAttempted: false,
+        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
+      };
+    }
+
+    const snapCheck = buildSnapshot();
+    if (!snapCheck.ok) {
+      state[armedField] = '';
+      state[noticeField] = snapCheck.message || fallbackErr;
+      state[noticeToneField] = 'error';
+      renderConfirm();
+      return {
+        status: snapCheck.status || 'error',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: state[noticeField],
+      };
+    }
+    const snap = snapCheck.snapshot;
+
+    if (typeof validateSync === 'function') {
+      const vErr = validateSync(snap);
+      if (vErr) {
+        state[armedField] = '';
+        state[noticeField] = vErr.message || fallbackErr;
+        state[noticeToneField] = 'error';
+        renderConfirm();
+        return {
+          status: vErr.status || 'validation_error',
+          outcome: 'needs_info',
+          mutationAttempted: false,
+          message: state[noticeField],
+        };
+      }
+    }
+
+    const blockedEntry = getBlockedTicketOpEntry(portalKind, snap.contract, snap.objId, snap.supId);
+    if (blockedEntry) {
+      const blockMsg = buildTicketOpBlockMessage(blockedEntry) || fallbackErr;
+      state[armedField] = '';
+      state[noticeField] = blockMsg;
+      state[noticeToneField] = 'warn';
+      renderConfirm();
+      return {
+        status: blockedEntry.state === 'partial' ? 'partial' : blockedEntry.state === 'unknown' ? 'unknown' : 'error',
+        reason: blockedEntry.state === 'in_flight' ? 'write_in_flight' : `persisted_${blockedEntry.state}`,
+        outcome: blockedEntry.state,
+        mutationAttempted: false,
+        message: blockMsg,
+      };
+    }
+
+    ticketOpSeq += 1;
+    const opToken = ticketOpSeq;
+    setToken(opToken);
+    const ticketPrefix = buildTicketScopePrefix(portalKind, snap.contract, snap.objId, snap.supId);
+    const opKey = buildTicketOpKey(portalKind, snap.contract, snap.objId, snap.supId, busyKey);
+    const opEntry = {
+      key: opKey,
+      ticketPrefix,
+      portalKind,
+      contract: snap.contract,
+      objId: snap.objId,
+      supId: snap.supId,
+      actionKey: busyKey,
+      actionLabel: logAction,
+      token: opToken,
+      state: 'in_flight',
+      outcome: 'in_flight',
+      completedStep: '',
+      remainingStep: '',
+      updatedAt: Date.now(),
+    };
+    ticketOpRegistry.set(opKey, opEntry);
+    invalidatePendingTicketLoaders(portalKind);
+
+    state[armedField] = '';
+    state[busyField] = busyKey;
+    state[noticeField] = pendingText;
+    state[noticeToneField] = 'info';
+    render();
+
+    const isCurrentOp = () => getToken() === opToken && isSnapshotCurrent(snap, opToken);
+    let dispatchPermitted = false;
+    const beforeDispatch = (meta = {}) => {
+      if (!isCurrentOp()) return false;
+      const cur = ticketOpRegistry.get(opKey);
+      if (!cur || cur.token !== opToken || cur.state !== 'in_flight') return false;
+      if (meta && typeof meta === 'object') {
+        if (meta.contract && normalizeContractId(meta.contract) !== snap.contract) return false;
+        if (meta.objId !== undefined && ticketSafetyParseStrictInt(meta.objId) !== snap.objId) return false;
+        if (meta.supId !== undefined && ticketSafetyParseStrictInt(meta.supId) !== snap.supId) return false;
+      }
+      dispatchPermitted = true;
+      return true;
+    };
 
     try {
-      const res = await fn(summary, ticket);
-      if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') return;
-      state.deployBusyAction = '';
-      if (res.status === 'ok') {
-        state.deployNotice = res.message || 'Thao tác thành công.';
-        state.deployNoticeTone = 'ok';
-        addLog('Inside', logAction, ticket.depCode || summary.contract, res.mode === 'demo' ? 'demo' : 'ok');
-        if (onOk) {
-          await onOk(res);
-          if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') return;
+      const res = await fn(snap, beforeDispatch);
+      const outcomeInfo = classifyTicketMutationOutcome(res);
+
+      if (outcomeInfo.kind === 'ok') {
+        const baseOkMsg =
+          (res && res.message) ||
+          (outcomeInfo.isDemoOk ? 'Thao tác thành công (Mô phỏng).' : 'Thao tác đã xác minh thành công.');
+        if (isCurrentOp()) {
+          state[noticeField] = baseOkMsg;
+          state[noticeToneField] = 'ok';
+          addLog(
+            'Inside',
+            logAction,
+            snap.depCode || snap.ticketNo || snap.contract,
+            outcomeInfo.isDemoOk ? 'demo' : 'ok'
+          );
+          if (typeof onOk === 'function') {
+            try {
+              await onOk(res, snap, isCurrentOp);
+            } catch {
+              if (isCurrentOp()) {
+                state[noticeField] = `${baseOkMsg} (Cảnh báo: chưa làm mới được giao diện ngay sau khi lưu. Dữ liệu đã lưu trên máy chủ; hãy bấm Tải lại để đồng bộ.)`;
+                state[noticeToneField] = 'warn';
+              }
+            }
+          }
         }
-      } else {
-        state.deployNotice = res.message || fallbackErr;
-        state.deployNoticeTone = 'error';
-        if (res.loginUrl) {
-          state.deployLoginUrl = res.loginUrl;
-        }
-        addLog('Inside', logAction, ticket.depCode || summary.contract, 'error');
+        settleTicketOpEntry(opEntry, 'succeeded', {
+          outcome: outcomeInfo.isDemoOk ? 'demo_succeeded' : 'succeeded',
+        });
+        return res;
       }
-    } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') return;
-      state.deployBusyAction = '';
-      state.deployNotice = err && err.message ? err.message : fallbackErr;
-      state.deployNoticeTone = 'error';
+
+      if (outcomeInfo.kind === 'partial') {
+        settleTicketOpEntry(opEntry, 'partial', {
+          completedStep: res && res.completedStep,
+          remainingStep: res && res.remainingStep,
+        });
+        if (isCurrentOp()) {
+          state[noticeField] =
+            (res && res.message) ||
+            'Thao tác mới hoàn tất một phần — không tự gửi lại; hãy kiểm tra lại phiếu.';
+          state[noticeToneField] = 'warn';
+          addLog('Inside', logAction, snap.depCode || snap.ticketNo || snap.contract, 'warn');
+        }
+        return res;
+      }
+
+      if (outcomeInfo.kind === 'unknown') {
+        settleTicketOpEntry(opEntry, 'unknown');
+        if (isCurrentOp()) {
+          const msg = (res && res.message) || `${fallbackErr} Hãy tải lại phiếu để đối chiếu.`;
+          state[noticeField] = /chưa xác nhận/i.test(msg) ? msg : `Chưa xác nhận kết quả: ${msg}`;
+          state[noticeToneField] = 'warn';
+          if (res && res.loginUrl) {
+            state[loginUrlField] = res.loginUrl;
+          }
+          addLog('Inside', logAction, snap.depCode || snap.ticketNo || snap.contract, 'warn');
+        }
+        return res || {
+          status: 'unknown',
+          outcome: 'unknown',
+          mutationAttempted: dispatchPermitted,
+          message: `${fallbackErr} Chưa xác nhận kết quả.`,
+        };
+      }
+
+      const isCancelled = outcomeInfo.kind === 'cancelled';
+      settleTicketOpEntry(opEntry, isCancelled ? 'cancelled' : 'failed');
+      if (isCurrentOp()) {
+        state[noticeField] = (res && res.message) || fallbackErr;
+        state[noticeToneField] =
+          res && (res.status === 'iam_expired' || isCancelled) ? 'warn' : 'error';
+        if (res && res.loginUrl) {
+          state[loginUrlField] = res.loginUrl;
+        }
+        addLog(
+          'Inside',
+          logAction,
+          snap.depCode || snap.ticketNo || snap.contract,
+          isCancelled ? 'warn' : 'error'
+        );
+      }
+      return res;
+    } catch {
+      const nextState = dispatchPermitted ? 'unknown' : 'failed';
+      settleTicketOpEntry(opEntry, nextState);
+      const safeErrMsg =
+        nextState === 'unknown'
+          ? 'Chưa xác nhận kết quả do lỗi phát sinh sau khi cho phép gửi lệnh. Không tự gửi lại; hãy kiểm tra trên phiếu gốc.'
+          : fallbackErr;
+      if (isCurrentOp()) {
+        state[noticeField] = safeErrMsg;
+        state[noticeToneField] = nextState === 'unknown' ? 'warn' : 'error';
+        addLog(
+          'Inside',
+          logAction,
+          snap.depCode || snap.ticketNo || snap.contract,
+          nextState === 'unknown' ? 'warn' : 'error'
+        );
+      }
+      return {
+        status: nextState === 'unknown' ? 'unknown' : 'error',
+        outcome: nextState,
+        mutationAttempted: dispatchPermitted,
+        message: safeErrMsg,
+      };
+    } finally {
+      if (opEntry.state === 'in_flight') {
+        settleTicketOpEntry(opEntry, dispatchPermitted ? 'unknown' : 'failed');
+      }
+      if (getToken() === opToken) {
+        setToken(0);
+        state[busyField] = '';
+        render();
+      } else if (!isAnyTicketWriteBusy()) {
+        renderMain();
+      }
     }
-    renderConfirm();
+  }
+
+  function runDeployMutation(opts) {
+    return runTicketLifecycleMutation({
+      portalKind: 'tk',
+      busyField: 'deployBusyAction',
+      armedField: 'deployArmedAction',
+      noticeField: 'deployNotice',
+      noticeToneField: 'deployNoticeTone',
+      loginUrlField: 'deployLoginUrl',
+      getToken: () => activeDeployOpToken,
+      setToken: (t) => {
+        activeDeployOpToken = t;
+      },
+      buildSnapshot: buildDeployWriteSnapshot,
+      isSnapshotCurrent: isDeploySnapshotCurrent,
+      ...opts,
+    });
   }
 
   function handleDeployClearMac() {
     return runDeployMutation({
       busyKey: 'clear_mac',
-      pendingText: 'Đang gửi lệnh Clear Mac thiết bị trên phiếu…',
+      pendingText: 'Đang gửi lệnh Clear Mac thiết bị & đối chiếu lại trên FOX-ERP…',
       fallbackErr: 'Clear Mac chưa thành công.',
       logAction: 'Clear Mac phiếu TK',
-      fn: (summary, ticket) =>
+      fn: (snap, beforeDispatch) =>
         clearDeploymentTicketMac({
-          objId: summary.objId,
-          supId: ticket.supId,
-          grant: state.deployGrant || '',
+          objId: snap.objId,
+          supId: snap.supId,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          hash: snap.hash,
+          grant: snap.grant,
+          beforeDispatch,
         }),
-      onOk: () => refreshDeployEquipmentsInModal(),
+      onOk: async (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        if (res.summary && res.summary.ticket) {
+          state.deploySummary = res.summary;
+        }
+        if (res.equipments) {
+          state.deployEquipments = res.equipments;
+          return;
+        }
+        const eqRefresh = await refreshDeployEquipmentsInModal();
+        if (eqRefresh && !eqRefresh.ok && !eqRefresh.stale) {
+          throw new Error(eqRefresh.message || 'Không tải lại được danh sách thiết bị.');
+        }
+      },
     });
   }
 
@@ -2004,12 +3269,14 @@ export function mountRemoteInside({
       pendingText: 'Đang gửi đồng bộ thông tin Online…',
       fallbackErr: 'Đồng bộ Online chưa thành công.',
       logAction: 'Cập nhật Online phiếu TK',
-      fn: (summary, ticket) =>
+      fn: (snap, beforeDispatch) =>
         syncDeploymentOnline({
-          objId: summary.objId,
-          supId: ticket.supId,
-          contract: summary.contract,
-          grant: state.deployGrant || '',
+          objId: snap.objId,
+          supId: snap.supId,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          grant: snap.grant,
+          beforeDispatch,
         }),
     });
   }
@@ -2017,75 +3284,101 @@ export function mountRemoteInside({
   function handleDeploySaveConstruction() {
     return runDeployMutation({
       busyKey: 'save_construction',
-      pendingText: 'Đang lưu thông tin thi công…',
+      pendingText: 'Đang lưu thông tin thi công & đối chiếu lại…',
       fallbackErr: 'Lưu thông tin thi công chưa thành công.',
       logAction: 'Lưu thi công phiếu TK',
-      fn: (summary, ticket) =>
+      fn: (snap, beforeDispatch) =>
         updateDeploymentConstruction({
-          objId: summary.objId,
-          supId: ticket.supId,
-          contract: summary.contract,
-          outDoorReUsed: state.deployOutDoorReUsed,
-          descriptionRD: state.deployDescriptionRD,
-          reasonDelay: state.deployReasonDelay,
-          grant: state.deployGrant || '',
+          objId: snap.objId,
+          supId: snap.supId,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          hash: snap.hash,
+          outDoorReUsed: snap.draft.outDoorReUsed,
+          descriptionRD: snap.draft.descriptionRD,
+          reasonDelay: snap.draft.reasonDelay,
+          grant: snap.grant,
+          beforeDispatch,
         }),
-    });
-  }
-
-  function handleDeployComplete() {
-    return runDeployMutation({
-      busyKey: 'complete',
-      pendingText: 'Đang gửi xác nhận hoàn tất phiếu triển khai…',
-      fallbackErr: 'Chưa hoàn tất được phiếu.',
-      logAction: 'Hoàn tất phiếu TK',
-      fn: (summary, ticket) =>
-        completeDeploymentTicket({
-          objId: summary.objId,
-          supId: ticket.supId,
-          outDoorReUsed: state.deployOutDoorReUsed,
-          descriptionRD: state.deployDescriptionRD,
-          reasonDelay: state.deployReasonDelay,
-          reasonHiFPT: state.deployReasonHiFPT,
-          notCompleteWifi: state.deployNotCompleteWifi,
-          reasonUnuseCapLan: state.deployReasonUnuseCapLan,
-          grant: state.deployGrant || '',
-        }),
-      onOk: () => {
-        if (state.deploySummary && state.deploySummary.ticket) {
-          state.deploySummary = {
-            ...state.deploySummary,
-            ticket: {
-              ...state.deploySummary.ticket,
-              status: 1,
-              statusDesc: 'Hoàn tất',
-            },
-          };
+      onOk: (res, _snap, isCurrentOp) => {
+        if (res.summary && res.summary.ticket && isCurrentOp()) {
+          state.deploySummary = res.summary;
+          applyDeployTicketDraftFromSummary(res.summary);
         }
       },
     });
   }
 
+  function handleDeployComplete() {
+    if (isAnyTicketWriteBusy()) {
+      return {
+        status: 'error',
+        reason: 'write_in_flight',
+        outcome: 'blocked',
+        mutationAttempted: false,
+        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
+      };
+    }
+    state.deployArmedAction = '';
+    const statusTxt =
+      (state.deploySummary && state.deploySummary.ticket && state.deploySummary.ticket.statusDesc) ||
+      'hiện tại';
+    const msg = `Tạm khóa Hoàn tất trực tiếp: trạng thái "${statusTxt}" chưa có bằng chứng chuyển trạng thái hợp lệ trên phiếu gốc FOX-ERP (vd. Đã nhận ca chỉ mở Đang xử lý / Chờ xác minh). Vui lòng dùng "Mở phiếu gốc".`;
+    state.deployNotice = msg;
+    state.deployNoticeTone = 'warn';
+    renderConfirm();
+    return {
+      status: 'error',
+      reason: 'unverified_complete_protocol',
+      outcome: 'failed',
+      mutationAttempted: false,
+      message: msg,
+    };
+  }
+
   async function handleDeployRevealPhone(item) {
+    if (isAnyTicketWriteBusy()) return;
     const summary = state.deploySummary;
     const ticket = summary && summary.ticket ? summary.ticket : null;
     if (!summary || !ticket || !item || !item.PhoneToken || state.deployRevealingToken) return;
-    state.deployRevealingToken = item.PhoneToken;
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.deployReqSeq) || 0;
+    const expectedRevealSeq = (Number(state.deployRevealSeq) || 0) + 1;
+    state.deployRevealSeq = expectedRevealSeq;
+    const expectedContract = normalizeContractId(summary.contract || '');
+    const expectedObjId = ticketSafetyParseStrictInt(summary.objId) || 0;
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId) || 0;
+    const targetToken = item.PhoneToken;
+    const stillSameReveal = () =>
+      Boolean(
+        state.confirmAction &&
+          state.confirmAction.id === 'deploy_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.deployReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.deployRevealSeq) || 0) === expectedRevealSeq &&
+          state.deploySummary &&
+          normalizeContractId(state.deploySummary.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.deploySummary.objId) === expectedObjId &&
+          state.deploySummary.ticket &&
+          ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) === expectedSupId
+      );
+
+    state.deployRevealingToken = targetToken;
     renderConfirm();
 
     try {
       const res = await revealDeploymentPhone({
-        token: item.PhoneToken,
-        objId: summary.objId,
-        supId: ticket.supId,
+        token: targetToken,
+        objId: expectedObjId,
+        supId: expectedSupId,
         grant: state.deployGrant || '',
       });
-      if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') return;
+      if (!stillSameReveal()) return;
       state.deployRevealingToken = '';
       if (res.status === 'ok' && res.phone) {
         state.deployRevealedPhones = {
           ...state.deployRevealedPhones,
-          [item.PhoneToken]: res.phone,
+          [targetToken]: res.phone,
         };
         state.deployNotice = `Đã giải mã ${item.DescriptionVn || 'SĐT'}: ${res.phone}`;
         state.deployNoticeTone = 'ok';
@@ -2093,184 +3386,193 @@ export function mountRemoteInside({
         state.deployNotice = res.message || 'Không hiện được số điện thoại đầy đủ.';
         state.deployNoticeTone = 'error';
       }
-    } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') return;
+    } catch {
+      if (!stillSameReveal()) return;
       state.deployRevealingToken = '';
-      state.deployNotice = err && err.message ? err.message : 'Lỗi giải mã SĐT.';
+      state.deployNotice = 'Lỗi giải mã SĐT.';
       state.deployNoticeTone = 'error';
     }
     renderConfirm();
   }
 
   function handleDeploySignEContract(rec) {
-    if (!rec) return;
+    if (!rec) return null;
+    const frozenRec = uiTicketClonePlain(rec);
     return runDeployMutation({
       busyKey: 'sign_econtract',
-      pendingText: `Đang gửi ký biên bản ${rec.Code || ''}…`,
+      pendingText: `Đang gửi ký biên bản ${frozenRec.Code || ''} & đối chiếu trạng thái…`,
       fallbackErr: 'Chưa ký được biên bản điện tử.',
       logAction: 'Ký BBĐT phiếu TK',
-      fn: (summary, ticket) =>
+      fn: (snap, beforeDispatch) =>
         signDeploymentEContract({
-          objId: summary.objId,
-          supId: ticket.supId,
-          guid: rec.Guid,
-          name: rec.Name,
-          code: rec.Code,
-          grant: state.deployGrant || '',
+          objId: snap.objId,
+          supId: snap.supId,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          guid: frozenRec.Guid,
+          name: frozenRec.Name,
+          code: frozenRec.Code,
+          grant: snap.grant,
+          beforeDispatch,
         }),
-      onOk: () => loadDeployExtrasForModal({ forceReload: true }),
-    });
-  }
-
-  async function handleDeployUpdateCameraPhone(item) {
-    if (!item || !item.PhoneToken) return;
-    const check = validateCameraPhoneNumber(state.deployEditingPhoneValue);
-    if (!check.valid) {
-      state.deployArmedAction = '';
-      state.deployNotice = check.error;
-      state.deployNoticeTone = 'error';
-      renderConfirm();
-      return;
-    }
-    return runDeployMutation({
-      busyKey: 'edit_cmr_phone',
-      pendingText: `Đang cập nhật SĐT CMR sang ${check.value}…`,
-      fallbackErr: 'Không cập nhật được SĐT CMR.',
-      logAction: 'Đổi SĐT CMR phiếu TK',
-      fn: (summary, ticket) =>
-        updateDeploymentCameraPhone({
-          objId: summary.objId,
-          supId: ticket.supId,
-          contract: summary.contract,
-          oldPhoneNumberToken: item.PhoneToken,
-          phoneNumber: check.value,
-          grant: state.deployGrant || '',
-        }),
-      onOk: async () => {
-        if (state.deployRevealedPhones && item.PhoneToken) {
-          delete state.deployRevealedPhones[item.PhoneToken];
+      onOk: async (res, _snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        if (Array.isArray(res.rows)) {
+          state.deployEContracts = res.rows;
+          return;
         }
-        state.deployEditingPhoneToken = '';
-        state.deployEditingPhoneValue = '';
-        await loadDeployExtrasForModal({ forceReload: true });
+        const extraRes = await loadDeployExtrasForModal({ forceReload: true });
+        if (extraRes && !extraRes.ok && !extraRes.stale) {
+          throw new Error(extraRes.eContractError || 'Không tải lại được Biên bản điện tử.');
+        }
       },
     });
   }
 
-  function handleDeployReassignSubmit() {
-    const summary = state.deploySummary;
-    const ticket = summary && summary.ticket ? summary.ticket : null;
-    if (!summary || !ticket) return;
-
-    const partnerData = state.deployReassignPartnerData;
-    const partners =
-      partnerData && Array.isArray(partnerData.Partners) ? partnerData.Partners : [];
-    const selectedPartner =
-      partners.find((p) => String(p.Partner) === String(state.deployReassignPartnerId)) || null;
-    const blocks = selectedPartner
-      ? filterBlocksByPartner(partnerData, selectedPartner.Partner)
-      : [];
-    const selectedBlock =
-      blocks.find((b) => String(b.Id) === String(state.deployReassignBlockId)) || null;
-    const employees = selectedBlock ? filterEmployeesByBlock(partnerData, selectedBlock.Id) : [];
-    const selectedEmployee =
-      employees.find(
-        (e) => String(e.CodeEmployee) === String(state.deployReassignEmpCode)
-      ) || null;
-    const reasonOptions = parseDataFilterOptions(
-      state.deployDataFilter,
-      DEPLOYMENT_CATALOG_KEYS.REASON_CHANGE_EMPLOYEE
-    );
-    const selectedReason =
-      reasonOptions.find((r) => String(r.id) === String(state.deployReassignReasonId)) || null;
-
-    const check = validateAndBuildReassignPayload({
-      objId: summary.objId,
-      supId: ticket.supId,
-      contract: summary.contract,
-      locationId: state.deployReassignLocationId,
-      partnerData,
-      partner: selectedPartner,
-      block: selectedBlock,
-      employee: selectedEmployee,
-      reason: selectedReason,
-    });
-    if (!check.valid) {
-      state.deployArmedAction = '';
-      state.deployNotice = check.error;
-      state.deployNoticeTone = 'error';
-      renderConfirm();
-      return;
+  async function handleDeployUpdateCameraPhone() {
+    if (isAnyTicketWriteBusy()) {
+      return {
+        status: 'error',
+        reason: 'write_in_flight',
+        outcome: 'blocked',
+        mutationAttempted: false,
+        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
+      };
     }
+    state.deployArmedAction = '';
+    state.deployEditingPhoneToken = '';
+    state.deployEditingPhoneValue = '';
+    const msg =
+      'Tạm khóa sửa SĐT CMR trên Remote: chưa xác minh nút sửa trực tiếp trên phiếu gốc và quy trình chờ đọc lại đủ chữ số. Hãy mở phiếu gốc để kiểm tra.';
+    state.deployNotice = msg;
+    state.deployNoticeTone = 'warn';
+    renderConfirm();
+    return {
+      status: 'error',
+      reason: 'unverified_cmr_phone_protocol',
+      outcome: 'failed',
+      mutationAttempted: false,
+      message: msg,
+    };
+  }
 
-    const grant = state.deployGrant || '';
-    const targetSupId = ticket.supId;
-    const targetPartner = selectedPartner;
-    const targetBlock = selectedBlock;
-    const targetEmployee = selectedEmployee;
-
+  function handleDeployReassignSubmit() {
+    let capturedReassign = null;
     return runDeployMutation({
       busyKey: 'reassign_emp',
-      pendingText: `Đang phân tuyến ${ticket.depCode || summary.contract} cho ${check.payload.EmpAccount}…`,
+      pendingText: 'Đang gửi lệnh phân tuyến KTV & đối chiếu lại…',
       fallbackErr: 'Phân tuyến không thành công.',
       logAction: 'Phân tuyến KTV',
-      fn: (curSummary, curTicket) =>
-        reassignDeploymentEmployee({
-          objId: curSummary.objId,
-          supId: curTicket.supId,
-          contract: curSummary.contract,
-          locationId: state.deployReassignLocationId,
+      validateSync: (snap) => {
+        const partnerData = uiTicketClonePlain(state.deployReassignPartnerData);
+        const partners =
+          partnerData && Array.isArray(partnerData.Partners) ? partnerData.Partners : [];
+        const selectedPartner =
+          partners.find((p) => String(p.Partner) === String(state.deployReassignPartnerId)) || null;
+        const blocks = selectedPartner
+          ? filterBlocksByPartner(partnerData, selectedPartner.Partner)
+          : [];
+        const selectedBlock =
+          blocks.find((b) => String(b.Id) === String(state.deployReassignBlockId)) || null;
+        const employees = selectedBlock ? filterEmployeesByBlock(partnerData, selectedBlock.Id) : [];
+        const selectedEmployee =
+          employees.find(
+            (e) => String(e.CodeEmployee) === String(state.deployReassignEmpCode)
+          ) || null;
+        const reasonOptions = parseDataFilterOptions(
+          state.deployDataFilter,
+          DEPLOYMENT_CATALOG_KEYS.REASON_CHANGE_EMPLOYEE
+        );
+        const selectedReason =
+          reasonOptions.find((r) => String(r.id) === String(state.deployReassignReasonId)) || null;
+        const selectedLocationId = String(state.deployReassignLocationId || '');
+        const check = validateAndBuildReassignPayload({
+          objId: snap.objId,
+          supId: snap.supId,
+          contract: snap.contract,
+          locationId: selectedLocationId,
           partnerData,
-          partner: targetPartner,
-          block: targetBlock,
-          employee: targetEmployee,
+          partner: selectedPartner,
+          block: selectedBlock,
+          employee: selectedEmployee,
           reason: selectedReason,
-          grant,
-        }),
-      onOk: async (res) => {
-        let nextMainEmp = {
-          account: targetEmployee.InsideAccount || '',
-          name: targetEmployee.InsideAccount || '',
-          phone: '',
-          code: String(targetEmployee.CodeEmployee ?? ''),
-          status: 1,
-        };
-        let nextSupportEmps = ticket.supportEmps || [];
-        let empRefreshWarn = '';
-
-        if (res.mode !== 'demo') {
-          const empRes = await fetchDeploymentAssignedEmps({
-            supId: targetSupId,
-            objId: summary.objId,
-            grant,
-          });
-          if (!state.confirmAction || state.confirmAction.id !== 'deploy_ticket') return;
-          if (empRes.status === 'ok') {
-            if (empRes.mainEmp) {
-              nextMainEmp = empRes.mainEmp;
-            }
-            nextSupportEmps = empRes.supportEmps || [];
-          } else {
-            empRefreshWarn = empRes.message || '';
-          }
+        });
+        if (!check.valid) {
+          return { status: 'validation_error', message: check.error };
         }
+        capturedReassign = {
+          locationId: selectedLocationId,
+          partnerData,
+          partner: uiTicketClonePlain(selectedPartner),
+          block: uiTicketClonePlain(selectedBlock),
+          employee: uiTicketClonePlain(selectedEmployee),
+          reason: uiTicketClonePlain(selectedReason),
+          supportEmpsFallback: uiTicketClonePlain((snap.ticketCopy && snap.ticketCopy.supportEmps) || []),
+        };
+        return null;
+      },
+      fn: (curSnap, beforeDispatch) =>
+        reassignDeploymentEmployee({
+          objId: curSnap.objId,
+          supId: curSnap.supId,
+          contract: curSnap.contract,
+          expectedContract: curSnap.expectedContract,
+          locationId: capturedReassign.locationId,
+          partnerData: capturedReassign.partnerData,
+          partner: capturedReassign.partner,
+          block: capturedReassign.block,
+          employee: capturedReassign.employee,
+          reason: capturedReassign.reason,
+          grant: curSnap.grant,
+          beforeDispatch,
+        }),
+      onOk: async (res, curSnap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        const targetPartner = capturedReassign.partner;
+        const targetBlock = capturedReassign.block;
+        const targetEmployee = capturedReassign.employee;
+        const isDemoRes = res.mode === 'demo';
+        const nextMainEmp = res.mainEmp
+          ? res.mainEmp
+          : isDemoRes
+          ? {
+              account: targetEmployee.InsideAccount || '',
+              name: targetEmployee.InsideAccount || '',
+              phone: '',
+              code: String(targetEmployee.CodeEmployee ?? ''),
+              status: 1,
+            }
+          : null;
+        const nextSupportEmps = Array.isArray(res.supportEmps)
+          ? res.supportEmps
+          : isDemoRes
+          ? capturedReassign.supportEmpsFallback
+          : null;
 
         if (state.deploySummary && Array.isArray(state.deploySummary.tickets)) {
           const updatedTickets = state.deploySummary.tickets.map((t) =>
-            Number(t.supId) === Number(targetSupId)
+            ticketSafetyParseStrictInt(t.supId) === curSnap.supId
               ? {
                   ...t,
-                  mainEmp: nextMainEmp,
-                  supportEmps: nextSupportEmps,
-                  deptId: Number((targetPartner && targetPartner.Code) ?? t.deptId),
-                  partnerId: Number((targetPartner && targetPartner.Partner) ?? t.partnerId),
-                  blockId: Number((targetBlock && targetBlock.Id) ?? t.blockId),
-                  blockDepName: String((targetBlock && targetBlock.SubName) || t.blockDepName || ''),
+                  mainEmp: nextMainEmp || t.mainEmp,
+                  supportEmps: nextSupportEmps !== null ? nextSupportEmps : t.supportEmps,
+                  deptId: isDemoRes
+                    ? Number((targetPartner && targetPartner.Code) ?? t.deptId)
+                    : t.deptId,
+                  partnerId: isDemoRes
+                    ? Number((targetPartner && targetPartner.Partner) ?? t.partnerId)
+                    : t.partnerId,
+                  blockId: isDemoRes
+                    ? Number((targetBlock && targetBlock.Id) ?? t.blockId)
+                    : t.blockId,
+                  blockDepName: isDemoRes
+                    ? String((targetBlock && targetBlock.SubName) || t.blockDepName || '')
+                    : t.blockDepName,
                 }
               : t
           );
           const updatedActive =
-            updatedTickets.find((t) => Number(t.supId) === Number(targetSupId)) ||
+            updatedTickets.find((t) => ticketSafetyParseStrictInt(t.supId) === curSnap.supId) ||
             state.deploySummary.ticket;
           state.deploySummary = {
             ...state.deploySummary,
@@ -2282,15 +3584,12 @@ export function mountRemoteInside({
         state.deployReassignEmpCode = '';
         state.deployReassignReasonId = '';
         state.deployReassignSearch = '';
-        if (empRefreshWarn) {
-          state.deployNotice = `${res.message} (Lưu ý đồng bộ lại KTV: ${empRefreshWarn})`;
-        }
       },
     });
   }
 
   function cloneMaintEquipmentRows(rows = []) {
-    return (Array.isArray(rows) ? rows : []).map((r) => ({ ...r }));
+    return (Array.isArray(rows) ? rows : []).map((r) => uiTicketClonePlain(r));
   }
 
   function normalizeMaintErrorRowFromDb(row) {
@@ -2352,22 +3651,193 @@ export function mountRemoteInside({
     }
   }
 
+  function syncMaintTicketIntoList(nextTicket) {
+    if (!nextTicket || !Array.isArray(state.maintTickets)) return;
+    const targetSupId = ticketSafetyParseStrictInt(nextTicket.supId);
+    if (!ticketSafetyIsPositiveSafeInt(targetSupId)) return;
+    state.maintTickets = state.maintTickets.map((t) =>
+      t && ticketSafetyParseStrictInt(t.supId) === targetSupId ? nextTicket : t
+    );
+  }
+
+  function buildMaintWriteSnapshot() {
+    if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') {
+      return { ok: false, message: 'Cửa sổ phiếu bảo trì đã đóng.' };
+    }
+    const contract = state.maintContract;
+    const ticket = state.maintTicket;
+    if (!contract || !ticket) {
+      return { ok: false, message: 'Thiếu dữ liệu phiếu bảo trì đang mở.' };
+    }
+    const loadedContract = normalizeContractId(contract.contract || '');
+    const inputContract = normalizeContractId(state.contractInput || '');
+    if (!loadedContract || !inputContract) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        message: 'Thiếu mã hợp đồng đang nhập hoặc mã hợp đồng xác thực trên phiếu bảo trì.',
+      };
+    }
+    if (loadedContract !== inputContract) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        message: `Bị chặn do lệch hợp đồng: đang nhập ${inputContract}, phiếu đang tải ${loadedContract}.`,
+      };
+    }
+    const contractObjId = ticketSafetyParseStrictInt(contract.objId);
+    const ticketObjId = ticketSafetyParseStrictInt(ticket.objId);
+    const supId = ticketSafetyParseStrictInt(ticket.supId);
+    if (!ticketSafetyIsPositiveSafeInt(contractObjId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+      return { ok: false, message: 'Thiếu ObjId hoặc SupId hợp lệ của phiếu bảo trì.' };
+    }
+    if (ticketObjId === null || ticketObjId !== contractObjId) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        message: `Bị chặn: ObjId trên phiếu (${ticketObjId ?? 'trống'}) không khớp ObjId hợp đồng (${contractObjId}).`,
+      };
+    }
+    const ticketRows = Array.isArray(state.maintTickets) ? state.maintTickets : [];
+    const matchedRows = ticketRows.filter((t) => t && ticketSafetyParseStrictInt(t.supId) === supId);
+    if (matchedRows.length !== 1) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        message: matchedRows.length > 1
+          ? `Phát hiện nhiều phiếu bảo trì trùng SupId ${supId}.`
+          : `Không tìm thấy duy nhất phiếu bảo trì SupId ${supId}.`,
+      };
+    }
+    if (
+      matchedRows[0].objId !== undefined &&
+      matchedRows[0].objId !== null &&
+      ticketSafetyParseStrictInt(matchedRows[0].objId) !== contractObjId
+    ) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        message: `ObjId dòng phiếu trong danh sách không khớp ${contractObjId}.`,
+      };
+    }
+    const comboCopy = uiTicketClonePlain(state.maintComboConfig || []);
+    return {
+      ok: true,
+      snapshot: {
+        gen: Number(state.confirmGeneration) || 0,
+        reqSeq: Number(state.maintReqSeq) || 0,
+        modalKind: 'maint_ticket',
+        contract: loadedContract,
+        expectedContract: inputContract,
+        objId: contractObjId,
+        supId,
+        ticketNo: String(ticket.no || ''),
+        finalStatus: ticketSafetyParseStrictInt(ticket.finalStatus),
+        accountModify: String((state.maintUserInfo && state.maintUserInfo.UserName) || '').trim(),
+        locationId:
+          ticketSafetyParseStrictInt(contract.locationId) ||
+          ticketSafetyParseStrictInt(state.maintUserInfo && state.maintUserInfo.LocationId) ||
+          0,
+        ticketCopy: uiTicketClonePlain(ticket),
+        editUse: uiTicketClonePlain(state.maintEditUse || []),
+        editReturn: uiTicketClonePlain(state.maintEditReturn || []),
+        editErrors: uiTicketClonePlain(state.maintEditErrors || []),
+        repDraft: {
+          repreName: String(state.maintRepName || ''),
+          repreRelation: String(state.maintRepRelation || ''),
+          reprePhone: String(state.maintRepPhone || ''),
+        },
+        noteDraft: {
+          noteText: String(state.maintNoteDraft || '').trim(),
+          noteCode: String(state.maintNoteCode || MAINT_DISCUSSION_CODES.TICKET_NOTE),
+        },
+        infoDraft: {
+          urgentType: state.maintUrgent || null,
+          nonSetHiFpt: state.maintNonSetHiFpt || null,
+          reasonInCable: state.maintReasonInCable || null,
+          reasonMyBao: state.maintReasonMyBao || null,
+          link1: String(state.maintLink1 || ''),
+          link2: String(state.maintLink2 || ''),
+          lengthLinkRaw: state.maintLengthLink,
+          targetStatusRaw: state.maintTargetStatus,
+          comboConfigCopy: comboCopy,
+        },
+      },
+    };
+  }
+
+  function isMaintSnapshotCurrent(snap, expectedToken = 0) {
+    if (!snap || !state.confirmAction || state.confirmAction.id !== 'maint_ticket') return false;
+    if ((Number(state.confirmGeneration) || 0) !== snap.gen) return false;
+    if ((Number(state.maintReqSeq) || 0) !== snap.reqSeq) return false;
+    if (expectedToken > 0 && activeMaintOpToken !== expectedToken) return false;
+    const contract = state.maintContract;
+    const ticket = state.maintTicket;
+    if (!contract || !ticket) return false;
+    const curLoaded = normalizeContractId(contract.contract || '');
+    const curInput = normalizeContractId(state.contractInput || '');
+    if (!curLoaded || !curInput || curLoaded !== snap.contract || curInput !== snap.contract) {
+      return false;
+    }
+    if (
+      ticketSafetyParseStrictInt(contract.objId) !== snap.objId ||
+      ticketSafetyParseStrictInt(ticket.objId) !== snap.objId ||
+      ticketSafetyParseStrictInt(ticket.supId) !== snap.supId
+    ) {
+      return false;
+    }
+    const ticketRows = Array.isArray(state.maintTickets) ? state.maintTickets : [];
+    const matchedRows = ticketRows.filter((t) => t && ticketSafetyParseStrictInt(t.supId) === snap.supId);
+    if (matchedRows.length !== 1) return false;
+    if (
+      matchedRows[0].objId !== undefined &&
+      matchedRows[0].objId !== null &&
+      ticketSafetyParseStrictInt(matchedRows[0].objId) !== snap.objId
+    ) {
+      return false;
+    }
+    return true;
+  }
+
   async function loadMaintTicketModal(rawContractId, selectedSupId = 0) {
+    if (isAnyTicketWriteBusy()) return;
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.maintReqSeq) || 0) + 1;
+    state.maintReqSeq = reqSeq;
     const prevTab = state.maintTab || 'overview';
     resetMaintModalState();
     state.maintTab = prevTab;
     state.maintLoading = true;
     renderConfirm();
 
+    const selectedCheck = ticketSafetyClassifySelectedId(selectedSupId);
+    if (!selectedCheck.valid) {
+      state.maintLoading = false;
+      state.maintError = 'Bị chặn: SupId phiếu được chọn không hợp lệ.';
+      renderConfirm();
+      return;
+    }
     const cleanId = normalizeContractId(rawContractId || '');
+    const hadInitialInput = Boolean(cleanId);
+    const startInputContract = normalizeContractId(state.contractInput || '');
+    const parsedSelectedSupId = selectedCheck.value || 0;
     const cached = cleanId ? getCachedInsideContract(cleanId) : null;
     try {
       const res = await fetchMaintenanceTicket(cleanId, {
         pageLocation: pageWindow ? pageWindow.location : null,
-        selectedSupId,
-        cachedObjId: (cached && Number(cached.objID)) || 0,
+        selectedSupId: parsedSelectedSupId,
+        cachedObjId: (cached && ticketSafetyParseStrictInt(cached.objID)) || 0,
       });
-      if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') return;
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'maint_ticket' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.maintReqSeq) || 0) !== reqSeq ||
+        isAnyTicketWriteBusy() ||
+        normalizeContractId(state.contractInput || '') !== startInputContract
+      ) {
+        return;
+      }
       state.maintLoading = false;
       if (res.status !== 'ok') {
         state.maintError = res.message || 'Không tải được Phiếu bảo trì FOX-ERP.';
@@ -2375,6 +3845,38 @@ export function mountRemoteInside({
         state.maintLoginLabel = res.loginLabel || 'Đăng nhập IAM';
         renderConfirm();
         return;
+      }
+
+      const loadedContract = normalizeContractId((res.contract && res.contract.contract) || '');
+      if (!loadedContract || (hadInitialInput && loadedContract !== cleanId)) {
+        state.maintError = loadedContract
+          ? `Bị chặn: phiếu bảo trì trả về thuộc hợp đồng ${loadedContract}, không khớp ${cleanId}.`
+          : 'Bị chặn: phiếu bảo trì trả về thiếu mã hợp đồng xác thực.';
+        renderConfirm();
+        return;
+      }
+      const resObjId = ticketSafetyParseStrictInt(res.contract && res.contract.objId);
+      if (
+        res.ticket &&
+        (!ticketSafetyIsPositiveSafeInt(resObjId) ||
+          ticketSafetyParseStrictInt(res.ticket.objId) !== resObjId)
+      ) {
+        state.maintError = 'Bị chặn: ObjId phiếu bảo trì không khớp ObjId hợp đồng.';
+        renderConfirm();
+        return;
+      }
+      if (selectedCheck.hasSelection) {
+        const retTicket = res.ticket || null;
+        const retTickets = Array.isArray(res.tickets) ? res.tickets : null;
+        const retSupId = retTicket ? ticketSafetyParseStrictInt(retTicket.supId) : null;
+        const listMatchCount = retTickets
+          ? retTickets.filter((t) => t && ticketSafetyParseStrictInt(t.supId) === parsedSelectedSupId).length
+          : 1;
+        if (!retTicket || retSupId !== parsedSelectedSupId || listMatchCount !== 1) {
+          state.maintError = `Bị chặn: phiếu bảo trì trả về không khớp duy nhất SupId ${parsedSelectedSupId} đã chọn.`;
+          renderConfirm();
+          return;
+        }
       }
 
       state.maintHash = res.hash || '';
@@ -2395,16 +3897,10 @@ export function mountRemoteInside({
       state.maintBbntRecords = Array.isArray(res.bbntRecords) ? res.bbntRecords : [];
       applyMaintTicketDraft(state.maintTicket, res.materials, state.maintInitAndErrors);
 
-      const resolvedContract =
-        (res.contract && res.contract.contract) || cleanId;
-      if (resolvedContract && normalizeContractId(state.contractInput) !== resolvedContract) {
-        state.contractInput = resolvedContract;
-        state.recentContracts = addRecentContract(resolvedContract);
-      }
       addLog(
         'Inside',
         'Mở phiếu bảo trì',
-        (state.maintTicket && state.maintTicket.no) || resolvedContract,
+        (state.maintTicket && state.maintTicket.no) || loadedContract,
         res.mode === 'demo' ? 'demo' : 'ok'
       );
       renderConfirm();
@@ -2413,11 +3909,21 @@ export function mountRemoteInside({
         loadMaintMaterialCatalogs({ forceReload: true });
       } else if (state.maintTab === 'service' && state.maintErrServiceCode) {
         loadMaintErrorCatalogForService(state.maintErrServiceCode);
+      } else if (state.maintTab === 'lookup') {
+        loadMaintLookupSection(state.maintLookupKind || 'appointment', { forceReload: true });
       }
-    } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') return;
+    } catch {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'maint_ticket' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.maintReqSeq) || 0) !== reqSeq ||
+        normalizeContractId(state.contractInput || '') !== startInputContract
+      ) {
+        return;
+      }
       state.maintLoading = false;
-      state.maintError = err && err.message ? err.message : 'Lỗi tải Phiếu bảo trì.';
+      state.maintError = 'Lỗi tải Phiếu bảo trì.';
       state.maintLoginUrl = MAINT_ENDPOINTS.foxTicketPage;
       state.maintLoginLabel = 'Mở FOX-ERP';
       renderConfirm();
@@ -2425,8 +3931,53 @@ export function mountRemoteInside({
   }
 
   async function switchMaintTicketSupId(rawSupId) {
-    const nextTicket = selectActiveMaintenanceTicket(state.maintTickets, Number(rawSupId));
-    if (!nextTicket || (state.maintTicket && nextTicket.supId === state.maintTicket.supId)) return;
+    if (isAnyTicketWriteBusy()) return;
+    const contract = state.maintContract;
+    const tickets = Array.isArray(state.maintTickets) ? state.maintTickets : [];
+    const parsedSupId = ticketSafetyParseStrictInt(rawSupId);
+    if (!contract || !ticketSafetyIsPositiveSafeInt(parsedSupId)) return;
+    const matched = tickets.filter((t) => t && ticketSafetyParseStrictInt(t.supId) === parsedSupId);
+    if (matched.length !== 1) return;
+    const nextTicket = matched[0];
+    if (state.maintTicket && ticketSafetyParseStrictInt(state.maintTicket.supId) === parsedSupId) {
+      return;
+    }
+    const expectedContract = normalizeContractId(contract.contract || '');
+    const expectedObjId = ticketSafetyParseStrictInt(contract.objId) || 0;
+    const nextTicketObjId = ticketSafetyParseStrictInt(nextTicket.objId);
+    if (!expectedContract || !ticketSafetyIsPositiveSafeInt(expectedObjId) || nextTicketObjId !== expectedObjId) {
+      state.maintNotice = 'Bị chặn chuyển phiếu: ObjId hoặc hợp đồng của phiếu được chọn không khớp.';
+      state.maintNoticeTone = 'error';
+      renderConfirm();
+      return;
+    }
+
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.maintReqSeq) || 0) + 1;
+    state.maintReqSeq = reqSeq;
+    state.maintDetailSeq = (Number(state.maintDetailSeq) || 0) + 1;
+    state.maintMatCatalogSeq = (Number(state.maintMatCatalogSeq) || 0) + 1;
+    state.maintErrCatalogSeq = (Number(state.maintErrCatalogSeq) || 0) + 1;
+    state.maintLookupSeq = (Number(state.maintLookupSeq) || 0) + 1;
+    state.maintExtendsSeq = (Number(state.maintExtendsSeq) || 0) + 1;
+    state.maintEmpInfoSeq = (Number(state.maintEmpInfoSeq) || 0) + 1;
+    state.maintLookupLoading = false;
+    state.maintLookupError = '';
+    state.maintLookupData = {};
+    state.maintExtendsData = null;
+    state.maintExtendsLoading = false;
+    state.maintEmpInfoData = null;
+    state.maintEmpInfoLoading = false;
+    state.maintEmpInfoError = '';
+    state.maintBbntOpening = false;
+    state.maintUrgentReplyDraft = null;
+    state.maintUrgentReplyPreview = null;
+    state.maintUrgentPreviewError = '';
+    maintUrgentComposerRenderSeq += 1;
+    state.maintMatCatalogLoading = false;
+    state.maintMatCatalogError = '';
+    state.maintErrorCatalogLoading = false;
+    state.maintErrorCatalogError = '';
     state.maintTicket = nextTicket;
     state.maintArmedAction = '';
     state.maintNotice = `Đang tải chi tiết ${nextTicket.no}…`;
@@ -2434,63 +3985,663 @@ export function mountRemoteInside({
     state.maintMatCatalogLoaded = false;
     renderConfirm();
 
-    const detail = await fetchMaintenanceTicketDetail({
-      objId: nextTicket.objId || (state.maintContract && state.maintContract.objId) || 0,
-      supId: nextTicket.supId,
-      ticket: nextTicket,
-    });
-    if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') return;
-    state.maintInitAndErrors = Array.isArray(detail.initAndErrors) ? detail.initAndErrors : [];
-    state.maintDiscussions = Array.isArray(detail.discussions) ? detail.discussions : [];
-    state.maintReimbursementStatus = Number(detail.reimbursementStatus ?? 0);
-    state.maintBbntRecords = Array.isArray(detail.bbntRecords) ? detail.bbntRecords : [];
-    applyMaintTicketDraft(nextTicket, detail.materials, state.maintInitAndErrors);
-    state.maintNotice = '';
-    renderConfirm();
-    if (state.maintTab === 'materials') {
-      loadMaintMaterialCatalogs({ forceReload: true });
+    const frozenTicket = uiTicketClonePlain(nextTicket);
+    const stillSameSwitchCtx = () =>
+      Boolean(
+        state.confirmAction &&
+          state.confirmAction.id === 'maint_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.maintReqSeq) || 0) === reqSeq &&
+          state.maintContract &&
+          normalizeContractId(state.maintContract.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.maintContract.objId) === expectedObjId &&
+          state.maintTicket &&
+          ticketSafetyParseStrictInt(state.maintTicket.supId) === parsedSupId
+      );
+
+    try {
+      const detail = await fetchMaintenanceTicketDetail({
+        objId: expectedObjId,
+        supId: parsedSupId,
+        ticket: frozenTicket,
+      });
+      if (!stillSameSwitchCtx()) return;
+      if (detail && detail.status === 'error') {
+        state.maintNotice = detail.message || 'Không tải được chi tiết phiếu bảo trì.';
+        state.maintNoticeTone = 'error';
+        renderConfirm();
+        return;
+      }
+      state.maintInitAndErrors = Array.isArray(detail.initAndErrors) ? detail.initAndErrors : [];
+      state.maintDiscussions = Array.isArray(detail.discussions) ? detail.discussions : [];
+      state.maintReimbursementStatus = Number(detail.reimbursementStatus ?? 0);
+      state.maintBbntRecords = Array.isArray(detail.bbntRecords) ? detail.bbntRecords : [];
+      applyMaintTicketDraft(frozenTicket, detail.materials, state.maintInitAndErrors);
+      state.maintNotice = '';
+      renderConfirm();
+      if (state.maintTab === 'materials') {
+        loadMaintMaterialCatalogs({ forceReload: true });
+      } else if (state.maintTab === 'service' && state.maintErrServiceCode) {
+        loadMaintErrorCatalogForService(state.maintErrServiceCode);
+      } else if (state.maintTab === 'lookup') {
+        loadMaintLookupSection(state.maintLookupKind || 'appointment', { forceReload: true });
+      }
+    } catch (err) {
+      if (!stillSameSwitchCtx()) return;
+      state.maintNotice = 'Không tải được chi tiết phiếu bảo trì.';
+      state.maintNoticeTone = 'error';
+      renderConfirm();
     }
+  }
+
+  function maintBuildUrgentParentKey(contract, objId, supId, latest) {
+    if (!latest || !latest.id || !latest.urgentNumber) return '';
+    return `${normalizeContractId(contract || '')}:${objId}:${supId}:${latest.id}:${latest.urgentNumber}`;
+  }
+
+  function maintSyncUrgentDraftFromData(contractStr, objId, supId, data, { resetDraft = false } = {}) {
+    if (!data || !data.latest) {
+      state.maintUrgentReplyDraft = null;
+      state.maintUrgentReplyPreview = null;
+      state.maintUrgentPreviewError = '';
+      return;
+    }
+    const parentKey = maintBuildUrgentParentKey(contractStr, objId, supId, data.latest);
+    if (!resetDraft && state.maintUrgentReplyDraft && state.maintUrgentReplyDraft.parentKey === parentKey) {
+      return;
+    }
+    const opts = Array.isArray(data.statusOptions) ? data.statusOptions : [];
+    const hasMatchedStatus =
+      data.latest.status != null && opts.some((o) => o && o.value === data.latest.status);
+    state.maintUrgentReplyDraft = {
+      parentKey,
+      status: hasMatchedStatus ? String(data.latest.status) : '',
+      notes: String(data.latest.latestReplyNote || ''),
+    };
+    state.maintUrgentReplyPreview = null;
+    state.maintUrgentPreviewError = '';
+  }
+
+  /**
+   * Tạo bản xem trước cục bộ cho phản hồi giục tiến độ (chỉ kiểm tra và dựng JSON, không gửi FOX-ERP).
+   */
+  function handleMaintPreviewUrgentReply() {
+    if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') {
+      state.maintUrgentReplyPreview = null;
+      return {
+        status: 'error',
+        reason: 'urgent_preview_not_active',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: 'Chỉ xem trước được phản hồi giục tiến độ khi đang mở Phiếu bảo trì.',
+      };
+    }
+    if (isAnyTicketWriteBusy()) {
+      state.maintUrgentReplyPreview = null;
+      return {
+        status: 'error',
+        reason: 'write_in_flight',
+        outcome: 'blocked',
+        mutationAttempted: false,
+        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
+      };
+    }
+    if (state.maintTab !== 'lookup' || state.maintLookupKind !== 'urgent' || state.maintLookupLoading) {
+      const onUrgentSection = state.maintTab === 'lookup' && state.maintLookupKind === 'urgent';
+      const msg = state.maintLookupLoading
+        ? 'Đang tải dữ liệu giục tiến độ, vui lòng đợi hoàn tất trước khi xem trước.'
+        : 'Vui lòng mở đúng mục Tra cứu → Giục tiến độ để xem trước phản hồi.';
+      state.maintUrgentReplyPreview = null;
+      if (onUrgentSection) {
+        state.maintUrgentPreviewError = msg;
+        renderConfirm();
+      }
+      return {
+        status: 'error',
+        reason: state.maintLookupLoading ? 'urgent_lookup_loading' : 'urgent_preview_not_active',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    const snapCheck = buildMaintWriteSnapshot();
+    if (!snapCheck.ok) {
+      state.maintUrgentReplyPreview = null;
+      state.maintUrgentPreviewError = snapCheck.message || 'Không xác minh được ngữ cảnh phiếu bảo trì.';
+      renderConfirm();
+      return { ...snapCheck, outcome: 'failed', mutationAttempted: false };
+    }
+    const snap = snapCheck.snapshot;
+    const data = state.maintLookupData ? state.maintLookupData.urgent : null;
+    if (!data) {
+      const msg = 'Chưa tải được dữ liệu giục tiến độ hiện tại.';
+      state.maintUrgentReplyPreview = null;
+      state.maintUrgentPreviewError = msg;
+      renderConfirm();
+      return { status: 'error', reason: 'missing_urgent_data', outcome: 'failed', mutationAttempted: false, message: msg };
+    }
+    if (data.composerError) {
+      state.maintUrgentReplyPreview = null;
+      state.maintUrgentPreviewError = data.composerError;
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'urgent_composer_blocked',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: data.composerError,
+      };
+    }
+    const parentKey = maintBuildUrgentParentKey(snap.contract, snap.objId, snap.supId, data.latest);
+    if (!state.maintUrgentReplyDraft || state.maintUrgentReplyDraft.parentKey !== parentKey) {
+      const msg = 'Dữ liệu nháp phản hồi giục tiến độ không khớp bản ghi hiện tại.';
+      state.maintUrgentReplyPreview = null;
+      state.maintUrgentPreviewError = msg;
+      renderConfirm();
+      return { status: 'error', reason: 'stale_urgent_draft', outcome: 'failed', mutationAttempted: false, message: msg };
+    }
+    const ticket = snap.ticketCopy || {};
+    const res = buildMaintenanceUrgentReplyPreview({
+      contract: snap.contract,
+      expectedContract: snap.expectedContract,
+      objId: snap.objId,
+      supId: snap.supId,
+      ticketCode: ticket.srCode || '',
+      account: snap.accountModify,
+      latest: data.latest,
+      urgentItems: data.items,
+      status: state.maintUrgentReplyDraft.status,
+      notes: state.maintUrgentReplyDraft.notes,
+      comboConfig: (snap.infoDraft && snap.infoDraft.comboConfigCopy) || state.maintComboConfig || [],
+      backlogs: state.maintTicketStatusCfg && state.maintTicketStatusCfg.Backlogs,
+      finalStatus: snap.finalStatus,
+    });
+    if (res.status === 'ok') {
+      state.maintUrgentReplyPreview = res;
+      state.maintUrgentPreviewError = '';
+    } else {
+      state.maintUrgentReplyPreview = null;
+      state.maintUrgentPreviewError = res.message || 'Không tạo được bản xem trước phản hồi giục tiến độ.';
+    }
+    renderConfirm();
+    return res;
+  }
+
+  /**
+   * Khóa thao tác gửi phản hồi giục tiến độ lên FOX-ERP vì chưa xác minh trường đọc lại trên ReplyInfos.
+   */
+  function handleMaintSendUrgentReplyBlocked() {
+    const msg =
+      'Tạm khóa gửi phản hồi giục tiến độ trực tiếp lên FOX-ERP (unverified_urgent_reply_readback): chưa xác minh đầy đủ trường đọc lại trên ReplyInfos sau khi lưu.';
+    if (
+      state.confirmAction &&
+      state.confirmAction.id === 'maint_ticket' &&
+      state.maintTab === 'lookup' &&
+      state.maintLookupKind === 'urgent'
+    ) {
+      state.maintUrgentPreviewError = msg;
+      renderConfirm();
+    }
+    return {
+      status: 'error',
+      reason: 'unverified_urgent_reply_readback',
+      outcome: 'failed',
+      mutationAttempted: false,
+      message: msg,
+    };
+  }
+
+  /**
+   * Tải các mục tra cứu chỉ đọc của phiếu Bảo trì (Lịch sử hẹn, Phân công, Checklist ES, TB lỗi, Kết nối, HiFPT, Đội trưởng, Giục tiến độ).
+   */
+  async function loadMaintLookupSection(kind = 'appointment', { forceReload = false } = {}) {
+    if (isAnyTicketWriteBusy()) return;
+    const validKinds = [
+      'appointment',
+      'assignment',
+      'checklist_es',
+      'error_equip',
+      'connection',
+      'hifpt',
+      'operating',
+      'urgent',
+    ];
+    const cleanKind = validKinds.includes(kind) ? kind : 'appointment';
+    state.maintLookupKind = cleanKind;
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.maintReqSeq) || 0;
+    const lookupSeq = (Number(state.maintLookupSeq) || 0) + 1;
+    state.maintLookupSeq = lookupSeq;
+    state.maintLookupLoading = false;
+    state.maintLookupError = '';
+    if (cleanKind === 'urgent' && forceReload) {
+      if (state.maintLookupData && Object.prototype.hasOwnProperty.call(state.maintLookupData, 'urgent')) {
+        const nextLookupData = { ...state.maintLookupData };
+        delete nextLookupData.urgent;
+        state.maintLookupData = nextLookupData;
+      }
+      state.maintUrgentReplyDraft = null;
+      state.maintUrgentReplyPreview = null;
+      state.maintUrgentPreviewError = '';
+      maintUrgentComposerRenderSeq += 1;
+    }
+
+    const contract = state.maintContract;
+    const ticket = state.maintTicket;
+    const expectedContract = contract ? normalizeContractId(contract.contract || '') : '';
+    const startInputContract = normalizeContractId(state.contractInput || '');
+    const expectedObjId = contract ? ticketSafetyParseStrictInt(contract.objId) : null;
+    const expectedSupId = ticket ? ticketSafetyParseStrictInt(ticket.supId) : null;
+    const ticketObjMismatch = Boolean(
+      ticket &&
+        ticket.objId !== undefined &&
+        ticket.objId !== null &&
+        ticketSafetyParseStrictInt(ticket.objId) !== expectedObjId
+    );
+    if (
+      !contract ||
+      !ticket ||
+      !expectedContract ||
+      (startInputContract && startInputContract !== expectedContract) ||
+      !ticketSafetyIsPositiveSafeInt(expectedObjId) ||
+      !ticketSafetyIsPositiveSafeInt(expectedSupId) ||
+      ticketObjMismatch
+    ) {
+      state.maintLookupData = {};
+      state.maintUrgentReplyDraft = null;
+      state.maintUrgentReplyPreview = null;
+      state.maintUrgentPreviewError = '';
+      maintUrgentComposerRenderSeq += 1;
+      renderConfirm();
+      return;
+    }
+    if (!forceReload && state.maintLookupData && state.maintLookupData[cleanKind] !== undefined) {
+      if (cleanKind === 'urgent') {
+        maintSyncUrgentDraftFromData(expectedContract, expectedObjId, expectedSupId, state.maintLookupData.urgent);
+      }
+      renderConfirm();
+      return;
+    }
+
+    const userLogin = String((state.maintUserInfo && state.maintUserInfo.UserName) || '').trim();
+    const stillSameMaintLookup = () =>
+      Boolean(
+        !isAnyTicketWriteBusy() &&
+          state.confirmAction &&
+          state.confirmAction.id === 'maint_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.maintReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.maintLookupSeq) || 0) === lookupSeq &&
+          state.maintLookupKind === cleanKind &&
+          normalizeContractId(state.contractInput || '') === startInputContract &&
+          state.maintContract &&
+          normalizeContractId(state.maintContract.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.maintContract.objId) === expectedObjId &&
+          state.maintTicket &&
+          ticketSafetyParseStrictInt(state.maintTicket.supId) === expectedSupId &&
+          ticketSafetyParseStrictInt(state.maintTicket.objId) === expectedObjId
+      );
+    const stillOwnsMaintLookupRequest = () =>
+      Boolean(
+        state.confirmAction &&
+          state.confirmAction.id === 'maint_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.maintReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.maintLookupSeq) || 0) === lookupSeq &&
+          state.maintLookupKind === cleanKind
+      );
+
+    state.maintLookupLoading = true;
+    state.maintLookupError = '';
+    renderConfirm();
+
+    const maintLookupFetchers = {
+      appointment: () =>
+        fetchMaintenanceAppointmentHistory({
+          contract: expectedContract,
+          objId: expectedObjId,
+          supId: expectedSupId,
+          userLogin,
+        }),
+      assignment: () =>
+        fetchMaintenanceAssignHistory({
+          contract: expectedContract,
+          objId: expectedObjId,
+          supId: expectedSupId,
+          userLogin,
+          comboConfig: state.maintComboConfig || [],
+        }),
+      checklist_es: () =>
+        fetchMaintenanceChecklistEs({
+          objId: expectedObjId,
+          comboConfig: state.maintComboConfig || [],
+        }),
+      error_equip: () =>
+        fetchMaintenanceErrorEquipments({
+          objId: expectedObjId,
+          supId: expectedSupId,
+          comboConfig: state.maintComboConfig || [],
+        }),
+      connection: () =>
+        fetchMaintenanceConnectionInfo({
+          contract: expectedContract,
+          objId: expectedObjId,
+        }),
+      hifpt: () => fetchMaintenanceHiFptHistory({ contract: expectedContract }),
+      operating: () =>
+        fetchMaintenanceOperatingInfo({
+          objId: expectedObjId,
+          supId: expectedSupId,
+          userLogin,
+        }),
+      urgent: () =>
+        fetchMaintenanceUrgentDetail({
+          objId: expectedObjId,
+          supId: expectedSupId,
+          comboConfig: state.maintComboConfig || [],
+        }),
+    };
+    let shouldRender = false;
+    try {
+      const res = await maintLookupFetchers[cleanKind]();
+      if (!stillSameMaintLookup()) return;
+      if (res && res.status === 'ok') {
+        state.maintLookupData = { ...(state.maintLookupData || {}), [cleanKind]: res.data };
+        if (cleanKind === 'urgent') {
+          maintSyncUrgentDraftFromData(expectedContract, expectedObjId, expectedSupId, res.data, {
+            resetDraft: forceReload,
+          });
+        }
+      } else {
+        state.maintLookupError = (res && res.message) || 'Không tải được dữ liệu tra cứu bảo trì.';
+      }
+      shouldRender = true;
+    } catch {
+      if (!stillSameMaintLookup()) return;
+      state.maintLookupError = 'Lỗi tải dữ liệu tra cứu bảo trì.';
+      shouldRender = true;
+    } finally {
+      if (stillOwnsMaintLookupRequest() && state.maintLookupLoading) {
+        state.maintLookupLoading = false;
+        shouldRender = true;
+      }
+      if (shouldRender) {
+        renderConfirm();
+      }
+    }
+  }
+
+  /**
+   * Tải thông tin mở rộng (đơn vị tạo, tồn PTC, swap 7N, loại nhà) cho phiếu bảo trì.
+   */
+  async function loadMaintExtendsInModal({ forceReload = false } = {}) {
+    if (isAnyTicketWriteBusy()) return;
+    const contract = state.maintContract;
+    const ticket = state.maintTicket;
+    if (!contract || !ticket) return;
+    const expectedContract = normalizeContractId(contract.contract || '');
+    const expectedObjId = ticketSafetyParseStrictInt(contract.objId);
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId);
+    if (
+      !expectedContract ||
+      !ticketSafetyIsPositiveSafeInt(expectedObjId) ||
+      !ticketSafetyIsPositiveSafeInt(expectedSupId)
+    ) {
+      return;
+    }
+    if (!forceReload && state.maintExtendsData) return;
+
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.maintReqSeq) || 0;
+    const extSeq = (Number(state.maintExtendsSeq) || 0) + 1;
+    state.maintExtendsSeq = extSeq;
+    const stillSameExt = () =>
+      Boolean(
+        !isAnyTicketWriteBusy() &&
+          state.confirmAction &&
+          state.confirmAction.id === 'maint_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.maintReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.maintExtendsSeq) || 0) === extSeq &&
+          state.maintContract &&
+          normalizeContractId(state.maintContract.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.maintContract.objId) === expectedObjId &&
+          state.maintTicket &&
+          ticketSafetyParseStrictInt(state.maintTicket.supId) === expectedSupId
+      );
+
+    state.maintExtendsLoading = true;
+    renderConfirm();
+    try {
+      const res = await fetchMaintenanceTicketExtends({ objId: expectedObjId, supId: expectedSupId });
+      if (!stillSameExt()) return;
+      state.maintExtendsLoading = false;
+      if (res && res.status === 'ok' && res.data) {
+        state.maintExtendsData = res.data;
+      } else {
+        state.maintNotice = (res && res.message) || 'Không tải được thông tin mở rộng.';
+        state.maintNoticeTone = 'warn';
+      }
+    } catch {
+      if (!stillSameExt()) return;
+      state.maintExtendsLoading = false;
+      state.maintNotice = 'Lỗi tải thông tin mở rộng.';
+      state.maintNoticeTone = 'warn';
+    }
+    renderConfirm();
+  }
+
+  /**
+   * Tải thông tin chi tiết nhân sự KTV chính (5 trường, chỉ đọc).
+   */
+  async function loadMaintEmployeeInfoInModal({ forceReload = false } = {}) {
+    if (isAnyTicketWriteBusy()) return;
+    const contract = state.maintContract;
+    const ticket = state.maintTicket;
+    if (!contract || !ticket) return;
+    const empCode = String((ticket.mainEmp && ticket.mainEmp.code) || '').trim();
+    if (!empCode) {
+      state.maintEmpInfoError = 'Phiếu chưa có mã nhân viên KTV chính.';
+      renderConfirm();
+      return;
+    }
+    if (!forceReload && state.maintEmpInfoData && state.maintEmpInfoData.employeeCode === empCode) {
+      return;
+    }
+
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.maintReqSeq) || 0;
+    const empSeq = (Number(state.maintEmpInfoSeq) || 0) + 1;
+    state.maintEmpInfoSeq = empSeq;
+    const expectedContract = normalizeContractId(contract.contract || '');
+    const expectedObjId = ticketSafetyParseStrictInt(contract.objId) || 0;
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId) || 0;
+    const stillSameEmp = () =>
+      Boolean(
+        !isAnyTicketWriteBusy() &&
+          state.confirmAction &&
+          state.confirmAction.id === 'maint_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.maintReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.maintEmpInfoSeq) || 0) === empSeq &&
+          state.maintContract &&
+          normalizeContractId(state.maintContract.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.maintContract.objId) === expectedObjId &&
+          state.maintTicket &&
+          ticketSafetyParseStrictInt(state.maintTicket.supId) === expectedSupId
+      );
+
+    state.maintEmpInfoLoading = true;
+    state.maintEmpInfoError = '';
+    renderConfirm();
+    try {
+      const res = await fetchMaintenanceEmployeeInfo({ employeeCode: empCode });
+      if (!stillSameEmp()) return;
+      state.maintEmpInfoLoading = false;
+      if (res && res.status === 'ok') {
+        state.maintEmpInfoData = res.data || null;
+        if (!res.data) state.maintEmpInfoError = 'Không tìm thấy hồ sơ nhân sự.';
+      } else {
+        state.maintEmpInfoError = (res && res.message) || 'Không tải được chi tiết nhân sự.';
+      }
+    } catch {
+      if (!stillSameEmp()) return;
+      state.maintEmpInfoLoading = false;
+      state.maintEmpInfoError = 'Lỗi tải chi tiết nhân sự.';
+    }
+    renderConfirm();
+  }
+
+  /**
+   * Tạo URL mã hóa và mở trang xem Biên bản nghiệm thu (BBNT) trên FOX-ERP (chỉ đọc).
+   */
+  async function handleMaintOpenBbntView() {
+    if (isAnyTicketWriteBusy() || state.maintBbntOpening) return;
+    const contract = state.maintContract;
+    const ticket = state.maintTicket;
+    if (!contract || !ticket) return;
+    const expectedContract = normalizeContractId(contract.contract || '');
+    const expectedObjId = ticketSafetyParseStrictInt(contract.objId);
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId);
+    if (
+      !expectedContract ||
+      !ticketSafetyIsPositiveSafeInt(expectedObjId) ||
+      !ticketSafetyIsPositiveSafeInt(expectedSupId)
+    ) {
+      return;
+    }
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.maintReqSeq) || 0;
+    state.maintBbntOpening = true;
+    renderConfirm();
+    try {
+      const res = await buildMaintenanceBbntViewUrl({
+        contract: expectedContract,
+        objId: expectedObjId,
+        supId: expectedSupId,
+      });
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'maint_ticket' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.maintReqSeq) || 0) !== expectedReqSeq
+      ) {
+        return;
+      }
+      state.maintBbntOpening = false;
+      if (res && res.status === 'ok' && res.url) {
+        openExternalOrPortalUrl(res.url, {
+          mode: 'portal',
+          title: `BBNT ${ticket.no || expectedContract}`,
+          pageWindow,
+        });
+      } else {
+        state.maintNotice = (res && res.message) || 'Không mở được trang xem BBNT.';
+        state.maintNoticeTone = 'warn';
+      }
+    } catch {
+      if (
+        state.confirmAction &&
+        state.confirmAction.id === 'maint_ticket' &&
+        (Number(state.confirmGeneration) || 0) === expectedGen &&
+        (Number(state.maintReqSeq) || 0) === expectedReqSeq
+      ) {
+        state.maintBbntOpening = false;
+        state.maintNotice = 'Lỗi tạo liên kết xem BBNT.';
+        state.maintNoticeTone = 'warn';
+      }
+    }
+    renderConfirm();
   }
 
   async function refreshMaintDetailInModal() {
     const contract = state.maintContract;
     const ticket = state.maintTicket;
-    if (!ticket) return;
+    if (!contract || !ticket) return { ok: false, stale: true };
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.maintReqSeq) || 0;
+    const expectedDetailSeq = (Number(state.maintDetailSeq) || 0) + 1;
+    state.maintDetailSeq = expectedDetailSeq;
+    const expectedContract = normalizeContractId(contract.contract || '');
+    const expectedObjId = ticketSafetyParseStrictInt(contract.objId) || 0;
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId) || 0;
+    const frozenTicket = uiTicketClonePlain(ticket);
     const detail = await fetchMaintenanceTicketDetail({
-      objId: ticket.objId || (contract && contract.objId) || 0,
-      supId: ticket.supId,
-      ticket,
+      objId: expectedObjId,
+      supId: expectedSupId,
+      ticket: frozenTicket,
     });
-    if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') return;
+    if (
+      !state.confirmAction ||
+      state.confirmAction.id !== 'maint_ticket' ||
+      (Number(state.confirmGeneration) || 0) !== expectedGen ||
+      (Number(state.maintReqSeq) || 0) !== expectedReqSeq ||
+      (Number(state.maintDetailSeq) || 0) !== expectedDetailSeq ||
+      !state.maintContract ||
+      normalizeContractId(state.maintContract.contract || '') !== expectedContract ||
+      ticketSafetyParseStrictInt(state.maintContract.objId) !== expectedObjId ||
+      !state.maintTicket ||
+      ticketSafetyParseStrictInt(state.maintTicket.supId) !== expectedSupId
+    ) {
+      return { ok: false, stale: true };
+    }
+    if (detail && detail.status === 'error') {
+      throw new Error(detail.message || 'Không tải lại được chi tiết phiếu bảo trì.');
+    }
     state.maintInitAndErrors = Array.isArray(detail.initAndErrors) ? detail.initAndErrors : [];
     state.maintDiscussions = Array.isArray(detail.discussions) ? detail.discussions : [];
     state.maintReimbursementStatus = Number(detail.reimbursementStatus ?? 0);
     state.maintBbntRecords = Array.isArray(detail.bbntRecords) ? detail.bbntRecords : [];
-    applyMaintTicketDraft(ticket, detail.materials, state.maintInitAndErrors);
+    applyMaintTicketDraft(frozenTicket, detail.materials, state.maintInitAndErrors);
     renderConfirm();
+    return { ok: true };
   }
 
   async function loadMaintMaterialCatalogs({ forceReload = false } = {}) {
     const ticket = state.maintTicket;
     const contract = state.maintContract;
-    if (!ticket || state.maintMatCatalogLoading) return;
+    if (!ticket || !contract) return;
     if (!forceReload && state.maintMatCatalogLoaded) return;
+
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.maintReqSeq) || 0;
+    const matSeq = (Number(state.maintMatCatalogSeq) || 0) + 1;
+    state.maintMatCatalogSeq = matSeq;
+    const expectedContract = normalizeContractId(contract.contract || '');
+    const expectedObjId = ticketSafetyParseStrictInt(contract.objId) || 0;
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId) || 0;
+    const frozenLocationId =
+      ticketSafetyParseStrictInt(contract.locationId) ||
+      ticketSafetyParseStrictInt(ticket.locationId) ||
+      ticketSafetyParseStrictInt(state.maintUserInfo && state.maintUserInfo.LocationId) ||
+      0;
+    const frozenAccountEmp = String((ticket.mainEmp && ticket.mainEmp.account) || '');
+
+    const stillSameMatCtx = () =>
+      Boolean(
+        state.confirmAction &&
+          state.confirmAction.id === 'maint_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.maintReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.maintMatCatalogSeq) || 0) === matSeq &&
+          state.maintContract &&
+          normalizeContractId(state.maintContract.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.maintContract.objId) === expectedObjId &&
+          state.maintTicket &&
+          ticketSafetyParseStrictInt(state.maintTicket.supId) === expectedSupId
+      );
 
     state.maintMatCatalogLoading = true;
     state.maintMatCatalogError = '';
     renderConfirm();
     try {
       const res = await fetchMaintenanceMaterialCatalogs({
-        objId: ticket.objId || (contract && contract.objId) || 0,
-        supId: ticket.supId,
-        locationId:
-          (contract && contract.locationId) ||
-          (ticket && ticket.locationId) ||
-          (state.maintUserInfo && state.maintUserInfo.LocationId) ||
-          0,
-        accountEmp: (ticket.mainEmp && ticket.mainEmp.account) || '',
+        objId: expectedObjId,
+        supId: expectedSupId,
+        locationId: frozenLocationId,
+        accountEmp: frozenAccountEmp,
       });
-      if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') return;
+      if (!stillSameMatCtx()) return;
       state.maintMatCatalogLoading = false;
       state.maintMatCatalogLoaded = true;
       if (res.status === 'ok') {
@@ -2508,16 +4659,16 @@ export function mountRemoteInside({
       } else {
         state.maintMatCatalogError = res.message || 'Không tải được danh mục vật tư / kho MAC.';
       }
-    } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') return;
+    } catch {
+      if (!stillSameMatCtx()) return;
       state.maintMatCatalogLoading = false;
-      state.maintMatCatalogError =
-        err && err.message ? err.message : 'Lỗi tải danh mục vật tư.';
+      state.maintMatCatalogError = 'Lỗi tải danh mục vật tư.';
     }
     renderConfirm();
   }
 
   function handleMaintAddMaterial(isReturnFlag) {
+    if (isAnyTicketWriteBusy()) return;
     const isUse = isReturnFlag === 2;
     const pickId = isUse ? state.maintEquipPickUse : state.maintEquipPickRet;
     const qtyRaw = Number(isUse ? state.maintEquipQtyUse : state.maintEquipQtyRet);
@@ -2600,29 +4751,67 @@ export function mountRemoteInside({
   async function loadMaintErrorCatalogForService(serviceCode) {
     const cleanSvc = String(serviceCode || '').trim();
     const ticket = state.maintTicket;
-    if (!cleanSvc || !ticket) return;
+    const contract = state.maintContract;
+    const errCatSeq = (Number(state.maintErrCatalogSeq) || 0) + 1;
+    state.maintErrCatalogSeq = errCatSeq;
+
+    if (!cleanSvc || !ticket || !contract) {
+      state.maintErrorCatalogLoading = false;
+      state.maintErrorCatalogError = '';
+      renderConfirm();
+      return;
+    }
+
     const needed = [...new Set([
       cleanSvc,
       ...(state.maintEditErrors || []).map((r) => String(r.ServiceCode || '').trim()),
     ].filter((s) => s && !(state.maintErrorCatalog && state.maintErrorCatalog[s])))];
-    if (needed.length === 0) return;
+    if (needed.length === 0) {
+      state.maintErrorCatalogLoading = false;
+      state.maintErrorCatalogError = '';
+      renderConfirm();
+      return;
+    }
+
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.maintReqSeq) || 0;
+    const expectedContract = normalizeContractId(contract.contract || '');
+    const expectedObjId = ticketSafetyParseStrictInt(contract.objId) || 0;
+    const expectedSupId = ticketSafetyParseStrictInt(ticket.supId) || 0;
+
+    const stillSameErrCatalogCtx = () =>
+      Boolean(
+        state.confirmAction &&
+          state.confirmAction.id === 'maint_ticket' &&
+          (Number(state.confirmGeneration) || 0) === expectedGen &&
+          (Number(state.maintReqSeq) || 0) === expectedReqSeq &&
+          (Number(state.maintErrCatalogSeq) || 0) === errCatSeq &&
+          state.maintContract &&
+          normalizeContractId(state.maintContract.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(state.maintContract.objId) === expectedObjId &&
+          state.maintTicket &&
+          ticketSafetyParseStrictInt(state.maintTicket.supId) === expectedSupId &&
+          String(state.maintErrServiceCode || '').trim() === cleanSvc
+      );
 
     state.maintErrorCatalogLoading = true;
+    state.maintErrorCatalogError = '';
     renderConfirm();
     try {
       const results = await Promise.allSettled(
         needed.map(async (svc) => ({
           svc,
           res: await fetchMaintenanceErrorCatalog({
-            objId: ticket.objId,
-            supId: ticket.supId,
+            objId: expectedObjId,
+            supId: expectedSupId,
             serviceCodes: [svc],
           }),
         }))
       );
-      if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') return;
+      if (!stillSameErrCatalogCtx()) return;
       state.maintErrorCatalogLoading = false;
       const nextMap = { ...(state.maintErrorCatalog || {}) };
+      let firstErr = '';
       for (const item of results) {
         if (
           item.status === 'fulfilled' &&
@@ -2632,93 +4821,88 @@ export function mountRemoteInside({
           item.value.res.data
         ) {
           nextMap[item.value.svc] = item.value.res.data;
+        } else if (!firstErr) {
+          firstErr =
+            (item.status === 'fulfilled' && item.value && item.value.res && item.value.res.message) ||
+            'Không tải được đầy đủ cây nguyên nhân lỗi.';
         }
       }
       state.maintErrorCatalog = nextMap;
+      state.maintErrorCatalogError = firstErr;
     } catch {
-      if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') return;
+      if (!stillSameErrCatalogCtx()) return;
       state.maintErrorCatalogLoading = false;
+      state.maintErrorCatalogError = 'Lỗi tải cây nguyên nhân lỗi.';
     }
     renderConfirm();
   }
 
-  async function runMaintMutation({
-    busyKey,
-    pendingText,
-    fallbackErr,
-    logAction,
-    fn,
-    onOk,
-  }) {
-    const contract = state.maintContract;
-    const ticket = state.maintTicket;
-    if (!ticket || state.maintBusyKey) return;
-    state.maintArmedAction = '';
-    state.maintBusyKey = busyKey;
-    state.maintNotice = pendingText;
-    state.maintNoticeTone = 'info';
-    renderConfirm();
-
-    try {
-      const res = await fn(contract, ticket);
-      if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') return;
-      state.maintBusyKey = '';
-      if (res.status === 'ok') {
-        state.maintNotice = res.message || 'Thao tác thành công.';
-        state.maintNoticeTone = 'ok';
-        addLog(
-          'Inside',
-          logAction,
-          ticket.no || (contract && contract.contract) || '',
-          res.mode === 'demo' ? 'demo' : 'ok'
-        );
-        if (onOk) {
-          await onOk(res);
-          if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') return;
-        }
-      } else {
-        state.maintNotice = res.message || fallbackErr;
-        state.maintNoticeTone = 'error';
-        if (res.loginUrl) {
-          state.maintLoginUrl = res.loginUrl;
-        }
-        addLog('Inside', logAction, ticket.no || '', 'error');
-      }
-    } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') return;
-      state.maintBusyKey = '';
-      state.maintNotice = err && err.message ? err.message : fallbackErr;
-      state.maintNoticeTone = 'error';
-    }
-    renderConfirm();
+  function runMaintMutation(opts) {
+    return runTicketLifecycleMutation({
+      portalKind: 'bt',
+      busyField: 'maintBusyKey',
+      armedField: 'maintArmedAction',
+      noticeField: 'maintNotice',
+      noticeToneField: 'maintNoticeTone',
+      loginUrlField: 'maintLoginUrl',
+      getToken: () => activeMaintOpToken,
+      setToken: (t) => {
+        activeMaintOpToken = t;
+      },
+      buildSnapshot: buildMaintWriteSnapshot,
+      isSnapshotCurrent: isMaintSnapshotCurrent,
+      ...opts,
+    });
   }
 
   function handleMaintSaveMaterials() {
-    const contract = state.maintContract;
-    const logonUser = (state.maintUserInfo && state.maintUserInfo.UserName) || '';
-    const locationId =
-      (contract && contract.locationId) ||
-      (state.maintUserInfo && state.maintUserInfo.LocationId) ||
-      0;
+    if (isAnyTicketWriteBusy()) {
+      return {
+        status: 'error',
+        reason: 'write_in_flight',
+        outcome: 'blocked',
+        mutationAttempted: false,
+        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
+      };
+    }
+    if (isUserscriptEnv()) {
+      const msg =
+        'Tạm khóa lưu vật tư trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp toàn danh sách và quy trình chuyển Cloud Camera.';
+      state.maintArmedAction = '';
+      state.maintNotice = msg;
+      state.maintNoticeTone = 'warn';
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'unverified_material_update_protocol',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
     return runMaintMutation({
       busyKey: 'save_materials',
       pendingText: 'Đang lưu vật tư giao & thu hồi lên FOX-ERP…',
       fallbackErr: 'Cập nhật vật tư không thành công.',
       logAction: 'Lưu vật tư phiếu BT',
-      fn: (_, ticket) =>
+      fn: (snap, beforeDispatch) =>
         updateMaintenanceEquipments({
-          objId: ticket.objId || (contract && contract.objId) || 0,
-          supId: ticket.supId,
-          locationId,
-          logonUser,
-          lstUse: state.maintEditUse,
-          lstReturn: state.maintEditReturn,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          objId: snap.objId,
+          supId: snap.supId,
+          locationId: snap.locationId,
+          logonUser: snap.accountModify,
+          lstUse: snap.editUse,
+          lstReturn: snap.editReturn,
+          beforeDispatch,
         }),
-      onOk: async (res) => {
+      onOk: async (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
         if (res.mode === 'demo') {
           state.maintMaterials = res.materials || normalizeMaintenanceMaterials({
-            lstUse: state.maintEditUse,
-            lstReturn: state.maintEditReturn,
+            lstUse: snap.editUse,
+            lstReturn: snap.editReturn,
           });
           state.maintEditUse = cloneMaintEquipmentRows(state.maintMaterials.lstUse);
           state.maintEditReturn = cloneMaintEquipmentRows(state.maintMaterials.lstReturn);
@@ -2730,111 +4914,258 @@ export function mountRemoteInside({
   }
 
   function handleMaintSaveRep() {
-    const contract = state.maintContract;
-    const accountModify = (state.maintUserInfo && state.maintUserInfo.UserName) || '';
     return runMaintMutation({
       busyKey: 'save_rep',
       pendingText: 'Đang lưu thông tin đại diện…',
       fallbackErr: 'Cập nhật thông tin đại diện thất bại.',
       logAction: 'Cập nhật đại diện phiếu BT',
-      fn: (_, ticket) =>
+      fn: (snap, beforeDispatch) =>
         updateMaintenanceTicketInfoAndStatus({
-          contract: (contract && contract.contract) || '',
-          objId: ticket.objId || (contract && contract.objId) || 0,
-          supId: ticket.supId,
-          accountModify,
-          finalStatus: ticket.finalStatus,
-          repreName: state.maintRepName,
-          repreRelation: state.maintRepRelation,
-          reprePhone: state.maintRepPhone,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          objId: snap.objId,
+          supId: snap.supId,
+          accountModify: snap.accountModify,
+          finalStatus: snap.finalStatus,
+          repreName: snap.repDraft.repreName,
+          repreRelation: snap.repDraft.repreRelation,
+          reprePhone: snap.repDraft.reprePhone,
+          beforeDispatch,
         }),
-      onOk: () => {
+      onOk: (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        if (res.mode !== 'demo' && res.ticket) {
+          state.maintTicket = res.ticket;
+          syncMaintTicketIntoList(res.ticket);
+          state.maintRepName = String(res.ticket.repreName || '');
+          state.maintRepRelation = String(res.ticket.repreRelation || '');
+          state.maintRepPhone = String(res.ticket.reprePhone || '');
+          return;
+        }
         if (state.maintTicket) {
-          state.maintTicket.repreName = state.maintRepName.trim();
-          state.maintTicket.repreRelation = state.maintRepRelation.trim();
-          state.maintTicket.reprePhone = state.maintRepPhone.trim();
+          const updated = {
+            ...state.maintTicket,
+            repreName: snap.repDraft.repreName.trim(),
+            repreRelation: snap.repDraft.repreRelation.trim(),
+            reprePhone: snap.repDraft.reprePhone.trim(),
+          };
+          state.maintTicket = updated;
+          syncMaintTicketIntoList(updated);
+          state.maintRepName = updated.repreName;
+          state.maintRepRelation = updated.repreRelation;
+          state.maintRepPhone = updated.reprePhone;
         }
       },
     });
   }
 
   function handleMaintSaveErrors() {
-    const contract = state.maintContract;
-    const username = (state.maintUserInfo && state.maintUserInfo.UserName) || '';
+    if (isAnyTicketWriteBusy()) {
+      return {
+        status: 'error',
+        reason: 'write_in_flight',
+        outcome: 'blocked',
+        mutationAttempted: false,
+        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
+      };
+    }
+    if (isUserscriptEnv()) {
+      const msg =
+        'Tạm khóa lưu ghi nhận ban đầu / nguyên nhân lỗi trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp toàn danh sách và bảo toàn các dòng đã có.';
+      state.maintArmedAction = '';
+      state.maintNotice = msg;
+      state.maintNoticeTone = 'warn';
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'unverified_error_complete_protocol',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
     return runMaintMutation({
       busyKey: 'save_errors',
       pendingText: 'Đang cập nhật ghi nhận ban đầu & nguyên nhân lỗi…',
       fallbackErr: 'Cập nhật nguyên nhân lỗi thất bại.',
       logAction: 'Cập nhật lỗi phiếu BT',
-      fn: async (_, ticket) => {
-        const initRows = state.maintEditErrors.filter((r) => r.ServiceCode && r.InitStatusCode);
+      validateSync: (snap) => {
+        if (!Array.isArray(snap.editErrors) || snap.editErrors.length === 0) {
+          return {
+            status: 'validation_error',
+            message: 'Chưa có dòng dịch vụ / nguyên nhân lỗi nào để cập nhật.',
+          };
+        }
+        return null;
+      },
+      fn: async (snap, beforeDispatch) => {
+        const frozenErrors = uiTicketClonePlain(snap.editErrors || []);
+        const initRows = frozenErrors.filter((r) => r && r.ServiceCode && r.InitStatusCode);
+        let step1Succeeded = false;
         if (initRows.length > 0) {
           const r1 = await updateMaintenanceServiceInit({
-            supId: ticket.supId,
-            accountModify: username,
+            contract: snap.contract,
+            expectedContract: snap.expectedContract,
+            objId: snap.objId,
+            supId: snap.supId,
+            accountModify: snap.accountModify,
             dataUpdates: initRows,
+            beforeDispatch,
           });
-          if (r1.status !== 'ok') return r1;
+          const step1Ok = Boolean(
+            r1 && r1.status === 'ok' && (r1.mode === 'demo' || r1.outcome === 'succeeded')
+          );
+          if (!step1Ok) return r1;
+          step1Succeeded = true;
+
+          if (!beforeDispatch({ contract: snap.contract, objId: snap.objId, supId: snap.supId })) {
+            return {
+              status: 'partial',
+              outcome: 'partial',
+              mutationAttempted: true,
+              completedStep: 'Ghi nhận ban đầu',
+              remainingStep: 'Nguyên nhân lỗi',
+              message:
+                'Hoàn tất một phần: Bước 1 (Ghi nhận ban đầu) đã lưu xong, nhưng Bước 2 (Nguyên nhân lỗi) đã hủy trước khi gửi vì ngữ cảnh phiếu thay đổi. Không tự thử lại; hãy kiểm tra lại phiếu.',
+            };
+          }
         }
-        return updateMaintenanceErrorComplete({
-          objId: ticket.objId || (contract && contract.objId) || 0,
-          supId: ticket.supId,
-          updateBy: username,
-          dataUpdates: state.maintEditErrors,
-        });
+
+        let r2 = null;
+        try {
+          r2 = await updateMaintenanceErrorComplete({
+            contract: snap.contract,
+            expectedContract: snap.expectedContract,
+            objId: snap.objId,
+            supId: snap.supId,
+            updateBy: snap.accountModify,
+            dataUpdates: frozenErrors,
+            beforeDispatch,
+          });
+        } catch (step2Err) {
+          if (step1Succeeded) {
+            return {
+              status: 'partial',
+              outcome: 'partial',
+              mutationAttempted: true,
+              completedStep: 'Ghi nhận ban đầu',
+              remainingStep: 'Nguyên nhân lỗi',
+              message:
+                'Hoàn tất một phần: Bước 1 (Ghi nhận ban đầu) đã lưu xong, Bước 2 (Nguyên nhân lỗi) phát sinh lỗi trong quá trình xử lý. Không tự thử lại; hãy mở phiếu gốc kiểm tra.',
+            };
+          }
+          throw step2Err;
+        }
+
+        const step2Ok = Boolean(
+          r2 && r2.status === 'ok' && (r2.mode === 'demo' || r2.outcome === 'succeeded')
+        );
+        if (step1Succeeded && !step2Ok) {
+          const step2Msg =
+            (r2 && r2.message) || 'Bước 2 (Nguyên nhân lỗi) chưa xác nhận thành công.';
+          return {
+            status: 'partial',
+            outcome: 'partial',
+            mutationAttempted: true,
+            completedStep: 'Ghi nhận ban đầu',
+            remainingStep: 'Nguyên nhân lỗi',
+            step2Status: (r2 && r2.status) || 'error',
+            message: `Hoàn tất một phần: Bước 1 (Ghi nhận ban đầu) đã lưu xong, Bước 2 (Nguyên nhân lỗi) chưa hoàn tất (${step2Msg}). Không tự thử lại; hãy mở phiếu kiểm tra.`,
+          };
+        }
+        return r2;
       },
-      onOk: async (res) => {
-        if (res.mode !== 'demo') {
-          await refreshMaintDetailInModal();
+      onOk: async (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        if (res.mode === 'demo') {
+          state.maintInitAndErrors = uiTicketClonePlain(snap.editErrors || []);
+          state.maintEditErrors = (snap.editErrors || []).map(normalizeMaintErrorRowFromDb);
+          return;
         }
+        if (res.ticket) {
+          state.maintTicket = res.ticket;
+          syncMaintTicketIntoList(res.ticket);
+        }
+        if (Array.isArray(res.initAndErrors)) {
+          state.maintInitAndErrors = res.initAndErrors;
+          state.maintEditErrors = res.initAndErrors.map(normalizeMaintErrorRowFromDb);
+          return;
+        }
+        await refreshMaintDetailInModal();
       },
     });
   }
 
   function handleMaintAddNote() {
-    const contract = state.maintContract;
-    const logonUser = (state.maintUserInfo && state.maintUserInfo.UserName) || '';
-    const noteText = String(state.maintNoteDraft || '').trim();
-    const noteCode = state.maintNoteCode || MAINT_DISCUSSION_CODES.TICKET_NOTE;
     return runMaintMutation({
       busyKey: 'add_note',
       pendingText: 'Đang gửi ghi chú lên phiếu…',
       fallbackErr: 'Gửi ghi chú thất bại.',
       logAction: 'Ghi chú phiếu BT',
-      fn: (_, ticket) =>
+      validateSync: (snap) => {
+        if (!snap.noteDraft.noteText) {
+          return { status: 'validation_error', message: 'Vui lòng nhập nội dung ghi chú.' };
+        }
+        return null;
+      },
+      fn: (snap, beforeDispatch) =>
         addMaintenanceDiscussion({
-          objId: ticket.objId || (contract && contract.objId) || 0,
-          supId: ticket.supId,
-          logonUser,
-          newDescription: noteText,
-          code: noteCode,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          objId: snap.objId,
+          supId: snap.supId,
+          logonUser: snap.accountModify,
+          newDescription: snap.noteDraft.noteText,
+          code: snap.noteDraft.noteCode,
+          beforeDispatch,
         }),
-      onOk: async (res) => {
+      onOk: async (res, _snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
         state.maintNoteDraft = '';
         if (res.mode === 'demo' && res.item) {
           state.maintDiscussions = [res.item, ...(state.maintDiscussions || [])];
-        } else {
-          await refreshMaintDetailInModal();
+          return;
         }
+        if (res.ticket) {
+          state.maintTicket = res.ticket;
+          syncMaintTicketIntoList(res.ticket);
+        }
+        if (Array.isArray(res.discussions)) {
+          state.maintDiscussions = res.discussions;
+          return;
+        }
+        await refreshMaintDetailInModal();
       },
     });
   }
 
   function handleMaintSaveInfoOrStatus(isStatusUpdate) {
-    const contract = state.maintContract;
-    const accountModify = (state.maintUserInfo && state.maintUserInfo.UserName) || '';
-    const statusOpts = parseMaintenanceComboOptions(
-      state.maintComboConfig,
-      MAINT_CATALOG_KEYS.TICKET_STATUS
-    );
-    const chosenStatusOpt = statusOpts.find(
-      (s) => String(s.value) === String(state.maintTargetStatus)
-    );
-    const nextFinalStatus = isStatusUpdate
-      ? Number(state.maintTargetStatus)
-      : Number((state.maintTicket && state.maintTicket.finalStatus) ?? 1);
-    const nextStatusCode = isStatusUpdate && chosenStatusOpt ? chosenStatusOpt.code : '';
+    if (isStatusUpdate && isAnyTicketWriteBusy()) {
+      return {
+        status: 'error',
+        reason: 'write_in_flight',
+        outcome: 'blocked',
+        mutationAttempted: false,
+        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
+      };
+    }
+    if (isStatusUpdate && isUserscriptEnv()) {
+      const msg =
+        'Tạm khóa đóng phiếu / chuyển trạng thái bảo trì trực tiếp trên FOX-ERP: chưa xác minh quy trình HiFPT và bảo toàn dữ liệu đã lưu.';
+      state.maintArmedAction = '';
+      state.maintNotice = msg;
+      state.maintNoticeTone = 'warn';
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'unverified_status_transition_blocked',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
 
+    let prepared = null;
     return runMaintMutation({
       busyKey: isStatusUpdate ? 'update_status' : 'save_info',
       pendingText: isStatusUpdate
@@ -2844,111 +5175,203 @@ export function mountRemoteInside({
         ? 'Cập nhật kết quả xử lý không thành công.'
         : 'Lưu thông tin bảo trì thất bại.',
       logAction: isStatusUpdate ? 'Đóng / Cập nhật kết quả BT' : 'Lưu thông tin BT',
-      fn: (_, ticket) =>
+      validateSync: (snap) => {
+        const statusOpts = parseMaintenanceComboOptions(
+          snap.infoDraft.comboConfigCopy,
+          MAINT_CATALOG_KEYS.TICKET_STATUS
+        );
+        const nextFinalStatus = isStatusUpdate
+          ? ticketSafetyParseStrictInt(snap.infoDraft.targetStatusRaw)
+          : ticketSafetyParseStrictInt(snap.finalStatus);
+        if (nextFinalStatus === null || nextFinalStatus < 0) {
+          return { status: 'validation_error', message: 'Mã tình trạng phiếu (finalStatus) không hợp lệ.' };
+        }
+        const chosenStatusOpt = statusOpts.find(
+          (s) => ticketSafetyParseStrictInt(s.value) === nextFinalStatus
+        );
+        const parsedLen = ticketSafetyParseStrictInt(snap.infoDraft.lengthLinkRaw);
+        if (parsedLen === null || parsedLen < 0) {
+          return {
+            status: 'validation_error',
+            message: 'Chiều dài nối cáp (lengthLink) phải là số nguyên không âm hợp lệ.',
+          };
+        }
+        prepared = {
+          chosenStatusOpt: uiTicketClonePlain(chosenStatusOpt || null),
+          nextFinalStatus,
+          nextStatusCode: isStatusUpdate && chosenStatusOpt ? String(chosenStatusOpt.code || '') : '',
+          lengthLink: parsedLen,
+        };
+        return null;
+      },
+      fn: (snap, beforeDispatch) =>
         updateMaintenanceTicketInfoAndStatus({
-          contract: (contract && contract.contract) || '',
-          objId: ticket.objId || (contract && contract.objId) || 0,
-          supId: ticket.supId,
-          accountModify,
-          urgentType: state.maintUrgent || null,
-          nonSetHiFpt: state.maintNonSetHiFpt || null,
-          reasonInCable: state.maintReasonInCable || null,
-          reasonMyBao: state.maintReasonMyBao || null,
-          link1: state.maintLink1 || '',
-          link2: state.maintLink2 || '',
-          lengthLink: Number(state.maintLengthLink) || 0,
-          finalStatus: nextFinalStatus,
-          statusCode: nextStatusCode,
-          errorCompletes: state.maintEditErrors.filter(
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          objId: snap.objId,
+          supId: snap.supId,
+          accountModify: snap.accountModify,
+          urgentType: snap.infoDraft.urgentType,
+          nonSetHiFpt: snap.infoDraft.nonSetHiFpt,
+          reasonInCable: snap.infoDraft.reasonInCable,
+          reasonMyBao: snap.infoDraft.reasonMyBao,
+          link1: snap.infoDraft.link1,
+          link2: snap.infoDraft.link2,
+          lengthLink: prepared.lengthLink,
+          finalStatus: prepared.nextFinalStatus,
+          statusCode: prepared.nextStatusCode,
+          errorCompletes: snap.editErrors.filter(
             (r) => r.ErrorElementCode || r.ErrorReasonCode
           ),
+          beforeDispatch,
         }),
-      onOk: async (res) => {
-        if (res.mode === 'demo' && state.maintTicket) {
-          state.maintTicket.finalStatus = nextFinalStatus;
-          if (chosenStatusOpt && isStatusUpdate) {
-            state.maintTicket.statusName = chosenStatusOpt.title;
-            state.maintTicket.statusBucket = [1, 3, 5].includes(nextFinalStatus)
-              ? 'complete'
-              : 'backlog';
-            if (!state.maintTicket.finishDate && state.maintTicket.statusBucket === 'complete') {
-              state.maintTicket.finishDate = new Date().toISOString();
-            }
-          }
+      onOk: (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        if (res.mode !== 'demo' && res.ticket) {
+          state.maintTicket = res.ticket;
+          syncMaintTicketIntoList(res.ticket);
+          applyMaintTicketDraft(res.ticket, state.maintMaterials, state.maintInitAndErrors);
           return;
         }
-        await loadMaintTicketModal(
-          (contract && contract.contract) || state.contractInput,
-          state.maintTicket ? state.maintTicket.supId : 0
-        );
+        if (state.maintTicket) {
+          const updated = {
+            ...state.maintTicket,
+            urgentNew: snap.infoDraft.urgentType,
+            nonSetHiFpt: snap.infoDraft.nonSetHiFpt,
+            reasonInCable: snap.infoDraft.reasonInCable,
+            reasonMyBaoUnAcceptance: snap.infoDraft.reasonMyBao,
+            link1: snap.infoDraft.link1,
+            link2: snap.infoDraft.link2,
+            lengthLink: prepared.lengthLink,
+            finalStatus: prepared.nextFinalStatus,
+          };
+          if (prepared.chosenStatusOpt && isStatusUpdate) {
+            updated.statusName = prepared.chosenStatusOpt.title;
+            updated.statusBucket = [1, 3, 5].includes(prepared.nextFinalStatus)
+              ? 'complete'
+              : 'backlog';
+            if (!updated.finishDate && updated.statusBucket === 'complete') {
+              updated.finishDate = new Date().toISOString();
+            }
+          }
+          state.maintTicket = updated;
+          syncMaintTicketIntoList(updated);
+          applyMaintTicketDraft(updated, state.maintMaterials, state.maintInitAndErrors);
+        }
       },
     });
   }
 
   function handleMaintReturnStatus() {
-    const contract = state.maintContract;
-    const updateBy = (state.maintUserInfo && state.maintUserInfo.UserName) || '';
+    if (isAnyTicketWriteBusy()) {
+      return {
+        status: 'error',
+        reason: 'write_in_flight',
+        outcome: 'blocked',
+        mutationAttempted: false,
+        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
+      };
+    }
+    if (isUserscriptEnv()) {
+      const msg =
+        'Tạm khóa Trả tình trạng phiếu bảo trì trực tiếp: chưa xác minh ngữ nghĩa trạng thái đầu ra (0 / 10) trên FOX-ERP.';
+      state.maintArmedAction = '';
+      state.maintNotice = msg;
+      state.maintNoticeTone = 'warn';
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'unverified_return_status_blocked',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
     return runMaintMutation({
       busyKey: 'return_status',
       pendingText: 'Đang trả tình trạng phiếu về Đang xử lý…',
       fallbackErr: 'Trả tình trạng phiếu thất bại.',
       logAction: 'Trả tình trạng phiếu BT',
-      fn: (_, ticket) =>
+      fn: (snap, beforeDispatch) =>
         returnMaintenanceTicketStatus({
-          objId: ticket.objId || (contract && contract.objId) || 0,
-          supId: ticket.supId,
-          updateBy,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          objId: snap.objId,
+          supId: snap.supId,
+          updateBy: snap.accountModify,
+          beforeDispatch,
         }),
-      onOk: async (res) => {
-        if (res.mode === 'demo' && state.maintTicket) {
-          state.maintTicket.finalStatus = 10;
-          state.maintTicket.statusName = 'Đang xử lý';
-          state.maintTicket.statusBucket = 'backlog';
-          state.maintTargetStatus = '10';
+      onOk: (res, _snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        if (res.mode !== 'demo' && res.ticket) {
+          state.maintTicket = res.ticket;
+          syncMaintTicketIntoList(res.ticket);
+          state.maintTargetStatus = String(res.ticket.finalStatus ?? 10);
           return;
         }
-        await loadMaintTicketModal(
-          (contract && contract.contract) || state.contractInput,
-          state.maintTicket ? state.maintTicket.supId : 0
-        );
+        if (state.maintTicket) {
+          const updated = {
+            ...state.maintTicket,
+            finalStatus: 10,
+            statusName: 'Đang xử lý',
+            statusBucket: 'backlog',
+          };
+          state.maintTicket = updated;
+          syncMaintTicketIntoList(updated);
+          state.maintTargetStatus = '10';
+        }
       },
     });
   }
 
   function handleMaintSwapLastTicket() {
-    const contract = state.maintContract;
-    const updateBy = (state.maintUserInfo && state.maintUserInfo.UserName) || '';
     return runMaintMutation({
       busyKey: 'swap_last',
       pendingText: 'Đang đặt phiếu này làm phiếu cuối…',
       fallbackErr: 'Đổi phiếu cuối không thành công.',
       logAction: 'Đặt phiếu cuối BT',
-      fn: (_, ticket) =>
+      fn: (snap, beforeDispatch) =>
         swapMaintenanceLastTicket({
-          objId: ticket.objId || (contract && contract.objId) || 0,
-          supId: ticket.supId,
-          updateBy,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          objId: snap.objId,
+          supId: snap.supId,
+          updateBy: snap.accountModify,
+          beforeDispatch,
         }),
-      onOk: async (res) => {
-        if (res.mode === 'demo' && state.maintTicket) {
-          state.maintTickets = state.maintTickets.map((t) => ({
-            ...t,
-            flag: t.supId === state.maintTicket.supId ? 1 : 0,
-            isActive: t.supId === state.maintTicket.supId,
-          }));
-          state.maintTicket.flag = 1;
-          state.maintTicket.isActive = true;
+      onOk: (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        if (res.mode !== 'demo') {
+          if (Array.isArray(res.tickets)) {
+            state.maintTickets = res.tickets;
+          }
+          if (res.ticket) {
+            state.maintTicket = res.ticket;
+            syncMaintTicketIntoList(res.ticket);
+          }
           return;
         }
-        await loadMaintTicketModal(
-          (contract && contract.contract) || state.contractInput,
-          state.maintTicket ? state.maintTicket.supId : 0
-        );
+        if (state.maintTicket) {
+          state.maintTickets = (state.maintTickets || []).map((t) => ({
+            ...t,
+            flag: ticketSafetyParseStrictInt(t.supId) === snap.supId ? 1 : 0,
+            isActive: ticketSafetyParseStrictInt(t.supId) === snap.supId,
+          }));
+          state.maintTicket = {
+            ...state.maintTicket,
+            flag: 1,
+            isActive: true,
+          };
+        }
       },
     });
   }
 
   async function loadModemInfoForModal(contractId) {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.modemReqSeq) || 0) + 1;
+    state.modemReqSeq = reqSeq;
+    const expectedContract = normalizeContractId(contractId || state.contractInput);
     state.modemLoading = true;
     state.modemError = '';
     state.modemLoginUrl = '';
@@ -2957,7 +5380,13 @@ export function mountRemoteInside({
 
     try {
       const res = await fetchInsideModemInfo(contractId);
-      if (!state.confirmAction || state.confirmAction.id !== 'reset_mac') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'reset_mac' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.modemReqSeq) || 0) !== reqSeq ||
+        (expectedContract && normalizeContractId(state.contractInput) !== expectedContract)
+      ) {
         return;
       }
       state.modemLoading = false;
@@ -2969,7 +5398,12 @@ export function mountRemoteInside({
         state.modemLoginUrl = res.loginUrl || '';
       }
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'reset_mac') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'reset_mac' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.modemReqSeq) || 0) !== reqSeq
+      ) {
         return;
       }
       state.modemLoading = false;
@@ -2979,6 +5413,10 @@ export function mountRemoteInside({
   }
 
   async function loadBoxMacsForModal(contractId) {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.boxReqSeq) || 0) + 1;
+    state.boxReqSeq = reqSeq;
+    const expectedContract = normalizeContractId(contractId || state.contractInput);
     state.boxLoading = true;
     state.boxLogLoading = true;
     state.boxError = '';
@@ -2994,7 +5432,13 @@ export function mountRemoteInside({
         fetchInsideBoxMacs(contractId),
         fetchInsideBoxMacLogs(contractId),
       ]);
-      if (!state.confirmAction || state.confirmAction.id !== 'reset_mac_box') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'reset_mac_box' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.boxReqSeq) || 0) !== reqSeq ||
+        (expectedContract && normalizeContractId(state.contractInput) !== expectedContract)
+      ) {
         return;
       }
       state.boxLoading = false;
@@ -3019,7 +5463,12 @@ export function mountRemoteInside({
         }
       }
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'reset_mac_box') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'reset_mac_box' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.boxReqSeq) || 0) !== reqSeq
+      ) {
         return;
       }
       state.boxLoading = false;
@@ -3057,6 +5506,10 @@ export function mountRemoteInside({
 
   async function loadContractOltContextForModal(contractId) {
     if (!contractId) return;
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.oltContractReqSeq) || 0) + 1;
+    state.oltContractReqSeq = reqSeq;
+    const expectedContract = normalizeContractId(contractId || state.contractInput);
 
     function applyCachedHintIfPresent(objId) {
       if (!isUserscriptEnv()) {
@@ -3100,7 +5553,13 @@ export function mountRemoteInside({
 
     try {
       const res = await fetchInsideModemInfo(contractId);
-      if (!state.confirmAction || state.confirmAction.id !== 'clear_osp') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'clear_osp' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.oltContractReqSeq) || 0) !== reqSeq ||
+        (expectedContract && normalizeContractId(state.contractInput) !== expectedContract)
+      ) {
         return;
       }
       state.oltContractLoading = false;
@@ -3112,7 +5571,12 @@ export function mountRemoteInside({
           res.message || `Không lấy được ObjID cho ${contractId} để mở Thông số kết nối.`;
       }
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'clear_osp') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'clear_osp' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.oltContractReqSeq) || 0) !== reqSeq
+      ) {
         return;
       }
       state.oltContractLoading = false;
@@ -3123,6 +5587,9 @@ export function mountRemoteInside({
   }
 
   async function loadOltDataForModal(forceRefresh = false) {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.oltInitReqSeq) || 0) + 1;
+    state.oltInitReqSeq = reqSeq;
     state.oltLoading = true;
     state.oltError = '';
     state.oltLoginUrl = '';
@@ -3130,7 +5597,12 @@ export function mountRemoteInside({
 
     try {
       const res = await fetchInsideOltInit({ forceRefresh });
-      if (!state.confirmAction || state.confirmAction.id !== 'clear_osp') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'clear_osp' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.oltInitReqSeq) || 0) !== reqSeq
+      ) {
         return;
       }
       state.oltLoading = false;
@@ -3149,7 +5621,12 @@ export function mountRemoteInside({
         state.oltLoginUrl = res.loginUrl || '';
       }
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'clear_osp') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'clear_osp' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.oltInitReqSeq) || 0) !== reqSeq
+      ) {
         return;
       }
       state.oltLoading = false;
@@ -3159,6 +5636,9 @@ export function mountRemoteInside({
   }
 
   async function loadOltListForSelectedLocation(locationId) {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.oltListReqSeq) || 0) + 1;
+    state.oltListReqSeq = reqSeq;
     state.oltUserTouched = true;
     state.oltAutoMatched = false;
     state.oltLocationId = locationId;
@@ -3172,7 +5652,13 @@ export function mountRemoteInside({
 
     try {
       const res = await fetchInsideOltListByLocation(locationId, { forceRefresh: true });
-      if (!state.confirmAction || state.confirmAction.id !== 'clear_osp') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'clear_osp' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.oltListReqSeq) || 0) !== reqSeq ||
+        String(state.oltLocationId ?? '') !== String(locationId ?? '')
+      ) {
         return;
       }
       state.oltLoading = false;
@@ -3183,10 +5669,15 @@ export function mountRemoteInside({
         state.oltLoginUrl = res.loginUrl || '';
       }
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'clear_osp') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'clear_osp' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.oltListReqSeq) || 0) !== reqSeq ||
+        String(state.oltLocationId ?? '') !== String(locationId ?? '')
+      ) {
         return;
       }
-      state.oltLoading = false;
       state.oltLoading = false;
       state.oltError = err && err.message ? err.message : 'Lỗi tải danh sách POP OLT.';
     }
@@ -3194,6 +5685,10 @@ export function mountRemoteInside({
   }
 
   async function loadPortSlotsForModal(deviceId) {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.portSlotReqSeq) || 0) + 1;
+    state.portSlotReqSeq = reqSeq;
+    state.portHistoryReqSeq = (Number(state.portHistoryReqSeq) || 0) + 1;
     state.portConboxId = deviceId;
     state.portSlots = [];
     state.portSelectedPortId = '';
@@ -3211,7 +5706,13 @@ export function mountRemoteInside({
 
     try {
       const res = await fetchPortSlotList(deviceId);
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portSlotReqSeq) || 0) !== reqSeq ||
+        String(state.portConboxId ?? '') !== String(deviceId ?? '')
+      ) {
         return;
       }
       state.portSlotsLoading = false;
@@ -3222,7 +5723,13 @@ export function mountRemoteInside({
         state.portModalLoginUrl = res.loginUrl || '';
       }
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portSlotReqSeq) || 0) !== reqSeq ||
+        String(state.portConboxId ?? '') !== String(deviceId ?? '')
+      ) {
         return;
       }
       state.portSlotsLoading = false;
@@ -3232,6 +5739,11 @@ export function mountRemoteInside({
   }
 
   async function loadPortConboxesForModal(popId) {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.portConboxReqSeq) || 0) + 1;
+    state.portConboxReqSeq = reqSeq;
+    state.portSlotReqSeq = (Number(state.portSlotReqSeq) || 0) + 1;
+    state.portHistoryReqSeq = (Number(state.portHistoryReqSeq) || 0) + 1;
     state.portPopId = popId;
     state.portConboxes = [];
     state.portConboxId = '';
@@ -3254,7 +5766,13 @@ export function mountRemoteInside({
 
     try {
       const res = await fetchPortConboxes(popName);
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portConboxReqSeq) || 0) !== reqSeq ||
+        String(state.portPopId ?? '') !== String(popId ?? '')
+      ) {
         return;
       }
       state.portCascadeLoading = false;
@@ -3269,7 +5787,13 @@ export function mountRemoteInside({
         state.portModalLoginUrl = res.loginUrl || '';
       }
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portConboxReqSeq) || 0) !== reqSeq ||
+        String(state.portPopId ?? '') !== String(popId ?? '')
+      ) {
         return;
       }
       state.portCascadeLoading = false;
@@ -3279,6 +5803,12 @@ export function mountRemoteInside({
   }
 
   async function loadPortPopsForModal(locationId, branchId) {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.portPopReqSeq) || 0) + 1;
+    state.portPopReqSeq = reqSeq;
+    state.portConboxReqSeq = (Number(state.portConboxReqSeq) || 0) + 1;
+    state.portSlotReqSeq = (Number(state.portSlotReqSeq) || 0) + 1;
+    state.portHistoryReqSeq = (Number(state.portHistoryReqSeq) || 0) + 1;
     state.portBranchId = branchId;
     state.portPops = [];
     state.portPopId = '';
@@ -3296,7 +5826,16 @@ export function mountRemoteInside({
 
     try {
       const res = await fetchPortPops(locationId, branchId);
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portPopReqSeq) || 0) !== reqSeq ||
+        String(state.portBranchId ?? '') !== String(branchId ?? '') ||
+        (state.portLocationId !== undefined &&
+          state.portLocationId !== '' &&
+          String(state.portLocationId) !== String(locationId ?? ''))
+      ) {
         return;
       }
       state.portCascadeLoading = false;
@@ -3311,7 +5850,16 @@ export function mountRemoteInside({
         state.portModalLoginUrl = res.loginUrl || '';
       }
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portPopReqSeq) || 0) !== reqSeq ||
+        String(state.portBranchId ?? '') !== String(branchId ?? '') ||
+        (state.portLocationId !== undefined &&
+          state.portLocationId !== '' &&
+          String(state.portLocationId) !== String(locationId ?? ''))
+      ) {
         return;
       }
       state.portCascadeLoading = false;
@@ -3321,6 +5869,13 @@ export function mountRemoteInside({
   }
 
   async function loadPortBranchesForModal(locationId) {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.portBranchReqSeq) || 0) + 1;
+    state.portBranchReqSeq = reqSeq;
+    state.portPopReqSeq = (Number(state.portPopReqSeq) || 0) + 1;
+    state.portConboxReqSeq = (Number(state.portConboxReqSeq) || 0) + 1;
+    state.portSlotReqSeq = (Number(state.portSlotReqSeq) || 0) + 1;
+    state.portHistoryReqSeq = (Number(state.portHistoryReqSeq) || 0) + 1;
     state.portLocationId = locationId;
     state.portBranches = [];
     state.portBranchId = '';
@@ -3338,7 +5893,13 @@ export function mountRemoteInside({
 
     try {
       const res = await fetchPortBranches(locationId);
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portBranchReqSeq) || 0) !== reqSeq ||
+        String(state.portLocationId ?? '') !== String(locationId ?? '')
+      ) {
         return;
       }
       if (res.status === 'ok') {
@@ -3351,7 +5912,13 @@ export function mountRemoteInside({
       state.portModalError = res.message || 'Không tải được danh sách Chi nhánh.';
       state.portModalLoginUrl = res.loginUrl || '';
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portBranchReqSeq) || 0) !== reqSeq ||
+        String(state.portLocationId ?? '') !== String(locationId ?? '')
+      ) {
         return;
       }
       state.portCascadeLoading = false;
@@ -3361,7 +5928,12 @@ export function mountRemoteInside({
   }
 
   async function loadPortHistoryForModal() {
-    const conboxObj = state.portConboxes.find((c) => c.value === state.portConboxId);
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.portHistoryReqSeq) || 0) + 1;
+    state.portHistoryReqSeq = reqSeq;
+    const targetConboxId = state.portConboxId;
+    const targetPortLabel = state.portSelectedPortLabel;
+    const conboxObj = state.portConboxes.find((c) => c.value === targetConboxId);
     const pointName = conboxObj ? conboxObj.label : '';
     state.portHistoryOpen = true;
     state.portHistoryLoading = true;
@@ -3372,10 +5944,17 @@ export function mountRemoteInside({
     try {
       const res = await fetchPortHistory({
         pointName,
-        port: state.portSelectedPortLabel,
+        port: targetPortLabel,
         locationID: state.portLocationId,
       });
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portHistoryReqSeq) || 0) !== reqSeq ||
+        String(state.portConboxId ?? '') !== String(targetConboxId ?? '') ||
+        String(state.portSelectedPortLabel ?? '') !== String(targetPortLabel ?? '')
+      ) {
         return;
       }
       state.portHistoryLoading = false;
@@ -3385,7 +5964,12 @@ export function mountRemoteInside({
         state.portHistoryError = res.message || 'Không tải được Lịch sử Port.';
       }
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portHistoryReqSeq) || 0) !== reqSeq
+      ) {
         return;
       }
       state.portHistoryLoading = false;
@@ -3395,6 +5979,10 @@ export function mountRemoteInside({
   }
 
   async function loadPortReleaseModal(contractId) {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.portContextReqSeq) || 0) + 1;
+    state.portContextReqSeq = reqSeq;
+    const expectedContract = normalizeContractId(contractId || state.contractInput);
     state.portModalLoading = true;
     state.portModalError = '';
     state.portModalLoginUrl = '';
@@ -3406,11 +5994,25 @@ export function mountRemoteInside({
 
     try {
       const res = await fetchPortContractContext(contractId, { forceRefresh: true });
-      if (!state.confirmAction || state.confirmAction.id !== 'release_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'release_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portContextReqSeq) || 0) !== reqSeq ||
+        (expectedContract && normalizeContractId(state.contractInput) !== expectedContract)
+      ) {
         return;
       }
       state.portModalLoading = false;
       if (res.status === 'ok') {
+        const returnedContract = normalizeContractId(
+          (res.detail && res.detail.contractName) || ''
+        );
+        if (expectedContract && returnedContract && returnedContract !== expectedContract) {
+          state.portModalError = `Context Port trả về hợp đồng ${returnedContract} thay vì ${expectedContract}. Đã chặn thao tác.`;
+          renderConfirm();
+          return;
+        }
         state.portRecordMode = res.recordMode || '';
         state.portDetail = res.detail || null;
         state.portDetailWarn = res.loadDataError || '';
@@ -3420,7 +6022,12 @@ export function mountRemoteInside({
         state.portModalLoginUrl = res.loginUrl || '';
       }
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'release_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'release_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portContextReqSeq) || 0) !== reqSeq
+      ) {
         return;
       }
       state.portModalLoading = false;
@@ -3430,6 +6037,15 @@ export function mountRemoteInside({
   }
 
   async function loadPortAssignModal(contractId, typeContractOverride = '') {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.portContextReqSeq) || 0) + 1;
+    state.portContextReqSeq = reqSeq;
+    state.portBranchReqSeq = (Number(state.portBranchReqSeq) || 0) + 1;
+    state.portPopReqSeq = (Number(state.portPopReqSeq) || 0) + 1;
+    state.portConboxReqSeq = (Number(state.portConboxReqSeq) || 0) + 1;
+    state.portSlotReqSeq = (Number(state.portSlotReqSeq) || 0) + 1;
+    state.portHistoryReqSeq = (Number(state.portHistoryReqSeq) || 0) + 1;
+    const expectedContract = normalizeContractId(contractId || state.contractInput);
     const activeType = typeContractOverride || state.portTypeContract || '3';
     state.portModalLoading = true;
     state.portModalError = '';
@@ -3456,11 +6072,25 @@ export function mountRemoteInside({
         typeContract: activeType,
         forceRefresh: true,
       });
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portContextReqSeq) || 0) !== reqSeq ||
+        (expectedContract && normalizeContractId(state.contractInput) !== expectedContract)
+      ) {
         return;
       }
       state.portModalLoading = false;
       if (res.status === 'ok') {
+        const returnedContract = normalizeContractId(
+          (res.detail && res.detail.contractName) || ''
+        );
+        if (expectedContract && returnedContract && returnedContract !== expectedContract) {
+          state.portModalError = `Context Port trả về hợp đồng ${returnedContract} thay vì ${expectedContract}. Đã chặn thao tác.`;
+          renderConfirm();
+          return;
+        }
         state.portRecordMode = res.recordMode || '';
         state.portDetail = res.detail || null;
         state.portDetailWarn = res.loadDataError || '';
@@ -3482,7 +6112,12 @@ export function mountRemoteInside({
       state.portModalError = res.message || 'Không tải được thông tin cấp Port FTTH NEW.';
       state.portModalLoginUrl = res.loginUrl || '';
     } catch (err) {
-      if (!state.confirmAction || state.confirmAction.id !== 'assign_port') {
+      if (
+        !state.confirmAction ||
+        state.confirmAction.id !== 'assign_port' ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.portContextReqSeq) || 0) !== reqSeq
+      ) {
         return;
       }
       state.portModalLoading = false;
@@ -4236,13 +6871,16 @@ export function mountRemoteInside({
   }
 
   async function loadRadiusModal(rawContractId, actionId = 'edit_radius', preloadedRecord = null) {
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const reqSeq = (Number(state.radiusReqSeq) || 0) + 1;
+    state.radiusReqSeq = reqSeq;
     const contractId = normalizeContractId(rawContractId || state.contractInput);
     if (!contractId) return;
 
     if (
       preloadedRecord &&
       preloadedRecord.objID &&
-      (!preloadedRecord.contract || preloadedRecord.contract === contractId)
+      normalizeContractId(preloadedRecord.contract || '') === contractId
     ) {
       state.radiusLoading = false;
       state.radiusError = '';
@@ -4266,12 +6904,22 @@ export function mountRemoteInside({
       });
       if (
         !state.confirmAction ||
-        !['edit_radius', 'remove_ipnat', 'remove_ipv6'].includes(state.confirmAction.id)
+        !['edit_radius', 'remove_ipnat', 'remove_ipv6'].includes(state.confirmAction.id) ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.radiusReqSeq) || 0) !== reqSeq ||
+        normalizeContractId(state.contractInput) !== contractId
       ) {
         return;
       }
       state.radiusLoading = false;
       if (res.status === 'ok' && res.record) {
+        const returnedContract = normalizeContractId(res.record.contract || '');
+        if (!returnedContract || returnedContract !== contractId) {
+          state.radiusError = `Radius trả về hợp đồng "${returnedContract || 'không rõ'}" thay vì ${contractId}. Đã chặn cập nhật.`;
+          state.radiusLoginUrl = RADIUS_ENDPOINTS.PORTAL_URL;
+          renderConfirm();
+          return;
+        }
         applyRadiusRecordToDraft(res.record, actionId);
       } else {
         state.radiusError = res.message || 'Không tải được thông tin kết nối Radius.';
@@ -4280,7 +6928,9 @@ export function mountRemoteInside({
     } catch (err) {
       if (
         !state.confirmAction ||
-        !['edit_radius', 'remove_ipnat', 'remove_ipv6'].includes(state.confirmAction.id)
+        !['edit_radius', 'remove_ipnat', 'remove_ipv6'].includes(state.confirmAction.id) ||
+        (Number(state.confirmGeneration) || 0) !== expectedGen ||
+        (Number(state.radiusReqSeq) || 0) !== reqSeq
       ) {
         return;
       }
@@ -4293,7 +6943,7 @@ export function mountRemoteInside({
   }
 
   async function triggerAction(action) {
-    if (state.isRunning) return;
+    if (state.isRunning || isAnyTicketWriteBusy()) return;
     const activePortal = PORTALS[state.activePortalId];
     if (!activePortal || isPortalLocked(activePortal)) return;
 
@@ -4441,7 +7091,10 @@ export function mountRemoteInside({
       const logKind =
         res.status === 'ok'
           ? 'ok'
-          : res.status === 'needs_scan' || res.status === 'iam_expired'
+          : res.status === 'needs_scan' ||
+            res.status === 'iam_expired' ||
+            res.status === 'warn' ||
+            res.status === 'unknown'
           ? 'warn'
           : 'error';
       addLog(portal.label, logActionLabel, logTarget, logKind);
@@ -5656,6 +8309,7 @@ export function mountRemoteInside({
   }
 
   function renderContractDock() {
+    const dockBusy = Boolean(state.isRunning || isAnyTicketWriteBusy());
     const input = el('input', {
       type: 'text',
       className: 'ri-contract-input',
@@ -5663,15 +8317,30 @@ export function mountRemoteInside({
       placeholder: 'Ví dụ: SGN123456',
       autocomplete: 'off',
       spellcheck: 'false',
+      disabled: dockBusy,
       value: state.contractInput,
     });
     input.value = state.contractInput;
     input.addEventListener('input', (e) => {
+      if (state.isRunning || isAnyTicketWriteBusy()) {
+        e.target.value = state.contractInput;
+        return;
+      }
       state.contractInput = e.target.value;
+      if (
+        state.maintUrgentReplyPreview &&
+        normalizeContractId(state.maintUrgentReplyPreview.contract || '') !==
+          normalizeContractId(e.target.value)
+      ) {
+        state.maintUrgentReplyPreview = null;
+        state.maintUrgentPreviewError = '';
+        renderConfirm();
+      }
     });
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
+        if (state.isRunning || isAnyTicketWriteBusy()) return;
         const portal = PORTALS[state.activePortalId];
         if (portal && portal.actions.length > 0) {
           triggerAction(portal.actions[0]);
@@ -5682,6 +8351,7 @@ export function mountRemoteInside({
     const pasteBtn = el('button', {
       type: 'button',
       className: 'ri-input-tool',
+      disabled: dockBusy,
       text: 'Dán',
       onClick: handlePasteContract,
     });
@@ -5689,8 +8359,10 @@ export function mountRemoteInside({
     const clearBtn = el('button', {
       type: 'button',
       className: 'ri-input-tool',
+      disabled: dockBusy,
       text: 'Xóa',
       onClick: () => {
+        if (state.isRunning || isAnyTicketWriteBusy()) return;
         setContractValue('');
         const target = wrapper.querySelector('#ri-contract-field');
         if (target) target.focus();
@@ -5712,6 +8384,7 @@ export function mountRemoteInside({
         el('button', {
           type: 'button',
           className: `ri-chip${normalizedCurrent === code ? ' is-active' : ''}`,
+          disabled: dockBusy,
           text: code,
           onClick: () => setContractValue(code),
         })
@@ -5724,8 +8397,10 @@ export function mountRemoteInside({
             el('button', {
               type: 'button',
               className: 'ri-text-btn',
+              disabled: dockBusy,
               text: 'Xóa lịch sử',
               onClick: () => {
+                if (state.isRunning || isAnyTicketWriteBusy()) return;
                 state.recentContracts = clearRecentContracts();
                 render();
               },
@@ -5743,6 +8418,7 @@ export function mountRemoteInside({
     const tabNodes = [];
     let insertedPlannedSep = false;
     let sawReadyTab = false;
+    const writeBusy = isAnyTicketWriteBusy();
 
     for (const id of PORTAL_ORDER) {
       const p = PORTALS[id];
@@ -5776,7 +8452,11 @@ export function mountRemoteInside({
         tabAttrs.tabindex = '-1';
         tabAttrs.title = 'Chưa có dữ liệu thao tác — tạm khóa';
       } else {
+        if (writeBusy || state.isRunning) {
+          tabAttrs.disabled = true;
+        }
         tabAttrs.onClick = () => {
+          if (state.isRunning || isAnyTicketWriteBusy()) return;
           state.activePortalId = id;
           state.result = null;
           setState(STORAGE_KEYS.ACTIVE_PORTAL, id);
@@ -5803,6 +8483,7 @@ export function mountRemoteInside({
     const portal = PORTALS[state.activePortalId];
     const [primaryAction, ...secondaryActions] = portal.actions;
     const isPlannedPortal = portal.status === 'planned';
+    const deckLocked = Boolean(state.isRunning || isAnyTicketWriteBusy());
 
     const primaryContent =
       state.isRunning && state.runningActionId === primaryAction.id
@@ -5814,7 +8495,7 @@ export function mountRemoteInside({
       {
         type: 'button',
         className: 'ri-primary-btn',
-        disabled: state.isRunning,
+        disabled: deckLocked,
         onClick: () => triggerAction(primaryAction),
       },
       primaryContent
@@ -5829,7 +8510,7 @@ export function mountRemoteInside({
         {
           type: 'button',
           className: `ri-action-btn${btnKindClass ? ` ${btnKindClass}` : ''}`,
-          disabled: state.isRunning,
+          disabled: deckLocked,
           onClick: () => triggerAction(act),
         },
         runningThis
@@ -5880,14 +8561,26 @@ export function mountRemoteInside({
     const tone =
       res.status === 'ok'
         ? 'ok'
-        : res.status === 'needs_scan' || res.status === 'iam_expired' || res.status === 'warn'
+        : res.status === 'needs_scan' ||
+          res.status === 'iam_expired' ||
+          res.status === 'warn' ||
+          res.status === 'unknown'
         ? 'warn'
         : 'error';
+
+    const fallbackTitle =
+      res.status === 'unknown'
+        ? 'Chưa xác nhận kết quả'
+        : res.status === 'contract_mismatch'
+        ? 'Đã chặn do lệch Mã hợp đồng'
+        : tone === 'ok'
+        ? 'Kết quả xử lý'
+        : 'Thông báo';
 
     const children = [
       el('h3', {
         className: 'ri-result-title',
-        text: res.title || (tone === 'ok' ? 'Kết quả xử lý' : 'Thông báo'),
+        text: res.title || fallbackTitle,
       }),
       el('p', { className: 'ri-result-msg', text: res.message || '' }),
     ];
@@ -6798,9 +9491,9 @@ export function mountRemoteInside({
             text: isInsideKill
               ? 'Kiểm tra đúng IP đang chạy bên dưới rồi chạm nút Kill để ngắt phiên (2 bước xác nhận ngay trên dòng).'
               : isInsideDeploy
-              ? 'Thao tác trực tiếp: thông số NET, Clear MAC vật tư, hoàn tất phiếu, SĐT User và Biên bản điện tử.'
+              ? 'Thao tác phiếu triển khai: xem thông số, phân tuyến KTV, đồng bộ Online, Clear MAC, lưu thi công & ký BBĐT (Hoàn tất và sửa SĐT CMR đang tạm khóa).'
               : isInsideMaint
-              ? 'Điều chỉnh vật tư giao/thu hồi, mở Chuyển Cloud Camera (Partner 1 chạm), cập nhật lỗi/ghi chú và đóng phiếu.'
+              ? 'Xem phiếu bảo trì, mở Chuyển Cloud (Partner), gửi ghi chú, lưu thông tin đại diện/cơ bản & đổi phiếu cuối (lưu vật tư/lỗi và đóng/trả phiếu đang tạm khóa).'
               : isRecallManage
               ? 'Xem danh sách vật tư, thêm thiết bị / TB phụ, bấm sửa trực tiếp, tạo phiếu mới (+) và gửi ghi chú.'
               : isEquipmentDebt
@@ -6871,6 +9564,384 @@ export function mountRemoteInside({
       );
     }
 
+    function buildOperatingInfoCards(rows, emptyLabel = 'Chưa có thông tin Đội trưởng.') {
+      const list = Array.isArray(rows) ? rows : [];
+      if (list.length === 0) {
+        return el('div', { className: 'ri-sheet-status' }, [el('div', { text: emptyLabel })]);
+      }
+      return el(
+        'div',
+        { className: 'ri-history-list' },
+        list.map((r) =>
+          el('div', { className: 'ri-history-card' }, [
+            el('div', {
+              className: 'ri-history-macs',
+              text: `${r.name || 'Đội trưởng'}${r.insideAccount ? ` • ${r.insideAccount}` : ''}`,
+            }),
+            buildSheetKvList([
+              ['Tên điều hành', r.name || '—'],
+              ['Account Inside', r.insideAccount || '—'],
+              ['Email Inside', r.insideEmail || '—'],
+              ['SĐT', r.empPhone || '—'],
+            ]),
+          ])
+        )
+      );
+    }
+
+    /**
+     * Dựng khu vực Giục tiến độ BT: lịch sử chỉ đọc + soạn & xem trước cục bộ (luôn khóa gửi thật).
+     */
+    function buildMaintUrgentLookupSection(data, { isBusy, contract, ticket }) {
+      maintUrgentComposerRenderSeq += 1;
+      const expectedComposerSeq = maintUrgentComposerRenderSeq;
+      if (!data) {
+        state.maintUrgentReplyPreview = null;
+        return el('div', { className: 'ri-sheet-status' }, [
+          el('div', { text: 'Chưa có dữ liệu giục tiến độ.' }),
+        ]);
+      }
+      if (!data.latest || data.composerError) {
+        state.maintUrgentReplyPreview = null;
+      }
+      const blocks = [];
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (items.length === 0) {
+        blocks.push(
+          el('div', { className: 'ri-sheet-status' }, [
+            el('div', { text: 'Phiếu chưa có yêu cầu giục tiến độ.' }),
+          ])
+        );
+      } else {
+        blocks.push(
+          el(
+            'div',
+            { className: 'ri-history-list' },
+            items.map((r) =>
+              el('div', { className: 'ri-history-card' }, [
+                el('div', {
+                  className: 'ri-history-macs',
+                  text: `Lần ${r.urgentNumber} • ${r.urgentTypeLabel} • ${r.statusTitle}`,
+                }),
+                buildSheetKvList([
+                  ['ID', String(r.id)],
+                  ['Nguồn tạo', r.department || '—'],
+                  ['Thời gian', r.createAt || '—'],
+                  ['Người tạo', r.createBy || '—'],
+                  ['Nội dung yêu cầu', r.note || '—'],
+                  ['Phản hồi mới nhất', r.latestReplyNote || '—'],
+                ]),
+              ])
+            )
+          )
+        );
+      }
+
+      if (data.composerError) {
+        blocks.push(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+            el('div', { text: data.composerError }),
+          ])
+        );
+      }
+
+      if (data.latest) {
+        const expectedContract = normalizeContractId((contract && contract.contract) || '');
+        const expectedObjId = ticketSafetyParseStrictInt(contract && contract.objId) || 0;
+        const expectedSupId = ticketSafetyParseStrictInt(ticket && ticket.supId) || 0;
+        const expectedGen = Number(state.confirmGeneration) || 0;
+        const expectedReqSeq = Number(state.maintReqSeq) || 0;
+        const expectedLookupSeq = Number(state.maintLookupSeq) || 0;
+        const expectedParentKey = maintBuildUrgentParentKey(
+          expectedContract,
+          expectedObjId,
+          expectedSupId,
+          data.latest
+        );
+
+        const opts = Array.isArray(data.statusOptions) ? data.statusOptions : [];
+        const currentOpt = opts.find((o) => o && o.value === data.latest.status) || null;
+        const isLatestDone = Boolean(currentOpt && currentOpt.isDone);
+        const backlogs = state.maintTicketStatusCfg && state.maintTicketStatusCfg.Backlogs;
+        const hasBacklogs = Array.isArray(backlogs) && backlogs.length > 0;
+        const inBacklog = maintIsFinalStatusInBacklogs(ticket && ticket.finalStatus, backlogs);
+        const srCode = typeof (ticket && ticket.srCode) === 'string' ? ticket.srCode.trim() : '';
+        const userAccount = String((state.maintUserInfo && state.maintUserInfo.UserName) || '').trim();
+        const curInput = normalizeContractId(state.contractInput || '');
+        const inputMatches = Boolean(curInput && expectedContract && curInput === expectedContract);
+        const hasSyncedDraft = Boolean(
+          expectedParentKey &&
+            state.maintUrgentReplyDraft &&
+            state.maintUrgentReplyDraft.parentKey === expectedParentKey
+        );
+
+        const computeCanCompose = () => {
+          const curContract = state.maintContract;
+          const curTicket = state.maintTicket;
+          const curData = state.maintLookupData ? state.maintLookupData.urgent : null;
+          if (!curContract || !curTicket || !curData || !curData.latest) return false;
+          const curOpts = Array.isArray(curData.statusOptions) ? curData.statusOptions : [];
+          const curOpt = curOpts.find((o) => o && o.value === curData.latest.status) || null;
+          const curBacklogs = state.maintTicketStatusCfg && state.maintTicketStatusCfg.Backlogs;
+          const curInBacklog = maintIsFinalStatusInBacklogs(curTicket.finalStatus, curBacklogs);
+          const curSrCode = typeof curTicket.srCode === 'string' ? curTicket.srCode.trim() : '';
+          const curUser = String((state.maintUserInfo && state.maintUserInfo.UserName) || '').trim();
+          return Boolean(
+            curOpt &&
+              !curOpt.isDone &&
+              !curData.composerError &&
+              curInBacklog &&
+              curSrCode &&
+              curUser &&
+              normalizeContractId(state.contractInput || '') === expectedContract &&
+              state.maintUrgentReplyDraft &&
+              state.maintUrgentReplyDraft.parentKey === expectedParentKey
+          );
+        };
+
+        const stillSameComposerCtx = () =>
+          Boolean(
+            !isAnyTicketWriteBusy() &&
+              !state.maintLoading &&
+              !state.maintLookupLoading &&
+              state.confirmAction &&
+              state.confirmAction.id === 'maint_ticket' &&
+              (Number(state.confirmGeneration) || 0) === expectedGen &&
+              (Number(state.maintReqSeq) || 0) === expectedReqSeq &&
+              (Number(state.maintLookupSeq) || 0) === expectedLookupSeq &&
+              maintUrgentComposerRenderSeq === expectedComposerSeq &&
+              state.maintTab === 'lookup' &&
+              state.maintLookupKind === 'urgent' &&
+              state.maintContract &&
+              normalizeContractId(state.maintContract.contract || '') === expectedContract &&
+              ticketSafetyParseStrictInt(state.maintContract.objId) === expectedObjId &&
+              state.maintTicket &&
+              ticketSafetyParseStrictInt(state.maintTicket.supId) === expectedSupId &&
+              ticketSafetyParseStrictInt(state.maintTicket.objId) === expectedObjId &&
+              state.maintLookupData &&
+              state.maintLookupData.urgent &&
+              state.maintLookupData.urgent.latest &&
+              maintBuildUrgentParentKey(
+                expectedContract,
+                expectedObjId,
+                expectedSupId,
+                state.maintLookupData.urgent.latest
+              ) === expectedParentKey &&
+              computeCanCompose()
+          );
+
+        if (isLatestDone) {
+          blocks.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'info' }, [
+              el('div', { text: 'Lần giục này đã được xử lý.' }),
+            ])
+          );
+        } else if (!currentOpt && !data.composerError) {
+          blocks.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+              el('div', {
+                text: 'Chưa xác minh trạng thái hiện tại trong danh mục TicketUrgentProgressStatus nên tạm khóa soạn phản hồi.',
+              }),
+            ])
+          );
+        }
+        if (!hasBacklogs) {
+          blocks.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+              el('div', {
+                text: 'Thiếu danh sách Backlogs từ get-ticket-status nên tạm khóa soạn phản hồi.',
+              }),
+            ])
+          );
+        } else if (!inBacklog) {
+          blocks.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+              el('div', {
+                text: 'Phiếu không thuộc trạng thái Backlog theo get-ticket-status nên không mở soạn phản hồi.',
+              }),
+            ])
+          );
+        }
+        if (!srCode) {
+          blocks.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+              el('div', {
+                text: 'Phiếu thiếu mã SrCode từ splistdetail nên tạm khóa soạn phản hồi.',
+              }),
+            ])
+          );
+        }
+        if (!userAccount) {
+          blocks.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+              el('div', {
+                text: 'Thiếu tài khoản nhân viên (UserName) nên tạm khóa soạn phản hồi.',
+              }),
+            ])
+          );
+        }
+
+        const canCompose = Boolean(
+          currentOpt &&
+            !isLatestDone &&
+            !data.composerError &&
+            inBacklog &&
+            srCode &&
+            userAccount &&
+            inputMatches &&
+            hasSyncedDraft
+        );
+        const draft = hasSyncedDraft
+          ? state.maintUrgentReplyDraft
+          : { parentKey: expectedParentKey, status: '', notes: '' };
+
+        const feedbackContainer = el('div', {
+          className: 'ri-maint-urgent-feedback',
+          id: 'ri-maint-urgent-feedback',
+        });
+
+        const statusSelect = el(
+          'select',
+          {
+            className: 'ri-confirm-input',
+            id: 'ri-maint-urgent-status',
+            disabled: isBusy || !canCompose,
+          },
+          [
+            el('option', { value: '', text: '-- Chọn kết quả xử lý --' }),
+            ...opts.map((opt) =>
+              el('option', {
+                value: String(opt.value),
+                text: opt.title,
+                selected: String(draft.status) === String(opt.value),
+              })
+            ),
+          ]
+        );
+        statusSelect.value = String(draft.status || '');
+        statusSelect.addEventListener('change', (e) => {
+          if (!stillSameComposerCtx()) return;
+          state.maintUrgentReplyDraft = {
+            ...state.maintUrgentReplyDraft,
+            status: String(e.target.value || ''),
+          };
+          state.maintUrgentReplyPreview = null;
+          state.maintUrgentPreviewError = '';
+          renderConfirm();
+        });
+
+        const noteInput = el('textarea', {
+          className: 'ri-confirm-input',
+          id: 'ri-maint-urgent-notes',
+          rows: '3',
+          placeholder: 'Nhập nội dung xử lý giục tiến độ (văn bản thuần)…',
+          disabled: isBusy || !canCompose,
+          value: draft.notes || '',
+        });
+        noteInput.value = draft.notes || '';
+        noteInput.addEventListener('input', (e) => {
+          if (!stillSameComposerCtx()) return;
+          state.maintUrgentReplyDraft = {
+            ...state.maintUrgentReplyDraft,
+            notes: String(e.target.value || ''),
+          };
+          state.maintUrgentReplyPreview = null;
+          state.maintUrgentPreviewError = '';
+          feedbackContainer.textContent = '';
+        });
+
+        blocks.push(
+          el('div', { className: 'ri-confirm-input-wrap' }, [
+            el('div', {
+              className: 'ri-confirm-label',
+              text: `Soạn phản hồi lần ${data.latest.urgentNumber} (Chỉ xem trước cục bộ)`,
+            }),
+            el('label', { className: 'ri-confirm-label', for: 'ri-maint-urgent-status', text: 'Kết quả xử lý' }),
+            statusSelect,
+            el('label', { className: 'ri-confirm-label', for: 'ri-maint-urgent-notes', text: 'Nội dung xử lý' }),
+            noteInput,
+            el('div', { className: 'ri-result-actions' }, [
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
+                disabled: isBusy || !canCompose,
+                text: 'Xem trước (không gửi)',
+                onClick: () => {
+                  if (!stillSameComposerCtx()) return;
+                  handleMaintPreviewUrgentReply();
+                },
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ri-primary-btn',
+                disabled: true,
+                title: 'Tạm khóa gửi thật (unverified_urgent_reply_readback)',
+                text: 'Gửi lên FOX-ERP — đang khóa',
+                onClick: () => {
+                  if (!stillSameComposerCtx()) return;
+                  handleMaintSendUrgentReplyBlocked();
+                },
+              }),
+            ]),
+            el('div', {
+              className: 'ri-field-hint',
+              text: 'Tạm khóa gửi thật (unverified_urgent_reply_readback): chưa xác minh đầy đủ trường đọc lại trên ReplyInfos sau khi ghi.',
+            }),
+          ])
+        );
+
+        const preview = state.maintUrgentReplyPreview;
+        const normDraftNotes = String(draft.notes || '').replace(/\s+/g, ' ').trim();
+        const previewMatchesCurrent = Boolean(
+          canCompose &&
+            !isBusy &&
+            !state.maintLookupLoading &&
+            preview &&
+            preview.status === 'ok' &&
+            preview.payload &&
+            hasSyncedDraft &&
+            inputMatches &&
+            normalizeContractId(preview.contract || '') === expectedContract &&
+            ticketSafetyParseStrictInt(preview.objId) === expectedObjId &&
+            ticketSafetyParseStrictInt(preview.supId) === expectedSupId &&
+            ticketSafetyParseStrictInt(preview.payload.ParentId) === data.latest.id &&
+            ticketSafetyParseStrictInt(preview.payload.ChatLevel) === data.latest.urgentNumber &&
+            ticketSafetyParseStrictInt(preview.payload.Status) === ticketSafetyParseStrictInt(draft.status) &&
+            String(preview.payload.Notes || '') === normDraftNotes &&
+            String(preview.payload.TicketCode || '') === srCode &&
+            String(preview.payload.Account || '') === userAccount
+        );
+        if (preview && !previewMatchesCurrent) {
+          state.maintUrgentReplyPreview = null;
+        }
+        if (state.maintUrgentPreviewError) {
+          feedbackContainer.appendChild(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'error' }, [
+              el('div', { text: state.maintUrgentPreviewError }),
+            ])
+          );
+        }
+        if (previewMatchesCurrent) {
+          feedbackContainer.appendChild(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'info' }, [
+              el('div', { className: 'ri-history-macs', text: preview.message }),
+              buildSheetKvList([
+                ['Hợp đồng', preview.contract],
+                ['Mã SrCode', preview.payload.TicketCode],
+                ['Tài khoản', preview.payload.Account],
+                ['Kết quả xử lý', `${preview.statusTitle} (${preview.payload.Status})`],
+                ['Nội dung xử lý', preview.payload.Notes],
+                ['Trạng thái gửi', 'Chưa gửi FOX-ERP (chỉ xem trước)'],
+              ]),
+            ])
+          );
+        }
+        blocks.push(feedbackContainer);
+      }
+
+      return el('div', { className: 'ri-confirm-section' }, blocks);
+    }
+
     function buildSheetArmedConfirmRow({
       armedField = 'deployArmedAction',
       busyField = 'deployBusyAction',
@@ -6879,11 +9950,14 @@ export function mountRemoteInside({
       idleClass = 'ri-danger-btn',
       confirmLabel,
       busyKey,
+      disabled = false,
+      title = '',
       onConfirm,
     }) {
       const busyVal = String(state[busyField] || '');
-      const isRowBusy = Boolean(busyVal);
-      if (state[armedField] === armKey) {
+      const isRowBusy = Boolean(busyVal) || isAnyTicketWriteBusy();
+      const isLocked = isRowBusy || Boolean(disabled);
+      if (state[armedField] === armKey && !disabled) {
         return el('div', { className: 'ri-result-actions' }, [
           el('button', {
             type: 'button',
@@ -6898,7 +9972,8 @@ export function mountRemoteInside({
           el('button', {
             type: 'button',
             className: idleClass,
-            disabled: isRowBusy,
+            disabled: isLocked,
+            ...(title ? { title } : {}),
             text: busyVal === busyKey ? 'Đang gửi…' : confirmLabel,
             onClick: onConfirm,
           }),
@@ -6907,14 +9982,18 @@ export function mountRemoteInside({
       return el('button', {
         type: 'button',
         className: idleClass,
-        disabled: isRowBusy,
+        disabled: isLocked,
+        ...(title ? { title } : {}),
         text: busyVal === busyKey ? 'Đang xử lý…' : idleLabel,
         onClick: () => {
+          if (isLocked) return;
           state[armedField] = armKey;
           renderConfirm();
         },
       });
     }
+
+    const ticketBodyStartIdx = sheetParts.length;
 
     function buildByPassStatusAndReasonFields({
       typeId,
@@ -8121,16 +11200,31 @@ export function mountRemoteInside({
         const ticket = summary.ticket;
         const eq = state.deployEquipments || { importItems: [], revokeItems: [], macCount: 0 };
         const metrics = state.deployModemMetrics || null;
-        const isBusy = Boolean(state.deployBusyAction);
+        const isBusy = Boolean(state.deployBusyAction) || isAnyTicketWriteBusy();
+        const isLiveEnv = isUserscriptEnv();
+        const persistedDeployBlock = getBlockedTicketOpEntry(
+          'tk',
+          summary.contract || contractId,
+          summary.objId,
+          ticket.supId
+        );
+        const isDeployWriteBlocked =
+          isBusy ||
+          Boolean(
+            persistedDeployBlock &&
+              (persistedDeployBlock.state === 'unknown' || persistedDeployBlock.state === 'partial')
+          );
 
         if (summary.tickets && summary.tickets.length > 1) {
+          const currentCount = summary.tickets.filter((t) => t && !t.isKtc).length;
+          const ktcCount = summary.tickets.filter((t) => t && t.isKtc).length;
           const ticketSel = el(
             'select',
-            { className: 'ri-select', id: 'ri-deploy-ticket-select' },
+            { className: 'ri-select', id: 'ri-deploy-ticket-select', disabled: isBusy },
             summary.tickets.map((t) =>
               el('option', {
                 value: String(t.supId),
-                text: `${t.depCode} — ${t.statusDesc || 'Phiếu'}`,
+                text: `${t.isKtc ? '[KTC] ' : ''}${t.depCode} — ${t.statusDesc || 'Phiếu'}`,
               })
             )
           );
@@ -8141,7 +11235,7 @@ export function mountRemoteInside({
               el('label', {
                 className: 'ri-confirm-label',
                 for: 'ri-deploy-ticket-select',
-                text: `Chọn phiếu (${summary.tickets.length} phiếu)`,
+                text: `Chọn phiếu (Hiện tại: ${currentCount}${ktcCount > 0 ? ` • Phiếu tạo KTC: ${ktcCount}` : ''})`,
               }),
               ticketSel,
             ])
@@ -8152,6 +11246,7 @@ export function mountRemoteInside({
           el('button', {
             type: 'button',
             className: 'ri-text-btn',
+            disabled: isBusy,
             text: 'Tải lại phiếu',
             onClick: () => loadDeployTicketModal(contractId || summary.contract, ticket.supId),
           }),
@@ -8226,7 +11321,7 @@ export function mountRemoteInside({
               }),
               el('button', {
                 type: 'button',
-                className: `ri-mode-btn ri-mode-btn--wide${state.deployTab === 'extras' ? ' is-active' : ''}`,
+                className: `ri-mode-btn${state.deployTab === 'extras' ? ' is-active' : ''}`,
                 text: 'SĐT & BBĐT',
                 onClick: () => {
                   state.deployTab = 'extras';
@@ -8235,9 +11330,32 @@ export function mountRemoteInside({
                   loadDeployExtrasForModal();
                 },
               }),
+              el('button', {
+                type: 'button',
+                className: `ri-mode-btn ri-mode-btn--wide${state.deployTab === 'history' ? ' is-active' : ''}`,
+                text: 'Dịch vụ & Lịch sử',
+                onClick: () => {
+                  state.deployTab = 'history';
+                  state.deployArmedAction = '';
+                  renderConfirm();
+                  loadDeployLookupSection(state.deployLookupKind || 'discussion');
+                },
+              }),
             ]),
           ])
         );
+
+        if (
+          persistedDeployBlock &&
+          (persistedDeployBlock.state === 'unknown' || persistedDeployBlock.state === 'partial')
+        ) {
+          sheetParts.push(
+            el('div', {
+              className: 'ri-sheet-status',
+              'data-tone': 'warn',
+            }, [el('div', { text: buildTicketOpBlockMessage(persistedDeployBlock) })])
+          );
+        }
 
         if (state.deployNotice) {
           sheetParts.push(
@@ -8251,9 +11369,10 @@ export function mountRemoteInside({
         const buildDeployKvList = buildSheetKvList;
         const buildArmedConfirmRow = (opts) =>
           buildSheetArmedConfirmRow({
+            ...opts,
             armedField: 'deployArmedAction',
             busyField: 'deployBusyAction',
-            ...opts,
+            disabled: isDeployWriteBlocked || Boolean(opts && opts.disabled),
           });
 
         if (state.deployTab === 'overview') {
@@ -8269,6 +11388,20 @@ export function mountRemoteInside({
               ? 'Không'
               : (metrics && metrics.StatusByPass) || '—';
 
+          const attr = state.deployAttrInfo || {};
+          const flagTokens = [
+            (attr.isVip247 ?? ticket.isVip247) ? 'VIP 24/7' : '',
+            (attr.isTicketOtherBacklogs ?? ticket.isTicketOtherBacklogs) ? 'Có tồn phiếu khác' : '',
+            (attr.isFakeGroupPoints ?? ticket.isFakeGroupPoints) ? 'Tập điểm ảo' : '',
+            (attr.isUrgentServiceRequest ?? ticket.isUrgentServiceRequest) ? 'Yêu cầu gấp' : '',
+            ticket.isConfirmDigiDocument ? 'Cần ký BBĐT' : '',
+            ticket.isCitizenId
+              ? ticket.isUploadedCitizenId
+                ? 'Đã có ảnh CCCD'
+                : 'Cần ảnh CCCD'
+              : '',
+          ].filter(Boolean);
+
           sheetParts.push(
             buildDeployKvList([
               ['Mã phiếu', ticket.depCode],
@@ -8278,11 +11411,13 @@ export function mountRemoteInside({
               ['Địa chỉ', ticket.location || summary.address],
               ['Gói / Dịch vụ', [summary.nameObj, summary.localTypeName].filter(Boolean).join(' • ')],
               ['Tập điểm / Port', ticket.odcCableType || ticket.groupPoints],
+              ['Tập điểm gốc', attr.originGroupPoints || ticket.originGroupPoints || ''],
               ['Block', [ticket.blockDepName, ticket.plotsName].filter(Boolean).join(' • ')],
               ['KTV chính', mainEmpText || 'Chưa phân công'],
               ['Lịch hẹn', ticket.appointmentDate],
               ['Ngày hoàn tất', ticket.finishDate],
               ['Cáp khảo sát', `Indoor: ${ticket.indoor || '0'}m • Outdoor: ${ticket.outdoor || '0'}m`],
+              ['Cờ phiếu', flagTokens.length > 0 ? flagTokens.join(' • ') : 'Bình thường'],
               ['Ghi chú CS', csNoteText],
             ])
           );
@@ -8301,6 +11436,13 @@ export function mountRemoteInside({
                   loadDeployReassignData();
                 },
               }),
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
+                disabled: state.deployAttrLoading || isBusy,
+                text: state.deployAttrLoading ? 'Đang tải thuộc tính…' : 'Tải thuộc tính phiếu',
+                onClick: () => loadDeployAttributeInfoInModal({ forceReload: true }),
+              }),
             ])
           );
 
@@ -8311,6 +11453,18 @@ export function mountRemoteInside({
               ['Đã thanh toán', formatVndAmount(payment.sumMoneyPaid)],
               ['Chưa thanh toán', formatVndAmount(payment.sumMoneyUnPaid)],
             ];
+            if (payment.paymentLan && payment.paymentLan.feeDeployment > 0) {
+              paymentRows.push([
+                payment.paymentLan.feeDeploymentDesc || 'Phụ trội dây LAN',
+                formatVndAmount(payment.paymentLan.feeDeployment),
+              ]);
+            }
+            if (payment.paymentWire && payment.paymentWire.feeDeployment > 0) {
+              paymentRows.push([
+                payment.paymentWire.feeDeploymentDesc || 'Phụ trội dây điện',
+                formatVndAmount(payment.paymentWire.feeDeployment),
+              ]);
+            }
             for (const fee of payment.serviceFees || []) {
               paymentRows.push([fee.name || 'Khoản thu', formatVndAmount(fee.money)]);
             }
@@ -8441,6 +11595,182 @@ export function mountRemoteInside({
               )
             );
           }
+
+          const eqLookupDefs = [
+            ['equip_history', 'Lịch sử vật tư'],
+            ['debt_mac', 'MAC tạm ứng'],
+            ['debt_equip', 'Vật tư nợ'],
+            ['reimbursement', 'Hoàn ứng VT'],
+          ];
+          const curEqLookupKind = state.deployEquipLookupKind || '';
+          sheetParts.push(
+            el('div', { className: 'ri-confirm-input-wrap' }, [
+              el('div', { className: 'ri-inline-head' }, [
+                el('span', { className: 'ri-confirm-label', text: 'Tra cứu vật tư (Chỉ đọc)' }),
+                curEqLookupKind
+                  ? el('button', {
+                      type: 'button',
+                      className: 'ri-text-btn',
+                      disabled: state.deployEquipLookupLoading || isBusy,
+                      text: 'Tải lại',
+                      onClick: () => loadDeployEquipLookupSection(curEqLookupKind, { forceReload: true }),
+                    })
+                  : null,
+              ]),
+              el(
+                'div',
+                { className: 'ri-mode-row' },
+                eqLookupDefs.map(([k, label]) =>
+                  el('button', {
+                    type: 'button',
+                    className: `ri-mode-btn${curEqLookupKind === k ? ' is-active' : ''}`,
+                    disabled: isBusy,
+                    text: label,
+                    onClick: () => loadDeployEquipLookupSection(k),
+                  })
+                )
+              ),
+            ])
+          );
+          if (state.deployEquipLookupLoading) {
+            sheetParts.push(
+              el('div', { className: 'ri-sheet-status is-loading' }, [
+                el('span', { className: 'ri-spinner' }),
+                el('span', { text: 'Đang tải dữ liệu tra cứu vật tư…' }),
+              ])
+            );
+          } else if (state.deployEquipLookupError) {
+            sheetParts.push(
+              el('div', { className: 'ri-sheet-status', 'data-tone': 'error' }, [
+                el('div', { text: state.deployEquipLookupError }),
+              ])
+            );
+          } else if (curEqLookupKind && state.deployEquipLookupData && state.deployEquipLookupData[curEqLookupKind] !== undefined) {
+            const eqData = state.deployEquipLookupData[curEqLookupKind];
+            if (curEqLookupKind === 'equip_history') {
+              const groups = Array.isArray(eqData) ? eqData : [];
+              sheetParts.push(
+                groups.length === 0
+                  ? el('div', { className: 'ri-sheet-status' }, [el('div', { text: 'Chưa có lịch sử vật tư.' })])
+                  : el(
+                      'div',
+                      { className: 'ri-history-list' },
+                      groups.flatMap((grp) =>
+                        (grp.equipments || []).map((row) =>
+                          el('div', { className: 'ri-history-card' }, [
+                            el('div', {
+                              className: 'ri-history-macs',
+                              text: `${row.equipmentName || 'Vật tư'} • SL: ${row.quantity}${row.unitName ? ` ${row.unitName}` : ''}`,
+                            }),
+                            el('div', {
+                              className: 'ri-history-meta',
+                              text: [
+                                row.statusText,
+                                row.fromSource,
+                                row.createDate,
+                                row.createBy,
+                                row.createEmail,
+                                grp.orderCode ? `ĐH: ${grp.orderCode}` : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' • '),
+                            }),
+                            row.mac ? el('div', { className: 'ri-modem-mac', text: `MAC: ${row.mac}` }) : null,
+                          ])
+                        )
+                      )
+                    )
+              );
+            } else if (curEqLookupKind === 'debt_mac') {
+              const partners = (eqData && eqData.macPartners) || [];
+              const useds = (eqData && eqData.macUseds) || [];
+              const rows = [...partners.map((r) => ({ ...r, usedLabel: 'Chưa sử dụng' })), ...useds.map((r) => ({ ...r, usedLabel: 'Đã sử dụng' }))];
+              sheetParts.push(
+                rows.length === 0
+                  ? el('div', { className: 'ri-sheet-status' }, [el('div', { text: 'Không có MAC tạm ứng.' })])
+                  : el(
+                      'div',
+                      { className: 'ri-history-list' },
+                      rows.map((r) =>
+                        el('div', { className: 'ri-history-card' }, [
+                          el('div', { className: 'ri-modem-mac', text: `MAC: ${r.mac || '—'}` }),
+                          el('div', {
+                            className: 'ri-history-meta',
+                            text: `${r.equipmentName || 'Thiết bị'} • Trạng thái: ${r.deviceStatus} • ${r.usedLabel}`,
+                          }),
+                        ])
+                      )
+                    )
+              );
+            } else if (curEqLookupKind === 'debt_equip') {
+              const allDebt = [...((eqData && eqData.equipments) || []), ...((eqData && eqData.equipmentMacs) || [])];
+              sheetParts.push(
+                allDebt.length === 0
+                  ? el('div', { className: 'ri-sheet-status' }, [el('div', { text: 'Không có vật tư nợ / tạm ứng.' })])
+                  : el(
+                      'div',
+                      { className: 'ri-history-list' },
+                      allDebt.map((r) =>
+                        el('div', { className: 'ri-history-card' }, [
+                          el('div', { className: 'ri-history-macs', text: r.equipmentName || 'Vật tư' }),
+                          el('div', {
+                            className: 'ri-history-meta',
+                            text: `ĐVT: ${r.unitName || '—'} • Số lượng: ${r.quantity}`,
+                          }),
+                        ])
+                      )
+                    )
+              );
+            } else if (curEqLookupKind === 'reimbursement') {
+              const infos = (eqData && eqData.reimbursementInfo) || [];
+              const impls = (eqData && eqData.reimbursementImplementInfo) || [];
+              if (infos.length === 0 && impls.length === 0) {
+                sheetParts.push(
+                  el('div', { className: 'ri-sheet-status' }, [
+                    el('div', { text: 'Chưa có thông tin hoàn ứng vật tư cho phiếu này.' }),
+                  ])
+                );
+              } else {
+                const cards = [
+                  ...infos.map((inf) =>
+                    el('div', { className: 'ri-history-card' }, [
+                      el('div', {
+                        className: 'ri-history-macs',
+                        text: `Phiếu hoàn ứng: ${inf.importId || '—'} • ${inf.statusImpDesc || '—'}`,
+                      }),
+                      buildDeployKvList([
+                        ['Đối tác', inf.infDivname],
+                        ['Account đề nghị', inf.accImport],
+                        ['Ngày đề nghị', inf.dateImport],
+                        ['Account xác nhận', inf.accAcceptance],
+                        ['Ngày xác nhận', inf.dateAcceptance],
+                      ]),
+                    ])
+                  ),
+                  ...impls.map((imp) =>
+                    el('div', { className: 'ri-history-card' }, [
+                      el('div', {
+                        className: 'ri-history-macs',
+                        text: `Hoàn ứng bù: ${imp.importId || '—'} • ${imp.exceptName}`,
+                      }),
+                      el('div', {
+                        className: 'ri-history-meta',
+                        text: [
+                          imp.accImport ? `Đề nghị: ${imp.accImport}` : '',
+                          imp.dateImport,
+                          imp.infDivname,
+                          (imp.listEquipment || []).map((x) => `${x.name} (SL: ${x.quantity})`).join(', '),
+                        ]
+                          .filter(Boolean)
+                          .join(' • '),
+                      }),
+                    ])
+                  ),
+                ];
+                sheetParts.push(el('div', { className: 'ri-history-list' }, cards));
+              }
+            }
+          }
         } else if (state.deployTab === 'complete') {
           function buildCatalogSelect(selectId, labelText, parentKey, fallbackText, currentVal, onChange) {
             const opts = parseDataFilterOptions(state.deployDataFilter, parentKey);
@@ -8550,7 +11880,7 @@ export function mountRemoteInside({
               el('button', {
                 type: 'button',
                 className: 'ri-secondary-btn',
-                disabled: isBusy,
+                disabled: isDeployWriteBlocked,
                 text:
                   state.deployBusyAction === 'save_construction'
                     ? 'Đang lưu…'
@@ -8559,10 +11889,12 @@ export function mountRemoteInside({
               }),
               buildArmedConfirmRow({
                 armKey: 'complete',
-                idleLabel: 'Xác nhận hoàn tất phiếu',
+                idleLabel: 'Hoàn tất trực tiếp (Tạm khóa)',
                 idleClass: 'ri-primary-btn',
                 confirmLabel: 'Xác nhận hoàn tất ngay',
                 busyKey: 'complete',
+                disabled: true,
+                title: 'Tạm khóa Hoàn tất trực tiếp: chưa xác minh quy trình chuyển trạng thái trên FOX-ERP.',
                 onConfirm: handleDeployComplete,
               }),
             ])
@@ -8604,11 +11936,7 @@ export function mountRemoteInside({
           } else {
             const allEContractsSigned =
               state.deployEContracts.length > 0 &&
-              state.deployEContracts.every(
-                (rec) =>
-                  /signed/i.test(String(rec && rec.State ? rec.State : '')) &&
-                  !/pending/i.test(String(rec && rec.State ? rec.State : ''))
-              );
+              state.deployEContracts.every(uiTicketIsExactEContractSigned);
 
             sheetParts.push(
               el(
@@ -8617,7 +11945,7 @@ export function mountRemoteInside({
                 state.deployPhones.map((item) => {
                   const revealed = item.PhoneToken ? state.deployRevealedPhones[item.PhoneToken] : '';
                   const isRevealing = item.PhoneToken && state.deployRevealingToken === item.PhoneToken;
-                  const canEditCmr = canEditDeploymentCameraPhone(item, summary);
+                  const canEditCmr = !isLiveEnv && canEditDeploymentCameraPhone(item, summary);
                   const isEditingCmr = canEditCmr && state.deployEditingPhoneToken === item.PhoneToken;
 
                   const phoneActions = [];
@@ -8652,7 +11980,7 @@ export function mountRemoteInside({
                       el('button', {
                         type: 'button',
                         className: 'ri-secondary-btn',
-                        disabled: isBusy,
+                        disabled: isDeployWriteBlocked,
                         text: 'Sửa SĐT CMR',
                         onClick: () => {
                           state.deployEditingPhoneToken = item.PhoneToken;
@@ -8661,6 +11989,16 @@ export function mountRemoteInside({
                           state.deployNotice = '';
                           renderConfirm();
                         },
+                      })
+                    );
+                  } else if (isLiveEnv && Number(item && item.Type) === 96) {
+                    phoneActions.push(
+                      el('button', {
+                        type: 'button',
+                        className: 'ri-secondary-btn',
+                        disabled: true,
+                        title: 'Tạm khóa sửa SĐT CMR trên Remote: chờ xác minh nút sửa thực tế và đọc lại đủ chữ số trên FOX-ERP.',
+                        text: 'Sửa SĐT CMR (Tạm khóa)',
                       })
                     );
                   }
@@ -8710,10 +12048,12 @@ export function mountRemoteInside({
                         }),
                         buildArmedConfirmRow({
                           armKey: `edit_cmr_phone:${item.PhoneToken}`,
-                          idleLabel: 'Lưu SĐT CMR',
+                          idleLabel: 'Lưu SĐT CMR (Tạm khóa)',
                           idleClass: 'ri-primary-btn',
                           confirmLabel: 'Xác nhận đổi SĐT CMR',
                           busyKey: 'edit_cmr_phone',
+                          disabled: true,
+                          title: 'Tạm khóa sửa SĐT CMR: chưa xác minh quy trình đọc lại đủ chữ số trên phiếu gốc.',
                           onConfirm: () => handleDeployUpdateCameraPhone(item),
                         }),
                       ]),
@@ -8764,7 +12104,7 @@ export function mountRemoteInside({
                 'div',
                 { className: 'ri-history-list' },
                 state.deployEContracts.map((rec) => {
-                  const isPending = /pending/i.test(String(rec.State || ''));
+                  const isPending = uiTicketIsExactEContractPending(rec);
                   return el('div', { className: 'ri-history-card' }, [
                     el('div', {
                       className: 'ri-history-macs',
@@ -8790,6 +12130,242 @@ export function mountRemoteInside({
                 })
               )
             );
+          }
+        } else if (state.deployTab === 'history') {
+          const serviceRows = buildDeploymentServiceRows(ticket, eq.importItems);
+          sheetParts.push(
+            el('div', { className: 'ri-confirm-input-wrap' }, [
+              el('span', {
+                className: 'ri-confirm-label',
+                text: `Thông tin dịch vụ (${serviceRows.length} dòng)`,
+              }),
+            ])
+          );
+          if (serviceRows.length === 0) {
+            sheetParts.push(
+              el('div', { className: 'ri-sheet-status' }, [
+                el('div', { text: 'Không có dữ liệu dịch vụ đang hiệu lực trên phiếu.' }),
+              ])
+            );
+          } else {
+            sheetParts.push(
+              el(
+                'div',
+                { className: 'ri-history-list' },
+                serviceRows.map((row) =>
+                  el('div', { className: 'ri-history-card' }, [
+                    el('div', {
+                      className: 'ri-history-macs',
+                      text: `${row.serviceName} • ${row.orderCode} (${row.regCode})`,
+                    }),
+                    buildDeployKvList([
+                      ['Đơn hàng', row.orderCode],
+                      ['Phiếu đăng ký', row.regCode],
+                      ['Dịch vụ', row.serviceName],
+                      ['Gói dịch vụ', row.packagesText],
+                      ['Vật tư triển khai', row.equipmentsText],
+                      ['Loại triển khai', row.cusTypeName],
+                      ['Loại giao dịch', row.typeSaleName],
+                      ['Ngày tạo', row.createDate],
+                      ['Account tạo', row.createBy],
+                      ['Kênh bán', row.requestName],
+                    ]),
+                  ])
+                )
+              )
+            );
+          }
+
+          const lookupDefs = [
+            ['discussion', 'Ghi chú TK/CS'],
+            ['appointment', 'Lịch sử hẹn'],
+            ['assignment', 'Lịch sử phân công'],
+            ['activity', 'Lịch sử thao tác'],
+            ['return_result', 'Chờ xác minh'],
+            ['operating', 'Đội trưởng'],
+          ];
+          const curLookupKind = state.deployLookupKind || 'discussion';
+          sheetParts.push(
+            el('div', { className: 'ri-confirm-input-wrap' }, [
+              el('div', { className: 'ri-inline-head' }, [
+                el('span', { className: 'ri-confirm-label', text: 'Tra cứu lịch sử & Ghi chú (Chỉ đọc)' }),
+                el('button', {
+                  type: 'button',
+                  className: 'ri-text-btn',
+                  disabled: state.deployLookupLoading || isBusy,
+                  text: 'Tải lại',
+                  onClick: () => loadDeployLookupSection(curLookupKind, { forceReload: true }),
+                }),
+              ]),
+              el(
+                'div',
+                { className: 'ri-mode-row' },
+                lookupDefs.map(([k, label]) =>
+                  el('button', {
+                    type: 'button',
+                    className: `ri-mode-btn${curLookupKind === k ? ' is-active' : ''}`,
+                    disabled: isBusy,
+                    text: label,
+                    onClick: () => loadDeployLookupSection(k),
+                  })
+                )
+              ),
+            ])
+          );
+
+          if (state.deployLookupLoading) {
+            sheetParts.push(
+              el('div', { className: 'ri-sheet-status is-loading' }, [
+                el('span', { className: 'ri-spinner' }),
+                el('span', { text: 'Đang tải dữ liệu lịch sử phiếu…' }),
+              ])
+            );
+          } else if (state.deployLookupError) {
+            sheetParts.push(
+              el('div', { className: 'ri-sheet-status', 'data-tone': 'error' }, [
+                el('div', { text: state.deployLookupError }),
+              ])
+            );
+          } else {
+            const lookupRows =
+              state.deployLookupData && Array.isArray(state.deployLookupData[curLookupKind])
+                ? state.deployLookupData[curLookupKind]
+                : [];
+            if (curLookupKind === 'discussion') {
+              const noteCards = [
+                ticket.description
+                  ? el('div', { className: 'ri-history-card' }, [
+                      el('div', { className: 'ri-history-macs', text: 'Mô tả phiếu' }),
+                      el('div', { className: 'ri-history-meta', text: ticket.description }),
+                    ])
+                  : null,
+                ticket.descriptionCs
+                  ? el('div', { className: 'ri-history-card' }, [
+                      el('div', { className: 'ri-history-macs', text: 'Ghi chú CS' }),
+                      el('div', { className: 'ri-history-meta', text: ticket.descriptionCs }),
+                    ])
+                  : null,
+                ticket.descriptionMoOmni
+                  ? el('div', { className: 'ri-history-card' }, [
+                      el('div', { className: 'ri-history-macs', text: 'Ghi chú Omni' }),
+                      el('div', { className: 'ri-history-meta', text: ticket.descriptionMoOmni }),
+                    ])
+                  : null,
+                ...lookupRows.map((it) =>
+                  el('div', { className: 'ri-history-card' }, [
+                    el('div', {
+                      className: 'ri-history-macs',
+                      text: `${it.createBy || 'Hệ thống'} • ${it.createAt || '—'}`,
+                    }),
+                    el('div', { className: 'ri-history-meta', text: it.chatContent || '—' }),
+                  ])
+                ),
+              ].filter(Boolean);
+              sheetParts.push(
+                noteCards.length === 0
+                  ? el('div', { className: 'ri-sheet-status' }, [el('div', { text: 'Chưa có ghi chú.' })])
+                  : el('div', { className: 'ri-history-list' }, noteCards)
+              );
+            } else if (curLookupKind === 'operating') {
+              sheetParts.push(buildOperatingInfoCards(lookupRows));
+            } else if (lookupRows.length === 0) {
+              sheetParts.push(
+                el('div', { className: 'ri-sheet-status' }, [
+                  el('div', { text: 'Chưa có bản ghi lịch sử cho mục này.' }),
+                ])
+              );
+            } else if (curLookupKind === 'appointment') {
+              sheetParts.push(
+                el(
+                  'div',
+                  { className: 'ri-history-list' },
+                  lookupRows.map((r) =>
+                    el('div', { className: 'ri-history-card' }, [
+                      el('div', {
+                        className: 'ri-history-macs',
+                        text: `Lần ${r.appointmentTimes} • ${r.createDate || '—'}`,
+                      }),
+                      buildDeployKvList([
+                        ['Hợp đồng', r.contract],
+                        ['Hẹn xanh', [r.appointmentDateBlue, r.accountBlue].filter(Boolean).join(' • ')],
+                        ['Hẹn đỏ', [r.appointmentDateRed, r.accountRed].filter(Boolean).join(' • ')],
+                        ['Lý do chuyển hẹn', r.causeName],
+                        ['Đối tác', r.depart],
+                        ['HT thông báo', r.notifications],
+                      ]),
+                    ])
+                  )
+                )
+              );
+            } else if (curLookupKind === 'assignment') {
+              sheetParts.push(
+                el(
+                  'div',
+                  { className: 'ri-history-list' },
+                  lookupRows.map((r) =>
+                    el('div', { className: 'ri-history-card' }, [
+                      el('div', {
+                        className: 'ri-history-macs',
+                        text: `${r.accountEmp || 'KTV'}${r.empPhone ? ` • ${r.empPhone}` : ''}`,
+                      }),
+                      buildDeployKvList([
+                        ['Số HĐ', r.contract],
+                        ['TG phân công', r.assignDate],
+                        ['TG nhận tuyến', r.releaseInDate],
+                        ['TG thu hồi không nhận', r.releaseInDateNo],
+                        ['TG nhả tuyến', r.releaseOutDate],
+                        ['TG check-in', r.checkInDateReal],
+                        ['Lý do check-in trễ', r.causeCheckInName],
+                        ['Nguyên nhân nhả tuyến', r.releaseOutCause],
+                      ]),
+                    ])
+                  )
+                )
+              );
+            } else if (curLookupKind === 'activity') {
+              sheetParts.push(
+                el(
+                  'div',
+                  { className: 'ri-history-list' },
+                  lookupRows.map((r) =>
+                    el('div', { className: 'ri-history-card' }, [
+                      el('div', {
+                        className: 'ri-history-macs',
+                        text: `${r.description || 'Thao tác'} • ${r.activityStatus || '—'}`,
+                      }),
+                      buildDeployKvList([
+                        ['Ngày', r.createDate],
+                        ['Hệ thống', r.requestFromName],
+                        ['Account', r.createBy],
+                        ['Nguyên nhân lỗi', r.activityReasonUnsuccess],
+                      ]),
+                    ])
+                  )
+                )
+              );
+            } else {
+              sheetParts.push(
+                el(
+                  'div',
+                  { className: 'ri-history-list' },
+                  lookupRows.map((r) =>
+                    el('div', { className: 'ri-history-card' }, [
+                      el('div', {
+                        className: 'ri-history-macs',
+                        text: `${r.returnDate || r.transferDate || r.cancelDate || '—'} • ${r.returnCause || 'Chờ xác minh'}`,
+                      }),
+                      buildDeployKvList([
+                        ['Chuyển CXM (Acc/TG)', [r.accountNotOk, r.returnDate].filter(Boolean).join(' • ')],
+                        ['Bộ phận XL', r.departmentName],
+                        ['Chi tiết CXM', r.causeDescription],
+                        ['Chuyển TC (Acc/TG/Lý do)', [r.accountTransfer, r.transferDate, r.transferReason].filter(Boolean).join(' • ')],
+                        ['Hủy TC (Acc/TG/Lý do)', [r.accountCancel, r.cancelDate, r.cancelReason].filter(Boolean).join(' • ')],
+                      ]),
+                    ])
+                  )
+                )
+              );
+            }
           }
         } else if (state.deployTab === 'reassign') {
           const currentMainText = ticket.mainEmp
@@ -9265,22 +12841,36 @@ export function mountRemoteInside({
       } else {
         const contract = state.maintContract || {};
         const ticket = state.maintTicket;
-        const isBusy = Boolean(state.maintBusyKey);
+        const isBusy = Boolean(state.maintBusyKey) || isAnyTicketWriteBusy();
+        const isLiveEnv = isUserscriptEnv();
+        const persistedMaintBlock = getBlockedTicketOpEntry(
+          'bt',
+          contract.contract || contractId,
+          contract.objId,
+          ticket.supId
+        );
+        const isMaintWriteBlocked =
+          isBusy ||
+          Boolean(
+            persistedMaintBlock &&
+              (persistedMaintBlock.state === 'unknown' || persistedMaintBlock.state === 'partial')
+          );
         const cloudSummary = evaluateMaintenanceCameraCloud(
           state.maintEditUse,
           state.maintEditReturn
         );
         const buildMaintArmedRow = (opts) =>
           buildSheetArmedConfirmRow({
+            ...opts,
             armedField: 'maintArmedAction',
             busyField: 'maintBusyKey',
-            ...opts,
+            disabled: isMaintWriteBlocked || Boolean(opts && opts.disabled),
           });
 
         if (state.maintTickets.length > 1) {
           const tSel = el(
             'select',
-            { className: 'ri-select', id: 'ri-maint-ticket-select' },
+            { className: 'ri-select', id: 'ri-maint-ticket-select', disabled: isBusy },
             state.maintTickets.map((t) =>
               el('option', {
                 value: String(t.supId),
@@ -9337,6 +12927,7 @@ export function mountRemoteInside({
           el('button', {
             type: 'button',
             className: 'ri-text-btn',
+            disabled: isBusy,
             text: 'Tải lại',
             onClick: () => loadMaintTicketModal(contract.contract || contractId, ticket.supId),
           })
@@ -9396,9 +12987,32 @@ export function mountRemoteInside({
                   renderConfirm();
                 },
               }),
+              el('button', {
+                type: 'button',
+                className: `ri-mode-btn ri-mode-btn--wide${state.maintTab === 'lookup' ? ' is-active' : ''}`,
+                text: 'Tra cứu & Lịch sử',
+                onClick: () => {
+                  state.maintTab = 'lookup';
+                  state.maintArmedAction = '';
+                  renderConfirm();
+                  loadMaintLookupSection(state.maintLookupKind || 'appointment');
+                },
+              }),
             ]),
           ])
         );
+
+        if (
+          persistedMaintBlock &&
+          (persistedMaintBlock.state === 'unknown' || persistedMaintBlock.state === 'partial')
+        ) {
+          sheetParts.push(
+            el('div', {
+              className: 'ri-sheet-status',
+              'data-tone': 'warn',
+            }, [el('div', { text: buildTicketOpBlockMessage(persistedMaintBlock) })])
+          );
+        }
 
         if (state.maintNotice) {
           sheetParts.push(
@@ -9412,10 +13026,29 @@ export function mountRemoteInside({
         if (state.maintTab === 'overview') {
           const empLine =
             ticket.mainEmp && ticket.mainEmp.account
-              ? [ticket.mainEmp.account, ticket.mainEmp.code ? `(${ticket.mainEmp.code})` : '', ticket.mainEmp.phone]
+              ? [
+                  ticket.mainEmp.account,
+                  ticket.mainEmp.code ? `(${ticket.mainEmp.code})` : '',
+                  ticket.mainEmp.phone,
+                  ticket.mainEmp.accountSO ? '[SO]' : '',
+                ]
                   .filter(Boolean)
                   .join(' ')
               : 'Chưa phân công';
+          const extraEmpLine =
+            Array.isArray(ticket.extraEmps) && ticket.extraEmps.length > 0
+              ? ticket.extraEmps.map((e) => [e.account, e.phone].filter(Boolean).join(' • ')).join(', ')
+              : '';
+          const ext = state.maintExtendsData || null;
+          const clFlags = [
+            ticket.phatSinh7NgayBt === 'Yes' ? '7 Ngày Sau BT' : '',
+            ticket.phatSinh7NgayTk === 'Yes' ? '7 Ngày Sau TK' : '',
+            ext && ext.hasOtherBacklogs ? 'Tồn PTC chưa xử lý' : '',
+            ext && ext.isSwap7d ? '7 ngày sau Swap' : '',
+          ]
+            .filter(Boolean)
+            .join(' • ');
+
           sheetParts.push(
             buildSheetKvList([
               ['Mã phiếu', ticket.no],
@@ -9426,25 +13059,71 @@ export function mountRemoteInside({
               ['Gói / Loại KN', contract.localTypeDesc],
               ['Tập điểm / POP', ticket.odcCableType || ticket.groupPoints || ticket.popCode],
               ['KTV chính', empLine],
+              ['Nhân sự phụ', extraEmpLine],
               ['Đối tác / Block', [ticket.mainEmp && ticket.mainEmp.partnerName, ticket.mainEmp && ticket.mainEmp.blockName].filter(Boolean).join(' • ')],
+              ['Đơn vị tạo', ext && ext.creatorDepartment ? `${ext.creatorDepartment} - ${ticket.createBy}` : ticket.createBy],
+              ['Loại nhà xác minh', ext && ext.residenceVerifiedDesc ? ext.residenceVerifiedDesc : ''],
               ['Lịch hẹn', ticket.appointmentSummary],
-              ['Tồn / Lặp 30N', `${ticket.backlogHours} giờ • Lặp: ${ticket.thirtyRepeat}`],
+              ['CLPS 30N / 60N', `30N: ${ticket.thirtyCount ?? 0} • 60N: ${ticket.sixtyCount ?? 0}`],
+              ['Tồn / Lặp 30N / 60N', `${ticket.backlogHours} giờ • Lặp 30N: ${ticket.thirtyRepeat} • 60N: ${ticket.sixtyRepeat ?? 0}`],
+              ['Cảnh báo CL', clFlags],
               ['Ghi nhận C.L', ticket.initDesc || ticket.description],
               ['Camera Cloud', cloudSummary.statusLabel],
             ])
           );
 
+          const overviewReadActions = [
+            el('button', {
+              type: 'button',
+              className: 'ri-secondary-btn',
+              disabled: state.maintExtendsLoading || isBusy,
+              text: state.maintExtendsLoading ? 'Đang tải mở rộng…' : 'Tải thông tin mở rộng',
+              onClick: () => loadMaintExtendsInModal({ forceReload: true }),
+            }),
+          ];
+          if (ticket.mainEmp && ticket.mainEmp.code) {
+            overviewReadActions.push(
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
+                disabled: state.maintEmpInfoLoading || isBusy,
+                text: state.maintEmpInfoLoading ? 'Đang tải KTV…' : 'Xem chi tiết KTV',
+                onClick: () => loadMaintEmployeeInfoInModal({ forceReload: true }),
+              })
+            );
+          }
           if (ticket.flag !== 1) {
+            overviewReadActions.push(
+              buildMaintArmedRow({
+                armKey: 'swap_last',
+                idleLabel: 'Đặt làm phiếu cuối',
+                idleClass: 'ri-secondary-btn',
+                confirmLabel: 'Xác nhận đặt phiếu cuối',
+                busyKey: 'swap_last',
+                onConfirm: handleMaintSwapLastTicket,
+              })
+            );
+          }
+          sheetParts.push(el('div', { className: 'ri-result-actions' }, overviewReadActions));
+
+          if (state.maintEmpInfoError) {
             sheetParts.push(
-              el('div', { className: 'ri-result-actions' }, [
-                buildMaintArmedRow({
-                  armKey: 'swap_last',
-                  idleLabel: 'Đặt làm phiếu cuối',
-                  idleClass: 'ri-secondary-btn',
-                  confirmLabel: 'Xác nhận đặt phiếu cuối',
-                  busyKey: 'swap_last',
-                  onConfirm: handleMaintSwapLastTicket,
-                }),
+              el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+                el('div', { text: state.maintEmpInfoError }),
+              ])
+            );
+          } else if (state.maintEmpInfoData) {
+            const empD = state.maintEmpInfoData;
+            sheetParts.push(
+              el('div', { className: 'ri-confirm-input-wrap' }, [
+                el('span', { className: 'ri-confirm-label', text: 'Chi tiết nhân sự KTV chính (Chỉ đọc)' }),
+                buildSheetKvList([
+                  ['Mã nhân sự', empD.employeeCode],
+                  ['Họ và tên', empD.name],
+                  ['Số điện thoại', empD.mobilePhone],
+                  ['Thâm niên', empD.seniorityYears ? `${empD.seniorityYears} năm` : '—'],
+                  ['Email', empD.email],
+                ]),
               ])
             );
           }
@@ -9508,24 +13187,35 @@ export function mountRemoteInside({
                 ]),
               ]),
               state.maintBbntRecords.length > 0
-                ? el(
-                    'div',
-                    { className: 'ri-history-list' },
-                    state.maintBbntRecords.map((rec) =>
-                      el('div', { className: 'ri-history-card' }, [
-                        el('div', {
-                          className: 'ri-history-macs',
-                          text: `${rec.Code || 'BBNT'} • ${rec.Confirm ? 'Đã xác nhận' : rec.StatusRender === 1 ? 'Đã tạo' : 'Chưa tạo'}`,
-                        }),
-                        el('div', {
-                          className: 'ri-history-meta',
-                          text: [rec.Name || 'Biên bản nghiệm thu Bảo trì', rec.CreateDate || '']
-                            .filter(Boolean)
-                            .join(' • '),
-                        }),
-                      ])
-                    )
-                  )
+                ? el('div', { className: 'ri-confirm-input-wrap' }, [
+                    el(
+                      'div',
+                      { className: 'ri-history-list' },
+                      state.maintBbntRecords.map((rec) =>
+                        el('div', { className: 'ri-history-card' }, [
+                          el('div', {
+                            className: 'ri-history-macs',
+                            text: `${rec.Code || 'BBNT'} • ${rec.Confirm ? 'Đã xác nhận' : rec.StatusRender === 1 ? 'Đã tạo' : 'Chưa tạo'}`,
+                          }),
+                          el('div', {
+                            className: 'ri-history-meta',
+                            text: [rec.Name || 'Biên bản nghiệm thu Bảo trì', rec.CreateDate || '']
+                              .filter(Boolean)
+                              .join(' • '),
+                          }),
+                        ])
+                      )
+                    ),
+                    el('div', { className: 'ri-result-actions' }, [
+                      el('button', {
+                        type: 'button',
+                        className: 'ri-secondary-btn',
+                        disabled: state.maintBbntOpening || isBusy,
+                        text: state.maintBbntOpening ? 'Đang mở BBNT…' : 'Xem BBNT trên FOX-ERP',
+                        onClick: handleMaintOpenBbntView,
+                      }),
+                    ]),
+                  ])
                 : el('div', { className: 'ri-field-hint', text: 'Chưa có Biên bản nghiệm thu bảo trì.' }),
             ])
           );
@@ -9836,13 +13526,24 @@ export function mountRemoteInside({
           sheetParts.push(
             buildMaintMatSection(2),
             buildMaintMatSection(1),
+            isLiveEnv
+              ? el('div', {
+                  className: 'ri-field-hint',
+                  'data-state': 'warn',
+                  text: 'Tạm khóa lưu vật tư trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp toàn danh sách và chuyển Cloud Camera.',
+                })
+              : null,
             el('div', { className: 'ri-result-actions' }, [
               buildMaintArmedRow({
                 armKey: 'save_materials',
-                idleLabel: 'Lưu vật tư sử dụng & thu hồi',
+                idleLabel: isLiveEnv ? 'Lưu vật tư (Tạm khóa)' : 'Lưu vật tư sử dụng & thu hồi',
                 idleClass: 'ri-primary-btn',
                 confirmLabel: 'Xác nhận lưu vật tư lên FOX-ERP',
                 busyKey: 'save_materials',
+                disabled: isLiveEnv || isMaintWriteBlocked,
+                title: isLiveEnv
+                  ? 'Tạm khóa lưu vật tư trực tiếp: chưa xác minh cơ chế ghi đè/gộp và chuyển Cloud Camera trên FOX-ERP.'
+                  : '',
                 onConfirm: handleMaintSaveMaterials,
               }),
             ])
@@ -9912,6 +13613,9 @@ export function mountRemoteInside({
             state.maintErrElementCode = '';
             state.maintErrReasonCode = '';
             state.maintErrProcCode = '';
+            state.maintErrCatalogSeq = (Number(state.maintErrCatalogSeq) || 0) + 1;
+            state.maintErrorCatalogLoading = false;
+            state.maintErrorCatalogError = '';
             renderConfirm();
             if (e.target.value) loadMaintErrorCatalogForService(e.target.value);
           });
@@ -9973,6 +13677,12 @@ export function mountRemoteInside({
               initSel,
               state.maintErrorCatalogLoading
                 ? el('div', { className: 'ri-field-hint', text: 'Đang tải cây nguyên nhân lỗi…' })
+                : state.maintErrorCatalogError
+                ? el('div', {
+                    className: 'ri-field-hint',
+                    'data-state': 'warn',
+                    text: state.maintErrorCatalogError,
+                  })
                 : null,
               elSel,
               rsSel,
@@ -9981,7 +13691,7 @@ export function mountRemoteInside({
                 el('button', {
                   type: 'button',
                   className: 'ri-secondary-btn',
-                  disabled: isBusy,
+                  disabled: isMaintWriteBlocked,
                   text: '+ Thêm dòng lỗi',
                   onClick: () => {
                     if (!state.maintErrServiceCode || !state.maintErrInitCode) {
@@ -10013,13 +13723,24 @@ export function mountRemoteInside({
                 }),
                 buildMaintArmedRow({
                   armKey: 'save_errors',
-                  idleLabel: 'Lưu nguyên nhân lỗi',
+                  idleLabel: isLiveEnv ? 'Lưu nguyên nhân lỗi (Tạm khóa)' : 'Lưu nguyên nhân lỗi',
                   idleClass: 'ri-primary-btn',
                   confirmLabel: 'Xác nhận lưu nguyên nhân lỗi',
                   busyKey: 'save_errors',
+                  disabled: isLiveEnv || isMaintWriteBlocked,
+                  title: isLiveEnv
+                    ? 'Tạm khóa lưu ghi nhận ban đầu / nguyên nhân lỗi trực tiếp: chưa xác minh cơ chế ghi đè/gộp và bảo toàn các dòng đã có trên FOX-ERP.'
+                    : '',
                   onConfirm: handleMaintSaveErrors,
                 }),
               ]),
+              isLiveEnv
+                ? el('div', {
+                    className: 'ri-field-hint',
+                    'data-state': 'warn',
+                    text: 'Tạm khóa lưu ghi nhận ban đầu / nguyên nhân lỗi trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp và bảo toàn các dòng đã có.',
+                  })
+                : null,
               state.maintEditErrors.length === 0
                 ? el('div', { className: 'ri-field-hint', text: 'Chưa có dòng nguyên nhân lỗi nào trên phiếu.' })
                 : el(
@@ -10100,7 +13821,7 @@ export function mountRemoteInside({
                 el('button', {
                   type: 'button',
                   className: 'ri-primary-btn',
-                  disabled: isBusy,
+                  disabled: isMaintWriteBlocked,
                   text: state.maintBusyKey === 'add_note' ? 'Đang gửi…' : 'Gửi ghi chú',
                   onClick: handleMaintAddNote,
                 }),
@@ -10269,10 +13990,14 @@ export function mountRemoteInside({
               el('div', { className: 'ri-result-actions' }, [
                 buildMaintArmedRow({
                   armKey: 'update_status',
-                  idleLabel: 'Cập nhật kết quả xử lý',
+                  idleLabel: isLiveEnv ? 'Cập nhật / Đóng phiếu (Tạm khóa)' : 'Cập nhật kết quả xử lý',
                   idleClass: 'ri-primary-btn',
                   confirmLabel: 'Xác nhận cập nhật / đóng phiếu',
                   busyKey: 'update_status',
+                  disabled: isLiveEnv || isMaintWriteBlocked,
+                  title: isLiveEnv
+                    ? 'Tạm khóa đóng phiếu / chuyển trạng thái bảo trì trực tiếp: chưa xác minh quy trình HiFPT và bảo toàn dữ liệu trên FOX-ERP.'
+                    : '',
                   onConfirm: () => handleMaintSaveInfoOrStatus(true),
                 }),
               ]),
@@ -10297,10 +14022,14 @@ export function mountRemoteInside({
                   : canReturn
                   ? buildMaintArmedRow({
                       armKey: 'return_status',
-                      idleLabel: 'Trả tình trạng phiếu',
+                      idleLabel: isLiveEnv ? 'Trả tình trạng phiếu (Tạm khóa)' : 'Trả tình trạng phiếu',
                       idleClass: 'ri-danger-btn',
                       confirmLabel: 'Xác nhận trả tình trạng về Đang xử lý',
                       busyKey: 'return_status',
+                      disabled: isLiveEnv || isMaintWriteBlocked,
+                      title: isLiveEnv
+                        ? 'Tạm khóa Trả tình trạng phiếu trực tiếp: chưa xác minh ngữ nghĩa trạng thái đầu ra (0/10) trên FOX-ERP.'
+                        : '',
                       onConfirm: handleMaintReturnStatus,
                     })
                   : el('div', {
@@ -10310,6 +14039,212 @@ export function mountRemoteInside({
               ])
             );
           }
+        } else if (state.maintTab === 'lookup') {
+          const maintLookupDefs = [
+            ['appointment', 'Lịch sử hẹn'],
+            ['assignment', 'Lịch sử phân công'],
+            ['checklist_es', 'Checklist ES'],
+            ['error_equip', 'Thiết bị lỗi'],
+            ['connection', 'Thông số kết nối'],
+            ['hifpt', 'Cài đặt HiFPT'],
+            ['operating', 'Đội trưởng'],
+            ['urgent', 'Giục tiến độ'],
+          ];
+          const curKind = state.maintLookupKind || 'appointment';
+          sheetParts.push(
+            el('div', { className: 'ri-confirm-input-wrap' }, [
+              el('div', { className: 'ri-inline-head' }, [
+                el('span', { className: 'ri-confirm-label', text: 'Tra cứu & Lịch sử Bảo trì (Chỉ đọc)' }),
+                el('button', {
+                  type: 'button',
+                  className: 'ri-text-btn',
+                  disabled: state.maintLookupLoading || isBusy,
+                  text: 'Tải lại',
+                  onClick: () => loadMaintLookupSection(curKind, { forceReload: true }),
+                }),
+              ]),
+              el(
+                'div',
+                { className: 'ri-mode-row' },
+                maintLookupDefs.map(([k, label]) =>
+                  el('button', {
+                    type: 'button',
+                    className: `ri-mode-btn${curKind === k ? ' is-active' : ''}`,
+                    disabled: isBusy,
+                    text: label,
+                    onClick: () => loadMaintLookupSection(k),
+                  })
+                )
+              ),
+            ])
+          );
+
+          if (state.maintLookupLoading) {
+            sheetParts.push(
+              el('div', { className: 'ri-sheet-status is-loading' }, [
+                el('span', { className: 'ri-spinner' }),
+                el('span', { text: 'Đang tải dữ liệu tra cứu bảo trì…' }),
+              ])
+            );
+          } else if (state.maintLookupError) {
+            sheetParts.push(
+              el('div', { className: 'ri-sheet-status', 'data-tone': 'error' }, [
+                el('div', { text: state.maintLookupError }),
+              ])
+            );
+          } else {
+            const payload = state.maintLookupData ? state.maintLookupData[curKind] : undefined;
+            if (curKind === 'connection') {
+              if (!payload) {
+                sheetParts.push(
+                  el('div', { className: 'ri-sheet-status' }, [
+                    el('div', { text: 'Chưa có dữ liệu thông số kết nối.' }),
+                  ])
+                );
+              } else {
+                if (payload.partialWarning) {
+                  sheetParts.push(
+                    el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+                      el('div', { text: payload.partialWarning }),
+                    ])
+                  );
+                }
+                sheetParts.push(
+                  buildSheetKvList([
+                    ['Kết nối lần đầu', contract.firstAccess || '—'],
+                    ['Kết nối lần cuối', payload.lastConnectDate || '—'],
+                    ['IP hiện tại', payload.ipAddress || '—'],
+                    ['MAC online', contract.macAddress || payload.callerId || '—'],
+                    ['ONU TX', payload.onuTx ? `${payload.onuTx} dBm` : '—'],
+                    ['ONU RX', payload.onuRx ? `${payload.onuRx} dBm` : '—'],
+                    ['LastMile', payload.lastMile ? `${payload.lastMile} dB` : '—'],
+                    ['ONU Temp', payload.onuTemp ? `${payload.onuTemp} °C` : '—'],
+                  ])
+                );
+              }
+            } else if (curKind === 'hifpt') {
+              sheetParts.push(
+                !payload || (!payload.dateCreated && !payload.contractPhone)
+                  ? el('div', { className: 'ri-sheet-status' }, [
+                      el('div', { text: 'Hợp đồng chưa có lịch sử cài đặt HiFPT.' }),
+                    ])
+                  : buildSheetKvList([
+                      ['Ngày cài đặt HiFPT', payload.dateCreated || '—'],
+                      ['Số điện thoại HiFPT', payload.contractPhone || '—'],
+                    ])
+              );
+            } else if (curKind === 'urgent') {
+              sheetParts.push(buildMaintUrgentLookupSection(payload, { isBusy, contract, ticket }));
+            } else if (curKind === 'operating') {
+              sheetParts.push(buildOperatingInfoCards(Array.isArray(payload) ? payload : []));
+            } else {
+              const rows = Array.isArray(payload) ? payload : [];
+              if (rows.length === 0) {
+                sheetParts.push(
+                  el('div', { className: 'ri-sheet-status' }, [
+                    el('div', { text: 'Không có dữ liệu cho mục này.' }),
+                  ])
+                );
+              } else if (curKind === 'appointment') {
+                sheetParts.push(
+                  el(
+                    'div',
+                    { className: 'ri-history-list' },
+                    rows.map((r) =>
+                      el('div', { className: 'ri-history-card' }, [
+                        el('div', {
+                          className: 'ri-history-macs',
+                          text: `Lần ${r.appointStt} • ${r.date || '—'}`,
+                        }),
+                        buildSheetKvList([
+                          ['Hợp đồng', r.contract],
+                          ['Hẹn đỏ', [r.redDate, r.redAccount].filter(Boolean).join(' • ')],
+                          ['Hẹn xanh', [r.blueDate, r.blueAccount].filter(Boolean).join(' • ')],
+                          ['Tình trạng hẹn', r.appointmentDep],
+                          ['Đối tác', r.supporter],
+                          ['Hình thức TB', r.formNotification],
+                        ]),
+                      ])
+                    )
+                  )
+                );
+              } else if (curKind === 'assignment') {
+                sheetParts.push(
+                  el(
+                    'div',
+                    { className: 'ri-history-list' },
+                    rows.map((r, i) =>
+                      el('div', { className: 'ri-history-card' }, [
+                        el('div', {
+                          className: 'ri-history-macs',
+                          text: `#${i + 1} • ${r.accountEmp || 'KTV'}${r.empPhone ? ` • ${r.empPhone}` : ''}`,
+                        }),
+                        buildSheetKvList([
+                          ['Hợp đồng', r.contract],
+                          ['TG phân công', r.assignDate],
+                          ['TG nhận tuyến', r.releaseInDate],
+                          ['TG thu hồi không nhận', r.releaseInDateNo],
+                          ['TG nhả tuyến', r.releaseOutDate],
+                          ['TG checkin', r.checkInDateReal],
+                          ['Nguyên nhân nhả tuyến', r.releaseOutCauseTitle],
+                          ['Lý do checkin trễ', r.causeCheckInTitle],
+                        ]),
+                      ])
+                    )
+                  )
+                );
+              } else if (curKind === 'checklist_es') {
+                sheetParts.push(
+                  el(
+                    'div',
+                    { className: 'ri-history-list' },
+                    rows.map((r, i) =>
+                      el('div', { className: 'ri-history-card' }, [
+                        el('div', {
+                          className: 'ri-history-macs',
+                          text: `#${i + 1} • ${r.statusTitle} • ${r.createDate || '—'}`,
+                        }),
+                        el('div', {
+                          className: 'ri-history-meta',
+                          text: [r.createBy ? `Tạo bởi: ${r.createBy}` : '', r.initDesc]
+                            .filter(Boolean)
+                            .join(' • '),
+                        }),
+                      ])
+                    )
+                  )
+                );
+              } else {
+                sheetParts.push(
+                  el(
+                    'div',
+                    { className: 'ri-history-list' },
+                    rows.map((r) =>
+                      el('div', { className: 'ri-history-card' }, [
+                        el('div', {
+                          className: 'ri-history-macs',
+                          text: `${r.equipmentName || 'Thiết bị'}${r.serviceName ? ` (${r.serviceName})` : ''}`,
+                        }),
+                        el('div', {
+                          className: 'ri-history-meta',
+                          text: [r.macAddress ? `MAC: ${r.macAddress}` : '', r.errorReason ? `Lỗi: ${r.errorReason}` : '']
+                            .filter(Boolean)
+                            .join(' • '),
+                        }),
+                      ])
+                    )
+                  )
+                );
+              }
+            }
+          }
+
+          sheetParts.push(
+            el('div', {
+              className: 'ri-field-hint',
+              text: 'Lưu ý: "Checklist cũ" chưa nối API riêng trên FOX-ERP BT v2 và "Doctor T" cần cấu hình token riêng (dùng nút "Mở phiếu gốc" để xem nếu cần).',
+            })
+          );
         }
       }
     } else if (isRecallManage) {
@@ -12190,9 +16125,26 @@ export function mountRemoteInside({
           ])
         );
 
-        confirmBtn.disabled = false;
+        const loadedReleaseContract = normalizeContractId((d && d.contractName) || '');
+        const activeReleaseContract = normalizeContractId(contractId || state.contractInput);
+        const releaseContractOk = Boolean(
+          loadedReleaseContract && loadedReleaseContract === activeReleaseContract
+        );
+        if (!releaseContractOk) {
+          sheetParts.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'error' }, [
+              el('div', {
+                text: `Bản ghi Port (${loadedReleaseContract || 'không rõ'}) không khớp hợp đồng ${activeReleaseContract}. Đã khóa nút Thu hồi.`,
+              }),
+            ])
+          );
+        }
+
+        confirmBtn.disabled = !releaseContractOk;
         confirmBtn.addEventListener('click', () =>
           runConfirmedAction(act, {
+            expectedContract: activeReleaseContract,
+            contextStatus: state.portModalError ? 'error' : 'ok',
             detail: state.portDetail,
             statusPort: d.releaseStatusPortValue || '2',
             cardNumber: d.cardNumber || '',
@@ -12627,7 +16579,23 @@ export function mountRemoteInside({
             ])
           );
 
+          const loadedAssignContract = normalizeContractId((d && d.contractName) || '');
+          const activeAssignContract = normalizeContractId(contractId || state.contractInput);
+          const assignContractOk = Boolean(
+            loadedAssignContract && loadedAssignContract === activeAssignContract
+          );
+          if (!assignContractOk) {
+            sheetParts.push(
+              el('div', { className: 'ri-sheet-status', 'data-tone': 'error' }, [
+                el('div', {
+                  text: `Ngữ cảnh Port (${loadedAssignContract || 'không rõ'}) không khớp hợp đồng ${activeAssignContract}. Đã khóa nút Xác nhận.`,
+                }),
+              ])
+            );
+          }
+
           confirmBtn.disabled =
+            !assignContractOk ||
             !state.portSelectedPortId ||
             !state.portConboxId ||
             !state.portLocationId ||
@@ -12636,6 +16604,8 @@ export function mountRemoteInside({
           confirmBtn.addEventListener('click', () => {
             const conboxObj = state.portConboxes.find((c) => c.value === state.portConboxId) || {};
             runConfirmedAction(act, {
+              expectedContract: activeAssignContract,
+              contextStatus: state.portModalError ? 'error' : 'ok',
               recordMode: state.portRecordMode,
               detail: state.portDetail,
               typeContract: state.portTypeContract,
@@ -13026,8 +16996,17 @@ export function mountRemoteInside({
             );
           }
 
+          const loadedRadiusContract = normalizeContractId((rec && rec.contract) || '');
+          const activeRadiusContract = normalizeContractId(contractId || state.contractInput);
+          const radiusContractOk = Boolean(
+            loadedRadiusContract && loadedRadiusContract === activeRadiusContract
+          );
+
           const check = buildRadiusChangePayload(rec, draft);
-          if (check.ok) {
+          if (!radiusContractOk) {
+            summaryBox.setAttribute('data-tone', 'error');
+            summaryTextEl.textContent = `Bản ghi Radius (${loadedRadiusContract || 'không rõ'}) không khớp hợp đồng ${activeRadiusContract}. Đã khóa nút Lưu.`;
+          } else if (check.ok) {
             const parts = [];
             if (check.changes.nat) {
               parts.push(
@@ -13052,7 +17031,7 @@ export function mountRemoteInside({
             summaryBox.setAttribute('data-tone', 'warn');
             summaryTextEl.textContent = check.error;
           }
-          confirmBtn.disabled = !check.ok;
+          confirmBtn.disabled = !check.ok || !radiusContractOk;
         }
 
         sheetParts.push(natUi.card, ipv6Ui.card, killCard, summaryBox);
@@ -13060,6 +17039,7 @@ export function mountRemoteInside({
 
         confirmBtn.addEventListener('click', () =>
           runConfirmedAction(act, {
+            expectedContract: normalizeContractId(contractId || state.contractInput),
             record: state.radiusRecord,
             natStatus: state.radiusNatStatus,
             natDescription: state.radiusNatNote,
@@ -13075,11 +17055,44 @@ export function mountRemoteInside({
       );
     }
 
+    let finalSheetChildren = sheetParts;
+    if (isInsideDeploy || isInsideMaint) {
+      const renderedGen = Number(state.confirmGeneration) || 0;
+      const renderedModalId = act.id;
+      const ticketFieldset = el(
+        'fieldset',
+        {
+          className: 'ri-ticket-fieldset',
+          disabled: isAnyTicketWriteBusy(),
+          style: 'border:0;padding:0;margin:0;min-width:0;',
+        },
+        sheetParts.slice(ticketBodyStartIdx)
+      );
+      for (const evtName of ['click', 'change', 'input', 'submit']) {
+        ticketFieldset.addEventListener(
+          evtName,
+          (ev) => {
+            const isDetachedOrStale =
+              !state.confirmAction ||
+              state.confirmAction.id !== renderedModalId ||
+              (Number(state.confirmGeneration) || 0) !== renderedGen;
+            if (isAnyTicketWriteBusy() || isDetachedOrStale) {
+              if (typeof ev.preventDefault === 'function') ev.preventDefault();
+              if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+              if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+      }
+      finalSheetChildren = [...sheetParts.slice(0, ticketBodyStartIdx), ticketFieldset];
+    }
+
     const sheetButtons = [cancelBtn];
     if (showConfirmBtn) {
       sheetButtons.push(confirmBtn);
     }
-    sheetParts.push(el('div', { className: 'ri-sheet-buttons' }, sheetButtons));
+    finalSheetChildren.push(el('div', { className: 'ri-sheet-buttons' }, sheetButtons));
 
     return el('div', {
       className: 'ri-sheet-backdrop',
@@ -13087,7 +17100,7 @@ export function mountRemoteInside({
       'aria-modal': 'true',
       'aria-labelledby': 'ri-sheet-title',
     }, [
-      el('div', { className: 'ri-sheet' }, sheetParts),
+      el('div', { className: 'ri-sheet' }, finalSheetChildren),
     ]);
   }
 

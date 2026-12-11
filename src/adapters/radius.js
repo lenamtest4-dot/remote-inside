@@ -3,7 +3,7 @@
  * Ho tro tra cuu Thong so ket noi (GetbyObjID) va cap nhat IPNAT (statusNAT), IPv6 (statusIPv6) + Kill Session.
  */
 
-import { PORTALS, validateContractId } from '../config/portals.js';
+import { PORTALS, normalizeContractId, validateContractId } from '../config/portals.js';
 import {
   canWarmPortalSession,
   clearPortalSessionCookies,
@@ -484,14 +484,57 @@ export function parseRadiusLookupResponse(rawText, httpStatus = 200, contractId 
   }
 
   const normalizedRows = rows.map(normalizeRadiusRecord);
-  const preferred =
-    (contractId && normalizedRows.find((r) => r.contract === contractId)) || normalizedRows[0];
+  const expectedContract = normalizeContractId(String(contractId || ''));
+
+  if (expectedContract) {
+    const exactRows = normalizedRows.filter(
+      (r) => normalizeContractId(String(r.contract || '')) === expectedContract
+    );
+    if (exactRows.length === 0) {
+      const returnedContracts = Array.from(
+        new Set(normalizedRows.map((r) => normalizeContractId(String(r.contract || ''))).filter(Boolean))
+      );
+      return {
+        ok: false,
+        contractMismatch: true,
+        error: `Radius trả về hợp đồng ${returnedContracts.join(', ') || 'khác'} thay vì ${expectedContract}. Đã chặn tải và chặn ghi.`,
+      };
+    }
+
+    const distinctObjIds = Array.from(
+      new Set(exactRows.map((r) => r.objID).filter((id) => Number.isFinite(id) && id > 0))
+    );
+    if (distinctObjIds.length > 1) {
+      return {
+        ok: false,
+        contractMismatch: true,
+        ambiguous: true,
+        error: `Radius trả về ${distinctObjIds.length} ObjID khác nhau cho ${expectedContract} (${distinctObjIds.join(', ')}). Đã chặn cập nhật để tránh sai bản ghi.`,
+      };
+    }
+
+    return {
+      ok: true,
+      record: exactRows[0],
+      records: exactRows,
+    };
+  }
 
   return {
     ok: true,
-    record: preferred,
+    record: normalizedRows[0],
     records: normalizedRows,
   };
+}
+
+const RADIUS_NEGATED_OR_ERROR_RE =
+  /(không\s+thành\s+công|chưa\s+thành\s+công|khong\s+thanh\s+cong|chua\s+thanh\s+cong|thất\s+bại|that\s+bai|\blỗi\b|\bloi\b|\berror\b|\bfail(?:ed)?\b|\bdenied\b|\brejected\b|\bforbidden\b|\bunauthorized\b|<!doctype|<html|<form\b)/i;
+
+function scrubRadiusBenignPhrases(text) {
+  return String(text || '').replace(
+    /(?:không\s+có\s+lỗi|khong\s+co\s+loi|no\s+error|without\s+error)/gi,
+    ' '
+  );
 }
 
 /**
@@ -513,7 +556,8 @@ export function parseRadiusChangeResponse(rawText, httpStatus = 200) {
     };
   }
 
-  const json = tryParseJson(rawText);
+  const trimmedRaw = typeof rawText === 'string' ? rawText.trim() : '';
+  const json = tryParseJson(trimmedRaw);
   if (httpStatus < 200 || httpStatus >= 300) {
     const apiErr =
       (json &&
@@ -524,34 +568,79 @@ export function parseRadiusChangeResponse(rawText, httpStatus = 200) {
     return { ok: false, error: String(apiErr) };
   }
 
-  if (!json || typeof json !== 'object') {
+  if (!trimmedRaw) {
     return {
-      ok: true,
-      message: 'Đã gửi yêu cầu cập nhật Radius thành công.',
+      ok: false,
+      unknown: true,
+      error: 'Radius trả về phản hồi rỗng sau khi gửi lệnh. Vui lòng bấm Kiểm tra kết nối để đối chiếu.',
+      details: [],
+    };
+  }
+
+  if (!json || typeof json !== 'object') {
+    if (RADIUS_NEGATED_OR_ERROR_RE.test(scrubRadiusBenignPhrases(trimmedRaw))) {
+      return {
+        ok: false,
+        error: trimmedRaw.slice(0, 180),
+        details: [],
+      };
+    }
+    if (/thành\s*công/i.test(trimmedRaw)) {
+      return {
+        ok: true,
+        message: trimmedRaw.slice(0, 180),
+        details: [],
+      };
+    }
+    return {
+      ok: false,
+      unknown: true,
+      error:
+        'Radius trả về phản hồi không đúng cấu trúc xác nhận JSON. Vui lòng bấm Kiểm tra kết nối để xác minh trước khi gửi lại.',
       details: [],
     };
   }
 
   const msgList = extractMessageList(json.message);
   const statusText = String(json.status || '').trim();
-  const errCode =
-    json.error_code !== undefined && json.error_code !== null ? Number(json.error_code) : 0;
+  const hasErrCode = json.error_code !== undefined && json.error_code !== null && json.error_code !== '';
+  const errCode = hasErrCode ? Number(json.error_code) : NaN;
+  const errMsgText = String(json.error_message || '').trim();
+  const combinedText = [errMsgText, ...msgList].filter(Boolean).join(' • ');
 
-  if ((Number.isFinite(errCode) && errCode !== 0 && errCode !== 200) || /^fail$/i.test(statusText)) {
+  if (
+    (Number.isFinite(errCode) && errCode !== 0 && errCode !== 200) ||
+    /^(?:fail|error)$/i.test(statusText) ||
+    json.success === false ||
+    json.ok === false ||
+    (combinedText && RADIUS_NEGATED_OR_ERROR_RE.test(scrubRadiusBenignPhrases(combinedText)))
+  ) {
     return {
       ok: false,
+      error: errMsgText || msgList.join(' • ') || 'Radius trả về trạng thái cập nhật không thành công.',
+      details: msgList,
+    };
+  }
+
+  const explicitSuccess =
+    (Number.isFinite(errCode) && (errCode === 0 || errCode === 200)) ||
+    /^(?:success|ok)$/i.test(statusText) ||
+    json.success === true ||
+    json.ok === true;
+
+  if (!explicitSuccess) {
+    return {
+      ok: false,
+      unknown: true,
       error:
-        String(json.error_message || '').trim() ||
-        msgList.join(' • ') ||
-        'Radius trả về trạng thái cập nhật không thành công.',
+        combinedText ||
+        'Phản hồi Radius không có mã xác nhận (error_code/status). Vui lòng kiểm tra kết nối lại để xác minh.',
       details: msgList,
     };
   }
 
   const combinedMsg =
-    msgList.join(' • ') ||
-    String(json.error_message || '').trim() ||
-    'Đã cập nhật thông số Radius thành công.';
+    msgList.join(' • ') || errMsgText || 'Đã cập nhật thông số Radius thành công.';
 
   return {
     ok: true,
@@ -696,7 +785,12 @@ export async function fetchRadiusConnection(rawContractId, ctx = {}) {
   }
   if (!parsed.ok) {
     return {
-      status: 'error',
+      status: parsed.contractMismatch ? 'contract_mismatch' : 'error',
+      reason: parsed.ambiguous
+        ? 'ambiguous_multiple_records'
+        : parsed.contractMismatch
+        ? 'contract_mismatch'
+        : undefined,
       message: parsed.error,
       loginUrl: RADIUS_ENDPOINTS.PORTAL_URL,
     };
@@ -712,10 +806,54 @@ export async function fetchRadiusConnection(rawContractId, ctx = {}) {
 }
 
 /**
+ * Kiem tra context Radius truoc khi cho phep ghi len /NetworkConnection/Change.
+ */
+export function validateRadiusWriteContext(expectedContract, rawRecord) {
+  const rec = normalizeRadiusRecord(rawRecord);
+  const expected = normalizeContractId(String(expectedContract || ''));
+  const returned = normalizeContractId(String(rec.contract || ''));
+
+  if (!rec.objID || rec.objID <= 0) {
+    return {
+      ok: false,
+      status: 'error',
+      reason: 'missing_objid',
+      message: `Thiếu ObjID hợp lệ cho hợp đồng ${expected || returned || 'Radius'}.`,
+    };
+  }
+  if (expected && (!returned || returned !== expected)) {
+    return {
+      ok: false,
+      status: 'contract_mismatch',
+      reason: 'contract_mismatch',
+      message: `Bản ghi Radius hiện giữ hợp đồng "${returned || 'không rõ'}" thay vì ${expected}. Đã chặn cập nhật để tránh ghi nhầm.`,
+    };
+  }
+  return { ok: true, record: rec };
+}
+
+/**
  * Gui thay doi IPNAT / IPv6 / Kill Session len POST /api/v2/NetworkConnection/Change.
  */
 export async function submitRadiusConnectionChange(rawRecord, draft = {}, ctx = {}) {
   const rec = normalizeRadiusRecord(rawRecord);
+  if (ctx && ctx.expectedContract) {
+    const contextCheck = validateRadiusWriteContext(ctx.expectedContract, rec);
+    if (!contextCheck.ok) {
+      return {
+        status: contextCheck.status,
+        reason: contextCheck.reason,
+        message: contextCheck.message,
+      };
+    }
+  } else if (isUserscriptEnv() && !ctx.forceDemo && !rec.contract) {
+    return {
+      status: 'contract_mismatch',
+      reason: 'missing_contract_in_record',
+      message: 'Bản ghi Radius thiếu Số hợp đồng xác thực. Vui lòng kiểm tra kết nối trước khi lưu.',
+    };
+  }
+
   const built = buildRadiusChangePayload(rec, draft);
   if (!built.ok) {
     return {
@@ -761,8 +899,21 @@ export async function submitRadiusConnectionChange(rawRecord, draft = {}, ctx = 
     return buildRadiusAuthErrorResult();
   }
   if (!res.status && res.error) {
+    if (res.error === 'TIMEOUT') {
+      return {
+        status: 'unknown',
+        outcome: 'unknown',
+        mutationAttempted: true,
+        verification: 'timeout_recheck_required',
+        title: `Chưa rõ kết quả cập nhật Radius (${rec.contract || rec.objID})`,
+        message:
+          'Lệnh cập nhật Radius đã được gửi nhưng hết thời gian chờ (TIMEOUT). Hãy bấm Kiểm tra kết nối để xác minh trước khi gửi lại.',
+        loginUrl: RADIUS_ENDPOINTS.PORTAL_URL,
+      };
+    }
     return {
       status: 'error',
+      outcome: 'failed',
       message: `Không thể gửi lệnh cập nhật Radius (${res.error}). Kiểm tra lại VPN công ty.`,
       loginUrl: RADIUS_ENDPOINTS.PORTAL_URL,
     };
@@ -773,8 +924,21 @@ export async function submitRadiusConnectionChange(rawRecord, draft = {}, ctx = 
     return buildRadiusAuthErrorResult(parsed.error);
   }
   if (!parsed.ok) {
+    if (parsed.unknown) {
+      return {
+        status: 'unknown',
+        outcome: 'unknown',
+        mutationAttempted: true,
+        verification: 'ambiguous_response_recheck_required',
+        title: `Chưa xác nhận được kết quả Radius (${rec.contract || rec.objID})`,
+        message: parsed.error,
+        loginUrl: RADIUS_ENDPOINTS.PORTAL_URL,
+      };
+    }
     return {
       status: 'error',
+      outcome: 'failed',
+      mutationAttempted: true,
       message: parsed.error,
       loginUrl: RADIUS_ENDPOINTS.PORTAL_URL,
     };
@@ -805,6 +969,8 @@ export async function submitRadiusConnectionChange(rawRecord, draft = {}, ctx = 
 
   return {
     status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
     mode: 'live',
     record: freshRecord,
     payload: built.payload,
@@ -857,10 +1023,30 @@ export async function runRadiusAction(actionId, rawContractId, ctx = {}) {
   }
 
   let baseRecord = ctx.record ? normalizeRadiusRecord(ctx.record) : null;
+  if (baseRecord) {
+    const preCheck = validateRadiusWriteContext(contractId, baseRecord);
+    if (!preCheck.ok && baseRecord.objID) {
+      return {
+        status: preCheck.status,
+        reason: preCheck.reason,
+        message: preCheck.message,
+        loginUrl: RADIUS_ENDPOINTS.PORTAL_URL,
+      };
+    }
+  }
   if (!baseRecord || !baseRecord.objID) {
     const lookup = await fetchRadiusConnection(contractId, ctx);
     if (lookup.status !== 'ok') {
       return lookup;
+    }
+    const postCheck = validateRadiusWriteContext(contractId, lookup.record);
+    if (!postCheck.ok) {
+      return {
+        status: postCheck.status,
+        reason: postCheck.reason,
+        message: postCheck.message,
+        loginUrl: RADIUS_ENDPOINTS.PORTAL_URL,
+      };
     }
     baseRecord = lookup.record;
   }
@@ -884,7 +1070,10 @@ export async function runRadiusAction(actionId, rawContractId, ctx = {}) {
     draft.ipv6Description = draft.ipv6Description || 'Bo IPv6 cho KH';
   }
 
-  const submitRes = await submitRadiusConnectionChange(baseRecord, draft, ctx);
+  const submitRes = await submitRadiusConnectionChange(baseRecord, draft, {
+    ...ctx,
+    expectedContract: contractId,
+  });
   if (submitRes.status !== 'ok') {
     return submitRes;
   }
@@ -901,6 +1090,8 @@ export async function runRadiusAction(actionId, rawContractId, ctx = {}) {
 
   return {
     status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
     mode: submitRes.mode,
     title: `Đã cập nhật Radius — ${contractId}${demoSuffix}`,
     message: `${submitRes.message} (${[...changedParts, killNote].join(' • ')})`,

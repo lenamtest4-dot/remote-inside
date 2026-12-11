@@ -37,6 +37,7 @@ const MODULE_ORDER = [
   'config/portals.js',
   'core/storage.js',
   'core/transport.js',
+  'core/ticket-safety.js',
   'core/inspector.js',
   'adapters/inside.js',
   'adapters/deployment.js',

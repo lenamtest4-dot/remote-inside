@@ -293,6 +293,61 @@ function pickFirstRow(detailJson) {
   return null;
 }
 
+export function pickExactInsideDetailRow(detailJson, expectedContract) {
+  const raw = detailJson && detailJson.data;
+  const rows = Array.isArray(raw)
+    ? raw.filter((r) => r && typeof r === 'object')
+    : raw && typeof raw === 'object'
+    ? [raw]
+    : [];
+  if (rows.length === 0) {
+    return { status: 'empty', row: null };
+  }
+
+  const targetContract = normalizeContractId(String(expectedContract || ''));
+  const readRowContract = (r) =>
+    normalizeContractId(
+      String(r.Contract ?? r.ContractName ?? r.SoHopDong ?? r.contract ?? '')
+    );
+
+  const hasContractFields = rows.some((r) => Boolean(readRowContract(r)));
+  if (targetContract && hasContractFields) {
+    const matched = rows.filter((r) => readRowContract(r) === targetContract);
+    if (matched.length === 0) {
+      const returnedContracts = Array.from(
+        new Set(rows.map(readRowContract).filter(Boolean))
+      );
+      return { status: 'contract_mismatch', row: null, returnedContracts };
+    }
+    const distinctIds = Array.from(
+      new Set(
+        matched
+          .map((r) => (r.ID !== null && r.ID !== undefined ? String(r.ID).trim() : ''))
+          .filter(Boolean)
+      )
+    );
+    if (distinctIds.length > 1) {
+      return {
+        status: 'ambiguous_multiple_records',
+        row: null,
+        ids: distinctIds,
+      };
+    }
+    return { status: 'ok', row: matched[0] };
+  }
+
+  if (rows.length > 1) {
+    return {
+      status: 'ambiguous_multiple_records',
+      row: null,
+      ids: rows
+        .map((r) => (r.ID !== null && r.ID !== undefined ? String(r.ID).trim() : ''))
+        .filter(Boolean),
+    };
+  }
+  return { status: 'ok', row: rows[0] };
+}
+
 function nonEmptyStr(val) {
   if (val === null || val === undefined) return '';
   if (typeof val === 'object') return '';
@@ -477,7 +532,20 @@ export function parseInsideLookupPayload({
 }
 
 const MUTATION_ERROR_RE =
-  /(?:lỗi(?!.*không có lỗi)|thất\s*bại|fail|error|không\s*thành\s*công|không\s*tồn\s*tại|không\s*có\s*quyền)/i;
+  /(?:\blỗi\b|\bloi\b|thất\s*bại|that\s*bai|\bfail(?:ed)?\b|\berror\b|không\s*thành\s*công|chưa\s*thành\s*công|khong\s*thanh\s*cong|chua\s*thanh\s*cong|không\s*tồn\s*tại|không\s*có\s*quyền|permission\s*denied|\bdenied\b|\brejected\b|\bforbidden\b|\bunauthorized\b|từ\s*chối|không\s*hợp\s*lệ|chưa\s*được|<!doctype|<html|<form\b)/i;
+
+function scrubInsideBenignPhrases(rawMsg) {
+  return String(rawMsg || '').replace(
+    /(?:không\s+có\s+lỗi|khong\s+co\s+loi|no\s+error|without\s+error)/gi,
+    ' '
+  );
+}
+
+function isInsidePlainTextNegated(rawMsg) {
+  return /(?:^|\s)(?:không|chưa|khong|chua)(?:\s|$)/i.test(
+    scrubInsideBenignPhrases(rawMsg)
+  );
+}
 
 function extractServerResponseMessage(responseText, json) {
   if (typeof json === 'string') {
@@ -545,6 +613,8 @@ export function parseInsideMutationResponse({
     }
     return {
       status: 'error',
+      outcome: 'failed',
+      mutationAttempted: true,
       mode: 'live',
       title: `${actionLabel} thất bại (HTTP ${httpStatus})`,
       message: rawMsg || `Máy chủ Inside trả về mã lỗi ${httpStatus}.`,
@@ -556,20 +626,32 @@ export function parseInsideMutationResponse({
     json === false ||
     json === 0 ||
     json === -1 ||
+    (typeof json === 'string' && /^(?:0|-1|false|fail|error)$/i.test(json.trim())) ||
     (json &&
       typeof json === 'object' &&
       (json.status === false ||
+        json.status === 0 ||
         json.success === false ||
+        json.ok === false ||
+        json.IsSuccess === false ||
         json.result === 0 ||
-        json.result === -1));
+        json.result === -1 ||
+        /^(?:fail|error)$/i.test(String(json.status || ''))));
 
-  const isTextFailure = Boolean(rawMsg && MUTATION_ERROR_RE.test(rawMsg));
+  const isTextFailure = Boolean(
+    rawMsg &&
+      (MUTATION_ERROR_RE.test(scrubInsideBenignPhrases(rawMsg)) ||
+        (!json && isInsidePlainTextNegated(rawMsg)) ||
+        typeof json === 'string' && isInsidePlainTextNegated(rawMsg))
+  );
 
   if (isJsonFailure || isTextFailure) {
     const errText = rawMsg || 'Hệ thống Inside từ chối hoặc xử lý không thành công.';
     summaryFields.push({ label: 'Phản hồi hệ thống', value: errText });
     return {
       status: 'error',
+      outcome: 'failed',
+      mutationAttempted: true,
       mode: 'live',
       title: `${actionLabel} chưa thành công`,
       message: errText,
@@ -577,13 +659,53 @@ export function parseInsideMutationResponse({
     };
   }
 
-  const okText = rawMsg || 'Hệ thống Inside đã tiếp nhận lệnh thành công.';
-  summaryFields.push({ label: 'Phản hồi hệ thống', value: okText });
+  const isHtmlDocument = /<(?:!doctype|html|form)\b/i.test(String(responseText || ''));
+  const isExplicitJsonOk =
+    json === true ||
+    json === 1 ||
+    (typeof json === 'string' && /^(?:1|true)$/i.test(json.trim())) ||
+    (json &&
+      typeof json === 'object' &&
+      (json.status === true ||
+        json.status === 1 ||
+        json.success === true ||
+        json.ok === true ||
+        json.IsSuccess === true ||
+        json.result === 1 ||
+        /^(?:ok|success)$/i.test(String(json.status || '')) ||
+        /^(?:ok|success)$/i.test(String(json.Result || ''))));
+
+  const isExplicitTextOk =
+    !isHtmlDocument &&
+    (/thành\s*công/i.test(rawMsg) || String(responseText || '').trim() === '1');
+
+  if (isExplicitJsonOk || isExplicitTextOk) {
+    const okText = rawMsg || 'Hệ thống Inside đã tiếp nhận lệnh thành công.';
+    summaryFields.push({ label: 'Phản hồi hệ thống', value: okText });
+    return {
+      status: 'ok',
+      outcome: 'succeeded',
+      mutationAttempted: true,
+      mode: 'live',
+      title: `Đã ${actionLabel} cho ${contractId}`,
+      message: okText,
+      summaryFields,
+    };
+  }
+
+  const unknownText =
+    rawMsg || 'Máy chủ Inside trả về phản hồi rỗng hoặc chưa rõ trạng thái xác nhận.';
+  summaryFields.push({ label: 'Phản hồi hệ thống', value: unknownText });
   return {
-    status: 'ok',
+    status: 'unknown',
+    outcome: 'unknown',
+    mutationAttempted: true,
+    verification: rawMsg
+      ? 'ambiguous_response_recheck_required'
+      : 'empty_response_recheck_required',
     mode: 'live',
-    title: `Đã ${actionLabel} cho ${contractId}`,
-    message: okText,
+    title: `Chưa xác nhận được kết quả ${actionLabel} (${contractId})`,
+    message: `${unknownText} Vui lòng kiểm tra lại hợp đồng trên Inside trước khi gửi lại.`,
     summaryFields,
   };
 }
@@ -673,10 +795,21 @@ async function lookupInsideLive(contractId) {
       };
     }
 
-    const row = pickFirstRow(outcome.json);
-    if (row) {
-      detailJson = outcome.json;
-      matchedRow = row;
+    const exactPick = pickExactInsideDetailRow(outcome.json, contractId);
+    if (exactPick.status === 'contract_mismatch' || exactPick.status === 'ambiguous_multiple_records') {
+      return {
+        status: 'contract_mismatch',
+        reason: exactPick.status,
+        message:
+          exactPick.status === 'contract_mismatch'
+            ? `Inside trả về hợp đồng ${exactPick.returnedContracts.join(', ')} thay vì ${contractId}. Đã chặn tải và chặn thao tác.`
+            : `Inside trả về nhiều bản ghi ObjID (${(exactPick.ids || []).join(', ')}) cho ${contractId}. Đã chặn thao tác.`,
+        loginUrl: PORTALS.inside.url,
+      };
+    }
+    if (exactPick.status === 'ok' && exactPick.row) {
+      detailJson = { ...(outcome.json || {}), data: [exactPick.row] };
+      matchedRow = exactPick.row;
       break;
     }
   }
@@ -780,8 +913,20 @@ async function executeInsideGetMutation({
   });
 
   if (res.error === 'NETWORK_ERROR' || res.error === 'TIMEOUT' || res.status === 0) {
+    if (res.error === 'TIMEOUT') {
+      return {
+        status: 'unknown',
+        outcome: 'unknown',
+        mutationAttempted: true,
+        verification: 'timeout_recheck_required',
+        title: `Chưa rõ kết quả ${actionLabel} (${contractId})`,
+        message: `Lệnh ${actionLabel} đã gửi tới mvc.inside.fpt.net nhưng hết thời gian chờ (TIMEOUT). Vui lòng kiểm tra lại trước khi gửi lại.`,
+        loginUrl: PORTALS.inside.url,
+      };
+    }
     return {
       status: 'error',
+      outcome: 'failed',
       message: `Không kết nối được tới mvc.inside.fpt.net để chạy ${actionLabel}. Hãy kiểm tra VPN công ty đã bật chưa.`,
       loginUrl: PORTALS.inside.url,
     };
@@ -947,6 +1092,18 @@ export async function fetchInsideOnlineSessions(rawContractId, ctx = {}) {
 }
 
 async function killSessionLive(contractId, ctx = {}) {
+  const ctxContract = normalizeContractId(
+    String(ctx.expectedContract || ctx.contract || ctx.sessionContract || '')
+  );
+  if (ctxContract && ctxContract !== contractId) {
+    return {
+      status: 'contract_mismatch',
+      reason: 'contract_mismatch',
+      message: `Ngữ cảnh Kill Session đang giữ hợp đồng ${ctxContract} thay vì ${contractId}. Đã chặn gửi lệnh.`,
+      loginUrl: PORTALS.inside.url,
+    };
+  }
+
   let objID =
     ctx.objID !== undefined && ctx.objID !== null ? String(ctx.objID).trim() : '';
 
@@ -1021,9 +1178,20 @@ export async function fetchInsideModemInfo(rawContractId, ctx = {}) {
       };
     }
 
-    const row = pickFirstRow(outcome.json);
-    if (row) {
-      matchedRow = row;
+    const exactPick = pickExactInsideDetailRow(outcome.json, contractId);
+    if (exactPick.status === 'contract_mismatch' || exactPick.status === 'ambiguous_multiple_records') {
+      return {
+        status: 'contract_mismatch',
+        reason: exactPick.status,
+        message:
+          exactPick.status === 'contract_mismatch'
+            ? `Inside trả về hợp đồng ${exactPick.returnedContracts.join(', ')} thay vì ${contractId}. Đã chặn thao tác.`
+            : `Inside trả về nhiều bản ghi ObjID cho ${contractId}. Đã chặn thao tác.`,
+        loginUrl: PORTALS.inside.url,
+      };
+    }
+    if (exactPick.status === 'ok' && exactPick.row) {
+      matchedRow = exactPick.row;
       break;
     }
   }
@@ -1741,37 +1909,71 @@ export function parseReplaceMacBoxResponse({
     json === false ||
     (json &&
       typeof json === 'object' &&
-      (json.success === false || json.result === 0 || json.result === -1)) ||
-    (!isSuccess && Boolean(rawMsg && MUTATION_ERROR_RE.test(rawMsg)));
-
-  const defaultMsg = isFailure
-    ? statusVal === 0
-      ? 'Số hợp đồng hoặc thông tin MAC chưa đúng (status = 0).'
-      : 'Hệ thống Inside không chấp nhận yêu cầu đổi MAC Box này.'
-    : 'Thay thế MAC Box thành công!';
-  const finalMsg = rawMsg || defaultMsg;
-  summaryFields.push({ label: 'Phản hồi hệ thống', value: finalMsg });
+      (json.success === false || json.ok === false || json.IsSuccess === false || json.result === 0 || json.result === -1)) ||
+    Boolean(rawMsg && (MUTATION_ERROR_RE.test(scrubInsideBenignPhrases(rawMsg)) || (!json && isInsidePlainTextNegated(rawMsg))));
 
   if (isFailure) {
+    const errMsg =
+      rawMsg ||
+      (statusVal === 0
+        ? 'Số hợp đồng hoặc thông tin MAC chưa đúng (status = 0).'
+        : 'Hệ thống Inside không chấp nhận yêu cầu đổi MAC Box này.');
+    summaryFields.push({ label: 'Phản hồi hệ thống', value: errMsg });
     return {
       status: 'error',
+      outcome: 'failed',
+      mutationAttempted: true,
       mode: 'live',
       title: 'Reset MAC Box chưa thành công',
+      message: errMsg,
+      summaryFields,
+    };
+  }
+
+  if (isSuccess) {
+    const finalMsg = rawMsg || 'Thay thế MAC Box thành công!';
+    summaryFields.push({ label: 'Phản hồi hệ thống', value: finalMsg });
+    return {
+      status: 'ok',
+      outcome: 'succeeded',
+      mutationAttempted: true,
+      mode: 'live',
+      title: `Đã Reset MAC Box cho ${contractId}`,
       message: finalMsg,
       summaryFields,
     };
   }
 
+  const unknownMsg =
+    rawMsg || 'Phản hồi ReplaceMAC/UpdateMAC không có mã trạng thái xác nhận (status = 9).';
+  summaryFields.push({ label: 'Phản hồi hệ thống', value: unknownMsg });
   return {
-    status: 'ok',
+    status: 'unknown',
+    outcome: 'unknown',
+    mutationAttempted: true,
+    verification: rawMsg
+      ? 'ambiguous_response_recheck_required'
+      : 'empty_response_recheck_required',
     mode: 'live',
-    title: `Đã Reset MAC Box cho ${contractId}`,
-    message: finalMsg,
+    title: `Chưa xác nhận được kết quả Reset MAC Box (${contractId})`,
+    message: `${unknownMsg} Vui lòng kiểm tra lại lịch sử MAC Box trước khi gửi lại.`,
     summaryFields,
   };
 }
 
 async function resetMacBoxLive(contractId, ctx = {}) {
+  const ctxContract = normalizeContractId(
+    String(ctx.expectedContract || ctx.recordContract || ctx.contract || '')
+  );
+  if (ctxContract && ctxContract !== contractId) {
+    return {
+      status: 'contract_mismatch',
+      reason: 'contract_mismatch',
+      message: `Ngữ cảnh MAC Box đang giữ hợp đồng ${ctxContract} thay vì ${contractId}. Đã chặn gửi lệnh.`,
+      loginUrl: PORTALS.inside.url,
+    };
+  }
+
   const oldMac = String(ctx.oldMac || '').trim();
   if (!oldMac) {
     return {
@@ -1817,8 +2019,21 @@ async function resetMacBoxLive(contractId, ctx = {}) {
   });
 
   if (res.error === 'NETWORK_ERROR' || res.error === 'TIMEOUT' || res.status === 0) {
+    if (res.error === 'TIMEOUT') {
+      return {
+        status: 'unknown',
+        outcome: 'unknown',
+        mutationAttempted: true,
+        verification: 'timeout_recheck_required',
+        title: `Chưa rõ kết quả Reset MAC Box (${contractId})`,
+        message:
+          'Lệnh Reset MAC Box đã gửi đi nhưng hết thời gian chờ (TIMEOUT). Vui lòng kiểm tra lại danh sách MAC Box trước khi gửi lại.',
+        loginUrl: PORTALS.inside.url,
+      };
+    }
     return {
       status: 'error',
+      outcome: 'failed',
       message:
         'Không kết nối được tới mvc.inside.fpt.net để đổi MAC Box. Hãy kiểm tra VPN công ty đã bật chưa.',
       loginUrl: PORTALS.inside.url,
@@ -2098,7 +2313,7 @@ export function extractJsAlertMessages(htmlText) {
 }
 
 const CLEAR_OSP_ERROR_RE =
-  /(?:lỗi(?!.*không có lỗi)|thất\s*bại|fail|không\s*thành\s*công|bạn chưa chọn|ban chua chon|không tìm thấy|khong tim thay|không có quyền|khong co quyen|\berror\b)/i;
+  /(?:\blỗi\b|\bloi\b|thất\s*bại|that\s*bai|\bfail(?:ed)?\b|không\s*thành\s*công|chưa\s*thành\s*công|bạn chưa chọn|ban chua chon|không tìm thấy|khong tim thay|không có quyền|khong co quyen|permission\s*denied|\bdenied\b|\brejected\b|\berror\b)/i;
 
 /**
  * Chuan hoa ket qua tra ve tu ClearSerial.asp.
@@ -2147,6 +2362,8 @@ export function parseClearSerialResponse({
     }
     return {
       status: 'error',
+      outcome: 'failed',
+      mutationAttempted: true,
       mode: 'live',
       title: `${actionLabel} thất bại (HTTP ${httpStatus})`,
       message: rawMsg || `Máy chủ Inside trả về mã lỗi ${httpStatus}.`,
@@ -2164,32 +2381,66 @@ export function parseClearSerialResponse({
       typeof json === 'object' &&
       (json.status === false ||
         json.success === false ||
+        json.ok === false ||
         json.result === 0 ||
         json.result === -1));
-  const isTextFailure = Boolean(rawMsg && CLEAR_OSP_ERROR_RE.test(rawMsg));
+  const isTextFailure = Boolean(rawMsg && CLEAR_OSP_ERROR_RE.test(scrubInsideBenignPhrases(rawMsg)));
 
   const targetDisplay = oltName || `OLT ${oltId}`;
-  const finalMsg =
-    rawMsg || `Đã gửi lệnh ${actionLabel} trên Port ${portsCsv} của ${targetDisplay}.`;
-  summaryFields.push({ label: 'Phản hồi hệ thống', value: finalMsg });
 
   if (isJsonFailure || isTextFailure) {
+    const failMsg = rawMsg || `Lệnh ${actionLabel} trên ${targetDisplay} không thành công.`;
+    summaryFields.push({ label: 'Phản hồi hệ thống', value: failMsg });
     return {
       status: 'error',
+      outcome: 'failed',
+      mutationAttempted: true,
       mode: 'live',
       title: `${actionLabel} chưa thành công`,
-      message: finalMsg,
+      message: failMsg,
       summaryFields,
       extraSections,
       sourceUrl,
     };
   }
 
+  const hasExplicitClearConfirm =
+    json === true ||
+    json === 1 ||
+    (json &&
+      typeof json === 'object' &&
+      (json.status === true || json.success === true || json.ok === true || json.result === 1)) ||
+    tablePairs.length > 0 ||
+    /thành\s*công|thanh\s*cong|clear\s*serial/i.test(rawMsg);
+
+  if (!rawMsg || !hasExplicitClearConfirm) {
+    const unknownMsg =
+      rawMsg || `ClearSerial không trả về nội dung xác nhận cho Port ${portsCsv} của ${targetDisplay}.`;
+    summaryFields.push({ label: 'Phản hồi hệ thống', value: unknownMsg });
+    return {
+      status: 'unknown',
+      outcome: 'unknown',
+      mutationAttempted: true,
+      verification: rawMsg
+        ? 'ambiguous_response_recheck_required'
+        : 'empty_response_recheck_required',
+      mode: 'live',
+      title: `Chưa xác nhận được kết quả ${actionLabel} (${targetDisplay})`,
+      message: `${unknownMsg} Vui lòng kiểm tra lại trạng thái Port trên OLT trước khi gửi lại.`,
+      summaryFields,
+      extraSections,
+      sourceUrl,
+    };
+  }
+
+  summaryFields.push({ label: 'Phản hồi hệ thống', value: rawMsg });
   return {
     status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
     mode: 'live',
     title: `Đã ${actionLabel} cho ${targetDisplay}`,
-    message: finalMsg,
+    message: rawMsg,
     summaryFields,
     extraSections,
     sourceUrl,
@@ -2439,8 +2690,21 @@ async function clearOspLive(contractId, ctx = {}) {
   });
 
   if (res.error === 'NETWORK_ERROR' || res.error === 'TIMEOUT' || res.status === 0) {
+    if (res.error === 'TIMEOUT') {
+      return {
+        status: 'unknown',
+        outcome: 'unknown',
+        mutationAttempted: true,
+        verification: 'timeout_recheck_required',
+        title: `Chưa rõ kết quả Clear Serial (OLT ${oltName || oltId})`,
+        message:
+          'Lệnh Clear Serial đã được gửi nhưng hết thời gian chờ (TIMEOUT). Hãy kiểm tra lại Port trước khi chạy lại.',
+        loginUrl: sourceUrl,
+      };
+    }
     return {
       status: 'error',
+      outcome: 'failed',
       message:
         'Không kết nối được tới inside.fpt.net để chạy Clear Serial. Hãy kiểm tra VPN công ty đã bật chưa.',
       loginUrl: sourceUrl,
@@ -2675,30 +2939,51 @@ export function parseByPassInsertResponse(rawText, contractId = '') {
   const msg = unwrapByPassTextResponse(rawText).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   if (!msg) {
     return {
-      status: 'error',
+      status: 'unknown',
+      outcome: 'unknown',
+      mutationAttempted: true,
+      verification: 'empty_response_recheck_required',
       mode: 'live',
-      title: 'Lưu ByPass chưa có phản hồi',
-      message: 'Máy chủ mvc.inside.fpt.net trả về phản hồi trống khi lưu CheckList ByPass.',
+      title: 'Lưu ByPass chưa rõ phản hồi',
+      message: 'Máy chủ mvc.inside.fpt.net trả về phản hồi trống khi lưu CheckList ByPass. Vui lòng tra cứu lại trước khi gửi lại.',
     };
   }
   if (
-    /không có quyền|no\s*permis|không tồn tại|không thành công|lỗi|error|vui lòng nhập|không đúng/i.test(
-      msg
-    ) &&
-    !/thành công/i.test(msg)
+    /không\s+thành\s+công|chưa\s+thành\s+công|khong\s+thanh\s+cong|chua\s+thanh\s+cong|không có quyền|no\s*permis|không tồn tại|thất\s+bại|\blỗi\b|\berror\b|\bfail(?:ed)?\b|\bdenied\b|\brejected\b|vui lòng nhập|không đúng/i.test(
+      scrubInsideBenignPhrases(msg)
+    )
   ) {
     return {
       status: 'error',
+      outcome: 'failed',
+      mutationAttempted: true,
       mode: 'live',
       title: 'Lưu ByPass chưa thành công',
       message: msg,
     };
   }
+  if (/thành\s*công|thanh\s*cong/i.test(msg)) {
+    return {
+      status: 'ok',
+      outcome: 'succeeded',
+      mutationAttempted: true,
+      mode: 'live',
+      title: `Đã lưu ByPass (${contractId})`,
+      message: `Chi tiết: ${msg}`,
+      summaryFields: [
+        { label: 'Số HĐ / Tập điểm', value: String(contractId || '—') },
+        { label: 'Phản hồi hệ thống', value: msg },
+      ],
+    };
+  }
   return {
-    status: 'ok',
+    status: 'unknown',
+    outcome: 'unknown',
+    mutationAttempted: true,
+    verification: 'ambiguous_response_recheck_required',
     mode: 'live',
-    title: `Đã lưu ByPass (${contractId})`,
-    message: `Chi tiết: ${msg}`,
+    title: `Chưa xác nhận được kết quả Lưu ByPass (${contractId})`,
+    message: `Phản hồi chưa rõ trạng thái ("${msg}"). Vui lòng tìm kiếm lại danh sách ByPass để đối chiếu.`,
     summaryFields: [
       { label: 'Số HĐ / Tập điểm', value: String(contractId || '—') },
       { label: 'Phản hồi hệ thống', value: msg },
@@ -3125,8 +3410,21 @@ async function runInsideByPassLive(rawContractId, ctx = {}) {
   }
 
   if (res.error === 'NETWORK_ERROR' || res.error === 'TIMEOUT' || res.status === 0) {
+    if (res.error === 'TIMEOUT') {
+      return {
+        status: 'unknown',
+        outcome: 'unknown',
+        mutationAttempted: true,
+        verification: 'timeout_recheck_required',
+        title: `Chưa rõ kết quả ByPass (${v.contract})`,
+        message:
+          'Lệnh ByPass đã gửi tới mvc.inside.fpt.net nhưng hết thời gian chờ (TIMEOUT). Hãy tìm kiếm lại trước khi gửi lại.',
+        loginUrl: PORTALS.inside.url,
+      };
+    }
     return {
       status: 'error',
+      outcome: 'failed',
       message: 'Không kết nối được tới máy chủ ByPass (mvc.inside.fpt.net). Hãy kiểm tra VPN.',
       loginUrl: PORTALS.inside.url,
     };

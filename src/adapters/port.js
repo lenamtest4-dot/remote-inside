@@ -5,7 +5,7 @@
  * - Thu hoi Port (Insert_UpdateContact voi status=6)
  */
 
-import { PORTALS, validateContractId } from '../config/portals.js';
+import { PORTALS, normalizeContractId, validateContractId } from '../config/portals.js';
 import {
   canClearPortalHostCookies,
   canWarmPortalSession,
@@ -702,6 +702,8 @@ async function portRequest({
     return {
       ok: false,
       statusType: 'error',
+      isTimeout: res.error === 'TIMEOUT',
+      errorCode: res.error || '',
       message: 'Không kết nối được tới mvcport.fpt.net. Hãy kiểm tra VPN công ty.',
       loginUrl: PORTALS.port.url,
       res,
@@ -1063,6 +1065,22 @@ export function parsePortHistoryRows(json) {
     }));
 }
 
+const PORT_EXPLICIT_NEGATED_FAIL_RE =
+  /(không\s+thành\s+công|chưa\s+thành\s+công|khong\s+thanh\s+cong|chua\s+thanh\s+cong|thất\s+bại|that\s+bai|\blỗi\b|\bloi\b|\berror\b|\bfail(?:ed)?\b|đã\s+sử\s+dụng|hết\s+thời\s+gian|trùng|từ\s+chối|permission\s+denied|\bdenied\b|\brejected\b|\bforbidden\b|\bunauthorized\b|not\s+allowed|\binvalid\b)/i;
+
+const PORT_PLAIN_TEXT_NEGATION_RE =
+  /(?:^|\s)(?:không|chưa|khong|chua)(?:\s|$)/i;
+
+const PORT_EXPLICIT_TEXT_SUCCESS_RE =
+  /(?:^|\b)(?:cập\s*nhật|thao\s*tác|thực\s*hiện|xử\s*lý|cấp\s*port|thu\s*hồi\s*port|đổi\s*port)?\s*thành\s*công(?:\b|$)/i;
+
+function scrubPortBenignPhrases(text) {
+  return String(text || '').replace(
+    /(?:không\s+có\s+lỗi|khong\s+co\s+loi|no\s+error|without\s+error)/gi,
+    ' '
+  );
+}
+
 /**
  * Chuan hoa phan hoi InsertContract / Insert_UpdateContact ([code, msg, tstc, pc]).
  */
@@ -1080,9 +1098,25 @@ export function parsePortMutationResponse(rawText, actionLabel, contractId) {
     if (pc) summaryFields.push({ label: 'Thông số kết nối', value: pc });
     if (msg) summaryFields.push({ label: 'Phản hồi hệ thống', value: msg });
 
+    if (msg && PORT_EXPLICIT_NEGATED_FAIL_RE.test(scrubPortBenignPhrases(msg))) {
+      return {
+        status: 'error',
+        outcome: 'failed',
+        mutationAttempted: true,
+        mode: 'live',
+        title: `${actionLabel} chưa thành công`,
+        message: msg || code || 'Máy chủ mvcport.fpt.net báo lỗi xử lý.',
+        tstc,
+        pc,
+        summaryFields,
+      };
+    }
+
     if (code === '1') {
       return {
         status: 'ok',
+        outcome: 'succeeded',
+        mutationAttempted: true,
         mode: 'live',
         title: `${actionLabel} thành công (${contractId})`,
         message: msg || 'Máy chủ mvcport.fpt.net đã xác nhận cập nhật thành công.',
@@ -1094,6 +1128,8 @@ export function parsePortMutationResponse(rawText, actionLabel, contractId) {
 
     return {
       status: 'error',
+      outcome: 'failed',
+      mutationAttempted: true,
       mode: 'live',
       title: `${actionLabel} chưa thành công`,
       message: msg || code || 'Máy chủ mvcport.fpt.net từ chối yêu cầu.',
@@ -1103,36 +1139,128 @@ export function parsePortMutationResponse(rawText, actionLabel, contractId) {
     };
   }
 
-  const textMsg = stripHtmlClean(
-    typeof parsed === 'string'
-      ? parsed
-      : parsed && typeof parsed === 'object'
-      ? parsed.message || parsed.msg || parsed.Message || JSON.stringify(parsed)
-      : String(rawText || '')
-  );
+  if (parsed && !Array.isArray(parsed) && typeof parsed === 'object') {
+    const objMsg = stripHtmlClean(
+      String(parsed.message || parsed.msg || parsed.Message || parsed.error || parsed.Error || '')
+    );
+    if (objMsg) {
+      summaryFields.push({ label: 'Phản hồi hệ thống', value: objMsg });
+    }
+    const explicitFail =
+      parsed.success === false ||
+      parsed.ok === false ||
+      parsed.Success === false ||
+      parsed.IsSuccess === false ||
+      parsed.status === 'error' ||
+      parsed.status === 'failed' ||
+      (parsed.Result !== undefined && Number(parsed.Result) === 0) ||
+      (parsed.ErrorCode !== undefined &&
+        parsed.ErrorCode !== null &&
+        parsed.ErrorCode !== '' &&
+        Number(parsed.ErrorCode) !== 0) ||
+      Boolean(parsed.error || parsed.Error || parsed.errorMessage) ||
+      (objMsg && PORT_EXPLICIT_NEGATED_FAIL_RE.test(scrubPortBenignPhrases(objMsg)));
 
-  const looksError =
-    !textMsg ||
-    /(lỗi|error|fail|không|chưa|đã sử dụng|hết thời gian|trùng|từ chối)/i.test(textMsg);
+    if (explicitFail) {
+      return {
+        status: 'error',
+        outcome: 'failed',
+        mutationAttempted: true,
+        mode: 'live',
+        title: `${actionLabel} chưa thành công`,
+        message: objMsg || 'Máy chủ mvcport.fpt.net từ chối yêu cầu.',
+        summaryFields,
+      };
+    }
+
+    const explicitOk =
+      parsed.success === true ||
+      parsed.ok === true ||
+      parsed.Success === true ||
+      parsed.IsSuccess === true ||
+      parsed.status === 'ok';
+    if (explicitOk) {
+      return {
+        status: 'ok',
+        outcome: 'succeeded',
+        mutationAttempted: true,
+        mode: 'live',
+        title: `${actionLabel} thành công (${contractId})`,
+        message: objMsg || 'Máy chủ mvcport.fpt.net đã xác nhận cập nhật thành công.',
+        summaryFields,
+      };
+    }
+
+    return {
+      status: 'unknown',
+      outcome: 'unknown',
+      mutationAttempted: true,
+      verification: 'ambiguous_response_recheck_required',
+      mode: 'live',
+      title: `Chưa xác nhận được kết quả ${actionLabel} (${contractId})`,
+      message:
+        objMsg ||
+        'Máy chủ mvcport.fpt.net trả về cấu trúc phản hồi không có cờ xác nhận. Vui lòng bấm Kiểm tra lại để đối chiếu.',
+      summaryFields,
+    };
+  }
+
+  const textMsg = stripHtmlClean(typeof parsed === 'string' ? parsed : String(rawText || ''));
   if (textMsg) {
     summaryFields.push({ label: 'Phản hồi hệ thống', value: textMsg });
   }
 
-  if (looksError && !/thành công/i.test(textMsg)) {
+  if (!textMsg) {
+    return {
+      status: 'unknown',
+      outcome: 'unknown',
+      mutationAttempted: true,
+      verification: 'empty_response_recheck_required',
+      mode: 'live',
+      title: `Chưa xác nhận được kết quả ${actionLabel} (${contractId})`,
+      message:
+        'Máy chủ mvcport.fpt.net trả về phản hồi rỗng sau khi gửi lệnh. Vui lòng bấm Kiểm tra lại trước khi gửi lại.',
+      summaryFields,
+    };
+  }
+
+  // Kiem tra phu dinh / bao loi TRUOC khi tim cum "thanh cong" de tranh "Khong thanh cong" bi nhan nham.
+  const scrubbedTextMsg = scrubPortBenignPhrases(textMsg);
+  if (
+    PORT_EXPLICIT_NEGATED_FAIL_RE.test(scrubbedTextMsg) ||
+    PORT_PLAIN_TEXT_NEGATION_RE.test(scrubbedTextMsg)
+  ) {
     return {
       status: 'error',
+      outcome: 'failed',
+      mutationAttempted: true,
       mode: 'live',
       title: `${actionLabel} chưa thành công`,
-      message: textMsg || 'Máy chủ mvcport.fpt.net không trả về kết quả xác nhận.',
+      message: textMsg,
+      summaryFields,
+    };
+  }
+
+  if (PORT_EXPLICIT_TEXT_SUCCESS_RE.test(textMsg) || textMsg.trim() === '1') {
+    return {
+      status: 'ok',
+      outcome: 'succeeded',
+      mutationAttempted: true,
+      mode: 'live',
+      title: `${actionLabel} thành công (${contractId})`,
+      message: textMsg,
       summaryFields,
     };
   }
 
   return {
-    status: 'ok',
+    status: 'unknown',
+    outcome: 'unknown',
+    mutationAttempted: true,
+    verification: 'ambiguous_response_recheck_required',
     mode: 'live',
-    title: `${actionLabel} thành công (${contractId})`,
-    message: textMsg || 'Đã thực thi thành công trên mvcport.fpt.net.',
+    title: `Chưa xác nhận được kết quả ${actionLabel} (${contractId})`,
+    message: `Phản hồi từ mvcport.fpt.net chưa rõ kết quả ("${textMsg.slice(0, 120)}"). Vui lòng kiểm tra lại hợp đồng trên Port.`,
     summaryFields,
   };
 }
@@ -1494,9 +1622,58 @@ export async function fetchPortContractContext(
     }
   }
 
-  const exactRow =
-    rows.find((r) => r && String(r.ContractName || '').trim().toUpperCase() === contractId) ||
-    (rows.length === 1 ? rows[0] : null);
+  const exactMatches = rows.filter(
+    (r) => r && normalizeContractId(String(r.ContractName || '')) === contractId
+  );
+
+  if (exactMatches.length > 1) {
+    const distinctIds = Array.from(
+      new Set(exactMatches.map((r) => String(r.ID || '').trim()).filter(Boolean))
+    );
+    if (distinctIds.length > 1) {
+      return {
+        status: 'contract_mismatch',
+        mode: 'live',
+        reason: 'ambiguous_multiple_records',
+        requestedContract: contractId,
+        returnedContracts: exactMatches.map((r) => ({
+          id: String(r.ID || ''),
+          contractName: normalizeContractId(String(r.ContractName || '')),
+        })),
+        message: `Tìm thấy ${distinctIds.length} ID Port khác nhau cho hợp đồng ${contractId} (${distinctIds.join(', ')}). Đã chặn để tránh ghi nhầm bản ghi.`,
+        sourceUrl: PORT_ENDPOINTS.indexPage,
+      };
+    }
+  }
+
+  const exactRow = exactMatches[0] || null;
+
+  // Neu Index_Search da tra ve ban ghi nhung KHONG khop chinh xac ContractName -> CHET CHAC khong duoc rơi xuong LoadData hoac mo ID khac.
+  if (!exactRow && rows.length > 0) {
+    const returnedContracts = rows
+      .map((r) => normalizeContractId(String((r && (r.ContractName || r.Contract)) || '')))
+      .filter(Boolean);
+    return {
+      status: 'contract_mismatch',
+      mode: 'live',
+      reason: 'contract_mismatch',
+      requestedContract: contractId,
+      returnedContracts,
+      message: `Kết quả tìm kiếm Port trả về hợp đồng ${returnedContracts.join(', ') || 'khác'} thay vì ${contractId}. Đã chặn tải và chặn ghi.`,
+      sourceUrl: PORT_ENDPOINTS.indexPage,
+    };
+  }
+
+  if (exactRow && !String(exactRow.ID || '').trim()) {
+    return {
+      status: 'error',
+      mode: 'live',
+      reason: 'missing_record_id',
+      requestedContract: contractId,
+      message: `Bản ghi Port của ${contractId} thiếu ID nội bộ nên không thể tải chi tiết an toàn.`,
+      sourceUrl: PORT_ENDPOINTS.indexPage,
+    };
+  }
 
   if (exactRow && exactRow.ID) {
     const insertUrl = `${PORT_ENDPOINTS.insertPage}/${encodeURIComponent(String(exactRow.ID))}`;
@@ -1524,6 +1701,21 @@ export async function fetchPortContractContext(
       email: parsedDetail.email || String(exactRow.Email || ''),
       localType: parsedDetail.localType || String(exactRow.LocalType || ''),
     };
+
+    const detailContract = normalizeContractId(String(detail.contractName || ''));
+    const rowIdStr = String(exactRow.ID).trim();
+    const parsedIdStr = String(parsedDetail.id || '').trim();
+    if (detailContract !== contractId || (parsedIdStr && parsedIdStr !== rowIdStr)) {
+      return {
+        status: 'contract_mismatch',
+        mode: 'live',
+        reason: 'detail_contract_mismatch',
+        requestedContract: contractId,
+        returnedContract: detailContract,
+        message: `Trang chi tiết Port #${rowIdStr} trả về hợp đồng "${detailContract || 'trống'}" / ID "${parsedIdStr || rowIdStr}" không khớp ${contractId}. Đã chặn thao tác.`,
+        sourceUrl: insertUrl,
+      };
+    }
 
     const result = {
       status: 'ok',
@@ -1758,6 +1950,68 @@ function buildPortMockResult(actionId, contractId, ctx = {}) {
 }
 
 /**
+ * Kiem tra context Port truoc khi cho phep ghi len mvcport.fpt.net (chong ghi nham HD / ID).
+ */
+export function validatePortWriteContext(rawContractId, actionId, ctx = {}) {
+  const check = validateContractId(rawContractId);
+  if (!check.valid) {
+    return { ok: false, status: 'validation_error', reason: 'invalid_contract', message: check.error };
+  }
+  const expectedContract = check.value;
+
+  if (ctx && ctx.expectedContract) {
+    const ctxExpected = normalizeContractId(String(ctx.expectedContract));
+    if (ctxExpected && ctxExpected !== expectedContract) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        reason: 'expected_contract_mismatch',
+        message: `Context Port đang giữ hợp đồng ${ctxExpected}, không khớp ${expectedContract}. Đã chặn ghi.`,
+      };
+    }
+  }
+
+  if (ctx && ctx.contextStatus && ctx.contextStatus !== 'ok') {
+    return {
+      ok: false,
+      status: ctx.contextStatus,
+      reason: 'invalid_context_status',
+      message: ctx.contextMessage || `Ngữ cảnh hợp đồng ${expectedContract} chưa sẵn sàng (${ctx.contextStatus}).`,
+    };
+  }
+
+  if (ctx && ctx.detail) {
+    const detailContract = normalizeContractId(String(ctx.detail.contractName || ''));
+    if (!detailContract || detailContract !== expectedContract) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        reason: 'detail_contract_mismatch',
+        message: `Bản ghi Port đã nạp thuộc hợp đồng "${detailContract || 'không rõ'}", không khớp ${expectedContract}. Đã chặn ghi.`,
+      };
+    }
+    if (actionId === 'release_port' && !String(ctx.detail.id || '').trim()) {
+      return {
+        ok: false,
+        status: 'warn',
+        reason: 'missing_record_id',
+        message: `Hợp đồng ${expectedContract} thiếu ID bản ghi Port nên không thể thu hồi.`,
+      };
+    }
+    if (actionId === 'assign_port' && ctx.recordMode === 'existing' && !String(ctx.detail.id || '').trim()) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: 'missing_record_id',
+        message: `Hợp đồng ${expectedContract} ở chế độ cập nhật nhưng thiếu ID bản ghi Port.`,
+      };
+    }
+  }
+
+  return { ok: true, contractId: expectedContract };
+}
+
+/**
  * Thuc thi lenh nghiep vu tren port.fpt.net / mvcport.fpt.net.
  */
 export async function runPortAction(actionId, rawContractId, ctx = {}) {
@@ -1797,12 +2051,22 @@ export async function runPortAction(actionId, rawContractId, ctx = {}) {
   }
 
   if (actionId === 'release_port') {
+    const preCheck = validatePortWriteContext(contractId, actionId, ctx);
+    if (!preCheck.ok) {
+      return {
+        status: preCheck.status,
+        reason: preCheck.reason,
+        message: preCheck.message,
+      };
+    }
+
     let detail = ctx.detail || null;
     if (!detail || !detail.id) {
       const ctxRes = await fetchPortContractContext(contractId, { forceRefresh: true });
       if (ctxRes.status !== 'ok') {
         return {
           status: ctxRes.status,
+          reason: ctxRes.reason,
           message: ctxRes.message,
           loginUrl: ctxRes.loginUrl || portal.url,
         };
@@ -1813,6 +2077,13 @@ export async function runPortAction(actionId, rawContractId, ctx = {}) {
           title: `Không thể thu hồi Port cho ${contractId}`,
           message: `Hợp đồng ${contractId} hiện chưa có bản ghi Port trên FTTH NEW để thu hồi.`,
         };
+      }
+      const recheck = validatePortWriteContext(contractId, actionId, {
+        detail: ctxRes.detail,
+        recordMode: ctxRes.recordMode,
+      });
+      if (!recheck.ok) {
+        return { status: recheck.status, reason: recheck.reason, message: recheck.message };
       }
       detail = ctxRes.detail;
     }
@@ -1844,10 +2115,21 @@ export async function runPortAction(actionId, rawContractId, ctx = {}) {
       method: 'POST',
       data: body,
     });
+    clearPortContractCache(contractId);
     if (!resp.ok) {
+      if (resp.isTimeout) {
+        return {
+          status: 'unknown',
+          outcome: 'unknown',
+          mutationAttempted: true,
+          verification: 'timeout_recheck_required',
+          title: `Chưa rõ kết quả Thu hồi Port (${contractId})`,
+          message: `${resp.message} Lệnh đã gửi đi nhưng hết thời gian chờ; hãy bấm Kiểm tra lại trước khi thao tác lại.`,
+          loginUrl: resp.loginUrl,
+        };
+      }
       return { status: resp.statusType, message: resp.message, loginUrl: resp.loginUrl };
     }
-    clearPortContractCache(contractId);
     return parsePortMutationResponse(resp.res.responseText, 'Thu hồi Port', contractId);
   }
 
@@ -1864,12 +2146,54 @@ export async function runPortAction(actionId, rawContractId, ctx = {}) {
       };
     }
 
-    const d = ctx.detail || {};
+    const preCheck = validatePortWriteContext(contractId, actionId, ctx);
+    if (!preCheck.ok) {
+      return {
+        status: preCheck.status,
+        reason: preCheck.reason,
+        message: preCheck.message,
+      };
+    }
+
+    let resolvedDetail = ctx.detail || null;
+    let resolvedRecordMode = ctx.recordMode || '';
+    if (!resolvedDetail || !resolvedRecordMode) {
+      const ctxRes = await fetchPortContractContext(contractId, {
+        forceRefresh: true,
+        typeContract: ctx.typeContract || '3',
+      });
+      if (ctxRes.status !== 'ok') {
+        return {
+          status: ctxRes.status,
+          reason: ctxRes.reason,
+          message: ctxRes.message,
+          loginUrl: ctxRes.loginUrl || portal.url,
+        };
+      }
+      if (ctxRes.recordMode === 'not_found' || !ctxRes.detail) {
+        return {
+          status: 'warn',
+          reason: 'context_not_found',
+          message: ctxRes.loadDataError || `Không tìm thấy ngữ cảnh hợp đồng ${contractId} để cấp Port an toàn.`,
+        };
+      }
+      const recheck = validatePortWriteContext(contractId, actionId, {
+        detail: ctxRes.detail,
+        recordMode: ctxRes.recordMode,
+      });
+      if (!recheck.ok) {
+        return { status: recheck.status, reason: recheck.reason, message: recheck.message };
+      }
+      resolvedDetail = ctxRes.detail;
+      resolvedRecordMode = ctxRes.recordMode;
+    }
+
+    const d = resolvedDetail || {};
     const typeContract = String(ctx.typeContract || d.typeContract || '3');
     const cardNumber = String(ctx.cardNumber ?? d.cardNumber ?? '1');
     const description = String(ctx.description ?? d.description ?? '');
 
-    if (ctx.recordMode === 'existing' && d.id) {
+    if (resolvedRecordMode === 'existing' && d.id) {
       const body = new URLSearchParams({
         typeContract,
         customer: String(d.customer || ''),
@@ -1897,10 +2221,21 @@ export async function runPortAction(actionId, rawContractId, ctx = {}) {
         method: 'POST',
         data: body,
       });
+      clearPortContractCache(contractId);
       if (!resp.ok) {
+        if (resp.isTimeout) {
+          return {
+            status: 'unknown',
+            outcome: 'unknown',
+            mutationAttempted: true,
+            verification: 'timeout_recheck_required',
+            title: `Chưa rõ kết quả Đổi / Cấp lại Port (${contractId})`,
+            message: `${resp.message} Lệnh đã gửi đi nhưng hết thời gian chờ; hãy bấm Kiểm tra lại trước khi thao tác lại.`,
+            loginUrl: resp.loginUrl,
+          };
+        }
         return { status: resp.statusType, message: resp.message, loginUrl: resp.loginUrl };
       }
-      clearPortContractCache(contractId);
       return parsePortMutationResponse(resp.res.responseText, 'Đổi / Cấp lại Port', contractId);
     }
 
@@ -1930,10 +2265,21 @@ export async function runPortAction(actionId, rawContractId, ctx = {}) {
       method: 'POST',
       data: body,
     });
+    clearPortContractCache(contractId);
     if (!resp.ok) {
+      if (resp.isTimeout) {
+        return {
+          status: 'unknown',
+          outcome: 'unknown',
+          mutationAttempted: true,
+          verification: 'timeout_recheck_required',
+          title: `Chưa rõ kết quả Cấp Port mới (${contractId})`,
+          message: `${resp.message} Lệnh đã gửi đi nhưng hết thời gian chờ; hãy bấm Kiểm tra lại trước khi thao tác lại.`,
+          loginUrl: resp.loginUrl,
+        };
+      }
       return { status: resp.statusType, message: resp.message, loginUrl: resp.loginUrl };
     }
-    clearPortContractCache(contractId);
     return parsePortMutationResponse(resp.res.responseText, 'Cấp Port mới', contractId);
   }
 

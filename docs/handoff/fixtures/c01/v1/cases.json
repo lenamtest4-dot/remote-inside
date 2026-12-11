@@ -1,0 +1,160 @@
+{
+  "schemaVersion": "c01-contract-matching-v1",
+  "syntheticOnly": true,
+  "description": "Bo mau gia (khong PII, khong HD that) cho quy tac khop Hop dong / ID noi bo C01 (Port, Radius, Inside, Fox/Maint).",
+  "cases": [
+    {
+      "id": "C01-01-exact-match-port-and-radius",
+      "group": "exact_match",
+      "portal": "port",
+      "input": {
+        "requestedContract": "  demo000101 ",
+        "expectedContract": "DEMO000101",
+        "action": "release_port"
+      },
+      "sanitizedResponse": {
+        "indexSearchRows": [
+          { "ID": 9101, "ContractName": "DEMO000101", "CusName": "Khach hang mau A" }
+        ],
+        "insertDetail": { "id": "9101", "contractName": "DEMO000101" },
+        "mutationResponse": ["1", "Cập nhật thành công"]
+      },
+      "expected": {
+        "contextStatus": "ok",
+        "resolvedId": "9101",
+        "resolvedContract": "DEMO000101",
+        "mutationAllowed": true,
+        "status": "ok",
+        "outcome": "succeeded"
+      },
+      "mutableFields": ["statusPort", "description", "cardNumber"],
+      "preservedFields": ["id", "contractName"]
+    },
+    {
+      "id": "C01-02-wrong-contract-single-row-port-blocks-loaddata",
+      "group": "wrong_contract_single_row",
+      "portal": "port",
+      "input": {
+        "requestedContract": "DEMO000101",
+        "action": "release_port"
+      },
+      "sanitizedResponse": {
+        "indexSearchRows": [
+          { "ID": 9202, "ContractName": "DEMO000202", "CusName": "Khach hang mau B" }
+        ],
+        "mustNotCallEndpoints": ["/FTTH_NewPort/Contract/LoadData", "/FTTH_NewPort/Contract/Insert_UpdateContact"]
+      },
+      "expected": {
+        "contextStatus": "contract_mismatch",
+        "mutationAllowed": false,
+        "status": "contract_mismatch",
+        "outcome": "failed"
+      },
+      "mutableFields": [],
+      "preservedFields": ["requestedContract"]
+    },
+    {
+      "id": "C01-03-wrong-contract-single-row-radius",
+      "group": "wrong_contract_single_row",
+      "portal": "radius",
+      "input": {
+        "requestedContract": "DEMO000101",
+        "action": "remove_ipnat"
+      },
+      "sanitizedResponse": {
+        "getByObjId": {
+          "error_code": 0,
+          "status": "Success",
+          "data": [
+            { "objID": 880002, "contract": "DEMO000202", "statusNAT": "1", "statusIPv6": 1 }
+          ]
+        },
+        "mustNotCallEndpoints": ["/api/v2/NetworkConnection/Change"]
+      },
+      "expected": {
+        "contextStatus": "contract_mismatch",
+        "mutationAllowed": false,
+        "status": "contract_mismatch",
+        "outcome": "failed"
+      },
+      "mutableFields": [],
+      "preservedFields": ["objID", "contract"]
+    },
+    {
+      "id": "C01-04-missing-contract-or-id-guard",
+      "group": "missing_contract_or_id",
+      "portal": "maintenance",
+      "input": {
+        "requestedContract": "   ",
+        "maintWriteWithMissingIds": { "objId": 0, "supId": 0, "contract": "DEMO000101" }
+      },
+      "sanitizedResponse": {
+        "portLookupWithEmptyContract": "validation_error",
+        "maintWriteMustNotPost": true
+      },
+      "expected": {
+        "emptyContractStatus": "validation_error",
+        "missingIdStatus": "error",
+        "missingIdReason": "missing_objid",
+        "mutationAllowed": false,
+        "outcome": "needs_info"
+      },
+      "mutableFields": [],
+      "preservedFields": ["ObjId", "SupId", "Contract"]
+    },
+    {
+      "id": "C01-05-multiple-records-distinct-ids-ambiguous",
+      "group": "multiple_records_ambiguous",
+      "portal": "inside",
+      "input": {
+        "requestedContract": "DEMO000303"
+      },
+      "sanitizedResponse": {
+        "insideDetailRows": [
+          { "ID": 7001, "Contract": "DEMO000303" },
+          { "ID": 7002, "Contract": "DEMO000303" }
+        ],
+        "radiusMultiObjId": [
+          { "objID": 810001, "contract": "DEMO000303" },
+          { "objID": 810002, "contract": "DEMO000303" }
+        ]
+      },
+      "expected": {
+        "insidePickStatus": "ambiguous_multiple_records",
+        "radiusLookupStatus": "contract_mismatch",
+        "radiusReason": "ambiguous_multiple_records",
+        "mutationAllowed": false
+      },
+      "mutableFields": [],
+      "preservedFields": ["ID", "objID", "Contract"]
+    },
+    {
+      "id": "C01-06-auth-expired-and-false-success-with-thanh-cong",
+      "group": "auth_and_false_success",
+      "portal": "port",
+      "input": {
+        "requestedContract": "DEMO000404",
+        "action": "release_port"
+      },
+      "sanitizedResponse": {
+        "authExpiredHttp": 401,
+        "negatedSuccessPhrases": [
+          "Không thành công",
+          "Chưa thành công",
+          "Cập nhật không thành công",
+          "Permission denied",
+          "{\"success\":false,\"message\":\"Rejected\"}"
+        ],
+        "benignSuccessPhrase": ["1", "Cập nhật thành công (không có lỗi)"]
+      },
+      "expected": {
+        "authExpiredStatus": "iam_expired",
+        "allNegatedStatuses": "error",
+        "benignStatus": "ok",
+        "negatedOutcome": "failed"
+      },
+      "mutableFields": [],
+      "preservedFields": ["status", "outcome"]
+    }
+  ]
+}

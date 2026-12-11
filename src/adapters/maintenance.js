@@ -5,6 +5,20 @@
 
 import { normalizeContractId } from '../config/portals.js';
 import {
+  ticketSafetyBuildBlockedResult,
+  ticketSafetyBuildUnknownResult,
+  ticketSafetyClassifySelectedId,
+  ticketSafetyEvaluateReadEnvelope,
+  ticketSafetyEvaluateWriteAck,
+  ticketSafetyHandleHttpWriteFailure,
+  ticketSafetyIsPositiveSafeInt,
+  ticketSafetyNormalizeOperatingInfo,
+  ticketSafetyParseStrictInt,
+  ticketSafetyRunBeforeDispatch,
+  ticketSafetySanitizeServerMessage,
+  ticketSafetyValidateWriteContext,
+} from '../core/ticket-safety.js';
+import {
   canWarmPortalSession,
   detectIamRedirect,
   isUserscriptEnv,
@@ -62,7 +76,26 @@ export const MAINT_ENDPOINTS = {
   getListRecordTicket:
     'https://fox-erp.fpt.net/app/tkbt/bt/api/maintenances/get-list-record-ticket',
   updateFlag: 'https://fox-erp.fpt.net/app/tkbt/bt/api/implementfunctions/update-flag',
+  getEsChecklistBacklog:
+    'https://fox-erp.fpt.net/app/tkbt/bt/api/tickets/get-es-checklist-backlog',
+  getAppointmentHistory:
+    'https://fox-erp.fpt.net/app/tkbt/bt/api/origins/get-appointment-history',
+  getHistoryReleaseOnline:
+    'https://fox-erp.fpt.net/app/tkbt/bt/api/assignments/get-history-release-online',
+  getExtends: 'https://fox-erp.fpt.net/app/tkbt/bt/api/tickets/get-extends',
+  getErrorEquipments: 'https://fox-erp.fpt.net/app/tkbt/bt/api/tickets/get-error-equipments',
+  scanInstantMetrics:
+    'https://fox-erp.fpt.net/app/tkbt/bt/api/contracts/infra-metrics/scan-instant-metrics',
+  getActiveHiFptV2: 'https://fox-erp.fpt.net/app/tkbt/bt/api/contracts/get-active-hiFpt-v2',
+  getInfoEmployee: 'https://fox-erp.fpt.net/app/tkbt/bt/api/assignments/get-info-employee',
+  getOperatingInfo: 'https://fox-erp.fpt.net/app/tkbt/bt/api/assignments/get-operating-info',
+  getCustomerUrgentDetail:
+    'https://fox-erp.fpt.net/app/tkbt/bt/api/assignments/get-customer-urgent-detail',
+  bbntPage: 'https://fox-erp.fpt.net/app/tkbt/bt/bbnt',
 };
+
+export const MAINT_LOOKUP_REQUEST_FROM = 9;
+export const MAINT_HISTORY_RELEASE_TYPE_ID = 2;
 
 export const MAINT_STATUS = {
   DaPhanCong: 0,
@@ -86,6 +119,7 @@ export const MAINT_CATALOG_KEYS = {
   EQUIP_RETURN_CAUSE: 'MaintenanceEquipReturnCause',
   SERVICES: 'MaintenanceServices',
   WEB_NAVIGATE: 'MaintenanceWebNavigate',
+  URGENT_PROGRESS_STATUS: 'TicketUrgentProgressStatus',
 };
 
 export const MAINT_DISCUSSION_CODES = {
@@ -371,9 +405,21 @@ export function normalizeMaintenanceContract(contractData, queryInfo = {}) {
   const mainPhoneObj = objPhones.find((p) => p && Number(p.type) === 5) || objPhones[0] || null;
   const statusNum = Number(row.status ?? 0);
 
+  const authObjIdRaw = row.objid ?? row.id;
+  const authoritativeObjId = ticketSafetyIsPositiveSafeInt(authObjIdRaw)
+    ? ticketSafetyParseStrictInt(authObjIdRaw)
+    : 0;
+  const authoritativeContract = normalizeContractId(String(row.contract || ''));
+
+  const fallbackObjId = ticketSafetyIsPositiveSafeInt(queryInfo.ObjId)
+    ? ticketSafetyParseStrictInt(queryInfo.ObjId)
+    : 0;
+
   return {
-    objId: Number(row.objid ?? row.id ?? queryInfo.ObjId ?? 0),
-    contract: String(row.contract || queryInfo.Contract || '').trim(),
+    objId: authoritativeObjId || fallbackObjId,
+    authoritativeObjId,
+    contract: authoritativeContract || normalizeContractId(String(queryInfo.Contract || '')),
+    authoritativeContract,
     fullName: String(row.fullnamevn || row.fullname || row.name || '').trim(),
     address: String(row.location || row.address || row.locationl3 || '').trim(),
     status: statusNum,
@@ -420,7 +466,14 @@ export function normalizeMaintenanceTicketList(
 
   const mapped = filtered.map((t, idx) => {
     const supId = Number(t.id ?? 0);
-    const det = details.find((d) => d && Number(d.supportlistid) === supId) || {};
+    const matchedDetails = details.filter(
+      (d) => d && ticketSafetyParseStrictInt(d.supportlistid) === supId
+    );
+    const det = matchedDetails[0] || {};
+    const srCode =
+      matchedDetails.length === 1 && typeof matchedDetails[0].srcode === 'string'
+        ? matchedDetails[0].srcode.trim()
+        : '';
     const appt = appts.find((a) => a && Number(a.supid) === supId) || {};
     const ticketAssigns = assigns.filter((a) => a && Number(a.supid) === supId);
     const mainAssign = ticketAssigns.find((a) => Number(a.empstatus) === 1) || {};
@@ -434,6 +487,7 @@ export function normalizeMaintenanceTicketList(
     return {
       objId: Number(t.objid ?? 0),
       supId,
+      srCode,
       no,
       flag,
       isActive: flag === 1,
@@ -464,7 +518,12 @@ export function normalizeMaintenanceTicketList(
       popCode: String(t.popcode || '').trim(),
       groupPoints: String(t.grouppoints || det.grouppointcore || '').trim(),
       odcCableType: String(t.odccabletype || '').trim(),
+      thirtyCount: Number(det.thirtycount ?? t.thirtycount ?? 0),
+      sixtyCount: Number(det.sixtycount ?? t.sixtycount ?? 0),
       thirtyRepeat: Math.max(0, Number(t.thirtyrepeat ?? 0) - 1),
+      sixtyRepeat: Math.max(0, Number(det.sixtyrepeat ?? t.sixtyrepeat ?? 0)),
+      phatSinh7NgayBt: String(det.phatsinh7ngaybt ?? t.phatsinh7ngaybt ?? '').trim(),
+      phatSinh7NgayTk: String(det.phatsinh7ngaytk ?? t.phatsinh7ngaytk ?? '').trim(),
       backlogHours: maintCalcBacklogHours(appt.appointmentdateblue || t.createdate),
       mainEmp: {
         account: String(mainAssign.accountemp || '').trim(),
@@ -475,6 +534,7 @@ export function normalizeMaintenanceTicketList(
         partnerName: String(mainAssign.partnername || '').trim(),
         plotsName: String(mainAssign.plotsname || det.plotsname || '').trim(),
         deptId: Number(mainAssign.deptid ?? t.deptid ?? 0),
+        accountSO: Boolean(mainAssign.accountso),
       },
       extraEmps: extraAssigns.map((e) => ({
         account: String(e.accountemp || '').trim(),
@@ -485,6 +545,7 @@ export function normalizeMaintenanceTicketList(
       raw: {
         ObjId: Number(t.objid ?? 0),
         SupportListId: supId,
+        SrCode: srCode,
         Flag: flag,
         CheckListFinalStatus: finalStatus,
         FinishDate: t.finishdate || null,
@@ -514,10 +575,11 @@ export function normalizeMaintenanceTicketList(
  */
 export function selectActiveMaintenanceTicket(tickets, selectedSupId = 0) {
   const list = Array.isArray(tickets) ? tickets : [];
-  const target = Number(selectedSupId || 0);
-  if (target > 0) {
-    const byId = list.find((t) => Number(t && t.supId) === target);
-    if (byId) return byId;
+  const sel = ticketSafetyClassifySelectedId(selectedSupId);
+  if (sel.hasSelection) {
+    if (!sel.valid) return null;
+    const matches = list.filter((t) => t && ticketSafetyParseStrictInt(t.supId) === sel.value);
+    return matches.length === 1 ? matches[0] : null;
   }
   return (
     list.find((t) => t && Number(t.flag) === 1) ||
@@ -979,6 +1041,13 @@ const DEMO_MAINT_COMBO_CONFIG = [
       { Code: '96', Tittle: 'FPT Camera', Position: 2 },
     ],
   },
+  {
+    ParentName: MAINT_CATALOG_KEYS.URGENT_PROGRESS_STATUS,
+    Datas: [
+      { Value: 2, Tittle: 'Đang xử lý', Position: 1 },
+      { Value: 1, Tittle: 'Đã xử lý', Position: 2 },
+    ],
+  },
 ];
 
 const DEMO_MAINT_TICKET_STATUS_CFG = {
@@ -1161,12 +1230,14 @@ function buildDemoMaintenanceState(contractId = 'SGN123456', selectedSupId = 0) 
     splistdetail: [
       {
         supportlistid: 880101,
+        srcode: 'SR-DEMO-880101',
         locationid: 4,
         partnerid: 10,
         blockname: 'Block Demo 1',
       },
       {
         supportlistid: 880202,
+        srcode: 'SR-DEMO-880202',
         locationid: 4,
         partnerid: 10,
         blockname: 'Block Demo 1',
@@ -1301,6 +1372,8 @@ async function maintRequestJson(
   if (res.error === 'NETWORK_ERROR' || res.error === 'TIMEOUT' || res.status === 0) {
     return {
       status: 'offline',
+      isTimeout: res.error === 'TIMEOUT',
+      errorCode: res.error || '',
       message: 'Không kết nối được tới FOX-ERP / Partner. Hãy kiểm tra lại VPN công ty.',
       loginUrl,
     };
@@ -1315,6 +1388,7 @@ async function maintRequestJson(
   if (iamCheck.expired) {
     return {
       status: 'iam_expired',
+      httpStatus: Number(res.status || 0),
       message: iamCheck.reason || 'Phiên đăng nhập IAM chưa sẵn sàng hoặc đã hết hạn.',
       loginUrl,
     };
@@ -1324,22 +1398,63 @@ async function maintRequestJson(
   if (rawText.startsWith('<')) {
     return {
       status: 'iam_expired',
+      httpStatus: Number(res.status || 0),
       message: 'Máy chủ trả về trang đăng nhập thay vì JSON. Vui lòng đăng nhập IAM lại.',
       loginUrl,
     };
   }
 
+  const httpStatus = Number(res.status || 0);
+  const isHttp2xx = httpStatus >= 200 && httpStatus < 300;
   const json = maintSafeJsonParse(rawText);
-  if (json === null || (typeof json !== 'object' && !Array.isArray(json))) {
+  const hasJsonObj = json !== null && (typeof json === 'object' || Array.isArray(json));
+
+  if (!isHttp2xx) {
+    const isContradictorySuccess =
+      hasJsonObj && !Array.isArray(json) && (json.Succeeded === true || json.succeeded === true);
+    const serverMsg =
+      !isContradictorySuccess && hasJsonObj && !Array.isArray(json)
+        ? ticketSafetySanitizeServerMessage(json.Message || json.message || json.error || '', '')
+        : '';
     return {
       status: 'error',
-      message: `Phản hồi không đúng định dạng JSON (HTTP ${res.status}).`,
-      httpStatus: res.status,
+      httpStatus,
+      json: hasJsonObj ? json : null,
+      rawText,
+      isEmptyResponse: !rawText,
+      isServerUncertain: httpStatus >= 500,
+      isContradictorySuccess,
+      message: serverMsg || `Máy chủ trả về lỗi HTTP ${httpStatus}.`,
       loginUrl,
     };
   }
 
-  return { status: 'ok', httpStatus: res.status, json, loginUrl };
+  if (!rawText) {
+    return {
+      status: 'error',
+      httpStatus,
+      json: null,
+      rawText: '',
+      isEmptyResponse: true,
+      message: `Phản hồi rỗng từ máy chủ (HTTP ${httpStatus}).`,
+      loginUrl,
+    };
+  }
+
+  if (!hasJsonObj) {
+    return {
+      status: 'error',
+      httpStatus,
+      json: null,
+      rawText,
+      isEmptyResponse: false,
+      isNonJson2xx: true,
+      message: `Phản hồi không đúng định dạng JSON (HTTP ${httpStatus}).`,
+      loginUrl,
+    };
+  }
+
+  return { status: 'ok', httpStatus, json, rawText, loginUrl };
 }
 
 async function maintWarmupAndRetryJson(url, bodyObj, warmupUrl, opts = {}) {
@@ -1443,12 +1558,21 @@ export async function fetchMaintenanceTicketDetail({
     };
   }
 
-  const numObjId = Number(objId || (ticket && ticket.objId) || 0);
-  const numSupId = Number(supId || (ticket && ticket.supId) || 0);
+  const numObjId = ticketSafetyIsPositiveSafeInt(objId)
+    ? ticketSafetyParseStrictInt(objId)
+    : ticketSafetyIsPositiveSafeInt(ticket && ticket.objId)
+    ? ticketSafetyParseStrictInt(ticket.objId)
+    : 0;
+  const numSupId = ticketSafetyIsPositiveSafeInt(supId)
+    ? ticketSafetyParseStrictInt(supId)
+    : ticketSafetyIsPositiveSafeInt(ticket && ticket.supId)
+    ? ticketSafetyParseStrictInt(ticket.supId)
+    : 0;
   if (!numObjId || !numSupId) {
     return {
       status: 'ok',
       mode: 'live',
+      hasVerifiedEvidence: false,
       materials: normalizeMaintenanceMaterials({}),
       initAndErrors: [],
       discussions: [],
@@ -1480,46 +1604,445 @@ export async function fetchMaintenanceTicketDetail({
     maintRequestJson(MAINT_ENDPOINTS.getListRecordTicket, { ObjId: numObjId }),
   ]);
 
+  const reimbEnv =
+    reimbRes.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(reimbRes.value, { requireData: false })
+      : { ok: false };
   let reimbVal =
-    reimbRes.status === 'fulfilled' && reimbRes.value && reimbRes.value.status === 'ok'
-      ? Number(reimbRes.value.json?.data ?? reimbRes.value.json?.Data ?? 0)
+    reimbEnv.ok && reimbEnv.data !== undefined && reimbEnv.data !== null
+      ? Number(reimbEnv.data)
       : NaN;
   if (!Number.isFinite(reimbVal)) {
     const fb = await maintRequestJson(MAINT_ENDPOINTS.getReimbursementStatus, {
       supId: numSupId,
       objId: numObjId,
     });
-    reimbVal = fb.status === 'ok' ? Number(fb.json?.data ?? fb.json?.Data ?? 0) || 0 : 0;
+    const fbEnv = ticketSafetyEvaluateReadEnvelope(fb, { requireData: false });
+    reimbVal = fbEnv.ok ? Number(fbEnv.data ?? 0) || 0 : 0;
   }
 
+  const eqEnv =
+    eqRes.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(eqRes.value, { requireData: true })
+      : { ok: false };
   const eqData =
-    eqRes.status === 'fulfilled' && eqRes.value && eqRes.value.status === 'ok'
-      ? eqRes.value.json?.Data || {}
+    eqEnv.ok && eqEnv.data && typeof eqEnv.data === 'object' && !Array.isArray(eqEnv.data)
+      ? eqEnv.data
       : {};
-  const initData =
-    initErrRes.status === 'fulfilled' && initErrRes.value && initErrRes.value.status === 'ok'
-      ? initErrRes.value.json?.Data || []
-      : [];
-  const discData =
-    discRes.status === 'fulfilled' && discRes.value && discRes.value.status === 'ok'
-      ? discRes.value.json?.Data || []
-      : [];
-  const bbntAll =
-    bbntRes.status === 'fulfilled' && bbntRes.value && bbntRes.value.status === 'ok'
-      ? bbntRes.value.json?.Data || []
-      : [];
+  const initEnv =
+    initErrRes.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(initErrRes.value, { requireData: true })
+      : { ok: false };
+  const initData = initEnv.ok && Array.isArray(initEnv.data) ? initEnv.data : [];
+  const discEnv =
+    discRes.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(discRes.value, { requireData: true })
+      : { ok: false };
+  const discData = discEnv.ok && Array.isArray(discEnv.data) ? discEnv.data : [];
+  const bbntEnv =
+    bbntRes.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(bbntRes.value, { requireData: true })
+      : { ok: false };
+  const bbntAll = bbntEnv.ok && Array.isArray(bbntEnv.data) ? bbntEnv.data : [];
 
   return {
     status: 'ok',
     mode: 'live',
+    hasVerifiedEvidence: false,
     materials: normalizeMaintenanceMaterials(eqData),
-    initAndErrors: Array.isArray(initData) ? initData : [],
-    discussions: Array.isArray(discData) ? discData : [],
+    initAndErrors: initData,
+    discussions: discData,
     reimbursementStatus: reimbVal,
-    bbntRecords: Array.isArray(bbntAll)
-      ? bbntAll.filter((r) => r && Number(r.SupId) === numSupId)
-      : [],
+    bbntRecords: bbntAll.filter((r) => r && ticketSafetyParseStrictInt(r.SupId) === numSupId),
   };
+}
+
+/**
+ * Giải quyết cặp Hợp đồng <-> ObjId xác thực từ Micro và chỉ fallback Core khi Micro thành công hợp lệ nhưng không có bản ghi.
+ */
+async function maintResolveContractFromMicroOrCore(
+  cleanContract,
+  expectedObjId = 0,
+  { allowWarmup = false } = {}
+) {
+  const microRes = allowWarmup
+    ? await maintWarmupAndRetryJson(
+        MAINT_ENDPOINTS.getContractFromMicro,
+        { query: maintBuildContractMicroQuery(cleanContract) },
+        MAINT_ENDPOINTS.foxTicketPage,
+        { loginUrl: MAINT_ENDPOINTS.foxTicketPage }
+      )
+    : await maintRequestJson(MAINT_ENDPOINTS.getContractFromMicro, {
+        query: maintBuildContractMicroQuery(cleanContract),
+      });
+
+  const microEnv = ticketSafetyEvaluateReadEnvelope(microRes, {
+    fallbackMessage: `Không đọc được thông tin hợp đồng Micro cho ${cleanContract}.`,
+  });
+  if (!microEnv.ok) {
+    return {
+      ok: false,
+      status: microEnv.status,
+      reason: microEnv.reason || 'contract_lookup_failed',
+      message: microEnv.message,
+      ...(microEnv.loginUrl ? { loginUrl: microEnv.loginUrl } : {}),
+    };
+  }
+
+  const microData =
+    microEnv.data && typeof microEnv.data === 'object' && !Array.isArray(microEnv.data)
+      ? microEnv.data
+      : null;
+  const microRows =
+    microData && Object.prototype.hasOwnProperty.call(microData, 'maintenancecontract')
+      ? microData.maintenancecontract
+      : null;
+  if (!Array.isArray(microRows)) {
+    return {
+      ok: false,
+      status: 'error',
+      reason: 'invalid_micro_schema',
+      message: `Dữ liệu Micro maintenancecontract cho ${cleanContract} thiếu hoặc không đúng định dạng mảng.`,
+    };
+  }
+
+  if (microRows.length > 0) {
+    if (microRows.some((r) => !r || typeof r !== 'object' || Array.isArray(r))) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: 'invalid_micro_schema',
+        message: `Dữ liệu hợp đồng Micro chứa bản ghi không hợp lệ cho ${cleanContract}.`,
+      };
+    }
+    const mismatched = microRows.find(
+      (r) => typeof r.contract !== 'string' || normalizeContractId(r.contract) !== cleanContract
+    );
+    if (mismatched) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        reason: 'contract_mismatch',
+        message: `Dữ liệu hợp đồng Micro trả về không khớp ${cleanContract}.`,
+      };
+    }
+    if (microRows.length > 1) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        reason: 'ambiguous_multiple_records',
+        message: `Phát hiện nhiều bản ghi hợp đồng Micro cho ${cleanContract}.`,
+      };
+    }
+    const rawObjId = microRows[0].objid ?? microRows[0].id;
+    if (!ticketSafetyIsPositiveSafeInt(rawObjId)) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: 'missing_objid',
+        message: `Bản ghi Micro của ${cleanContract} thiếu ObjId hợp lệ.`,
+      };
+    }
+    const authObjId = ticketSafetyParseStrictInt(rawObjId);
+    if (
+      expectedObjId !== undefined &&
+      expectedObjId !== null &&
+      expectedObjId !== 0 &&
+      (!ticketSafetyIsPositiveSafeInt(expectedObjId) ||
+        authObjId !== ticketSafetyParseStrictInt(expectedObjId))
+    ) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        reason: 'objid_mismatch',
+        message: `ObjId Micro (${authObjId}) không khớp ObjId đang chọn (${expectedObjId}).`,
+      };
+    }
+    return {
+      ok: true,
+      source: 'micro',
+      authContract: cleanContract,
+      authObjId,
+      contractObj: normalizeMaintenanceContract(
+        { ContractFromMicro: { ...microData, maintenancecontract: [microRows[0]] } },
+        { Contract: cleanContract, ObjId: authObjId }
+      ),
+    };
+  }
+
+  const coreRes = await maintRequestJson(MAINT_ENDPOINTS.getContractInfo, {
+    query: maintBuildCoreContractQuery(cleanContract),
+  });
+  const coreEnv = ticketSafetyEvaluateReadEnvelope(coreRes, {
+    fallbackMessage: `Không đọc được thông tin hợp đồng Core cho ${cleanContract}.`,
+  });
+  if (!coreEnv.ok) {
+    return {
+      ok: false,
+      status: coreEnv.status,
+      reason: coreEnv.reason || 'contract_lookup_failed',
+      message: coreEnv.message,
+      ...(coreEnv.loginUrl ? { loginUrl: coreEnv.loginUrl } : {}),
+    };
+  }
+  const coreData = coreEnv.data && typeof coreEnv.data === 'object' ? coreEnv.data : null;
+  const ci = coreData && coreData.contractInfo && typeof coreData.contractInfo === 'object' ? coreData.contractInfo : null;
+  if (!ci || Array.isArray(ci)) {
+    return {
+      ok: false,
+      status: 'contract_mismatch',
+      reason: 'missing_authoritative_contract',
+      message: `Không xác minh được cặp hợp đồng / ObjId xác thực cho ${cleanContract}.`,
+    };
+  }
+  const coreContract = typeof ci.contractNo === 'string' ? normalizeContractId(ci.contractNo) : '';
+  if (!coreContract || coreContract !== cleanContract) {
+    return {
+      ok: false,
+      status: 'contract_mismatch',
+      reason: 'contract_mismatch',
+      message: `Hợp đồng Core (${coreContract || 'trống'}) không khớp ${cleanContract}.`,
+    };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(ci.contractId)) {
+    return {
+      ok: false,
+      status: 'error',
+      reason: 'missing_objid',
+      message: `Hợp đồng Core của ${cleanContract} thiếu contractId hợp lệ.`,
+    };
+  }
+  const authObjId = ticketSafetyParseStrictInt(ci.contractId);
+  if (
+    expectedObjId !== undefined &&
+    expectedObjId !== null &&
+    expectedObjId !== 0 &&
+    (!ticketSafetyIsPositiveSafeInt(expectedObjId) ||
+      authObjId !== ticketSafetyParseStrictInt(expectedObjId))
+  ) {
+    return {
+      ok: false,
+      status: 'contract_mismatch',
+      reason: 'objid_mismatch',
+      message: `ObjId Core (${authObjId}) không khớp liên kết (${expectedObjId}).`,
+    };
+  }
+  return {
+    ok: true,
+    source: 'core',
+    authContract: cleanContract,
+    authObjId,
+    contractObj: maintNormalizeCoreFallbackContract(coreData, cleanContract),
+  };
+}
+
+/**
+ * Kiểm tra cấu trúc thô của danh sách phiếu bảo trì (splist / splistdetail) và tìm duy nhất SupId được chọn.
+ */
+function maintValidateRawTicketList(
+  listRes,
+  cleanContract,
+  numObjId,
+  selectedSupId = 0,
+  { requireSelected = false, requireDetail = false } = {}
+) {
+  const listEnv = ticketSafetyEvaluateReadEnvelope(listRes, {
+    requireData: true,
+    fallbackMessage: 'Không tải được danh sách phiếu bảo trì.',
+  });
+  if (!listEnv.ok) {
+    return {
+      ok: false,
+      status: listEnv.status,
+      reason: listEnv.reason || 'ticket_list_read_failed',
+      message: listEnv.message,
+      ...(listEnv.loginUrl ? { loginUrl: listEnv.loginUrl } : {}),
+    };
+  }
+  const listData = listEnv.data;
+  if (!listData || typeof listData !== 'object' || Array.isArray(listData) || !Array.isArray(listData.splist)) {
+    return {
+      ok: false,
+      status: 'error',
+      reason: 'invalid_splist_schema',
+      message: 'Danh sách phiếu bảo trì (splist) trả về không hợp lệ.',
+    };
+  }
+  for (const row of listData.splist) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: 'invalid_splist_schema',
+        message: 'Danh sách phiếu bảo trì chứa bản ghi không hợp lệ.',
+      };
+    }
+    if (!ticketSafetyIsPositiveSafeInt(row.id)) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: 'invalid_splist_schema',
+        message: 'Bản ghi phiếu bảo trì thiếu SupId (id) hợp lệ.',
+      };
+    }
+    if (maintHasRawField(row, 'lladdressid') && row.lladdressid !== null) {
+      const parsedLl = ticketSafetyParseStrictInt(row.lladdressid);
+      if (parsedLl === null || parsedLl < 0) {
+        return {
+          ok: false,
+          status: 'error',
+          reason: 'invalid_splist_schema',
+          message: 'Bản ghi phiếu bảo trì có trường lladdressid không hợp lệ.',
+        };
+      }
+    }
+    if (maintHasRawField(row, 'objid')) {
+      const rowObjId = ticketSafetyParseStrictInt(row.objid);
+      if (rowObjId === null || rowObjId <= 0 || rowObjId !== numObjId) {
+        return {
+          ok: false,
+          status: 'contract_mismatch',
+          reason: 'ticket_objid_mismatch',
+          message: `Danh sách phiếu chứa bản ghi có ObjId không khớp ${numObjId}.`,
+        };
+      }
+    }
+    for (const cField of ['contract', 'Contract']) {
+      if (maintHasRawField(row, cField) && row[cField] !== null && row[cField] !== undefined) {
+        if (typeof row[cField] !== 'string' || normalizeContractId(row[cField]) !== cleanContract) {
+          return {
+            ok: false,
+            status: 'contract_mismatch',
+            reason: 'contract_mismatch',
+            message: `Danh sách phiếu chứa bản ghi có hợp đồng không khớp ${cleanContract}.`,
+          };
+        }
+      }
+    }
+  }
+
+  const activeRows = listData.splist.filter(
+    (t) =>
+      !maintHasRawField(t, 'lladdressid') ||
+      t.lladdressid === null ||
+      ticketSafetyParseStrictInt(t.lladdressid) === 0
+  );
+  const seenActiveSupIds = new Set();
+  for (const t of activeRows) {
+    const sid = ticketSafetyParseStrictInt(t.id);
+    if (seenActiveSupIds.has(sid)) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        reason: 'ambiguous_multiple_records',
+        message: `Phát hiện nhiều phiếu bảo trì trùng SupId ${sid}.`,
+      };
+    }
+    seenActiveSupIds.add(sid);
+  }
+
+  const sel = ticketSafetyClassifySelectedId(selectedSupId);
+  let rawTicket = null;
+  let rawDetail = null;
+  if (sel.hasSelection || requireSelected) {
+    if (!sel.valid || !ticketSafetyIsPositiveSafeInt(sel.value)) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: 'invalid_supid',
+        message: 'SupId phiếu bảo trì không hợp lệ.',
+      };
+    }
+    const numSupId = sel.value;
+    const matchedRawTickets = activeRows.filter((t) => ticketSafetyParseStrictInt(t.id) === numSupId);
+    if (matchedRawTickets.length === 0) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: requireSelected ? 'ticket_not_found_on_readback' : 'ticket_not_found',
+        message: `Không tìm thấy phiếu SupId ${numSupId} trên hợp đồng ${cleanContract}.`,
+      };
+    }
+    if (matchedRawTickets.length > 1) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        reason: 'ambiguous_multiple_records',
+        message: `Phát hiện nhiều phiếu bảo trì trùng SupId ${numSupId}.`,
+      };
+    }
+    rawTicket = matchedRawTickets[0];
+    if (
+      !maintHasRawField(rawTicket, 'objid') ||
+      !ticketSafetyIsPositiveSafeInt(rawTicket.objid) ||
+      ticketSafetyParseStrictInt(rawTicket.objid) !== numObjId
+    ) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        reason: 'ticket_objid_mismatch',
+        message: `Bản ghi phiếu SupId ${numSupId} thiếu hoặc lệch ObjId xác thực (${numObjId}).`,
+      };
+    }
+    if (requireDetail) {
+      if (!Array.isArray(listData.splistdetail)) {
+        return {
+          ok: false,
+          status: 'error',
+          reason: 'invalid_splistdetail_schema',
+          message: 'Dữ liệu chi tiết phiếu (splistdetail) trả về không hợp lệ.',
+        };
+      }
+      if (listData.splistdetail.some((d) => !d || typeof d !== 'object' || Array.isArray(d))) {
+        return {
+          ok: false,
+          status: 'error',
+          reason: 'invalid_splistdetail_schema',
+          message: 'Danh sách splistdetail chứa bản ghi không hợp lệ.',
+        };
+      }
+      const matchedDetails = listData.splistdetail.filter(
+        (d) => ticketSafetyParseStrictInt(d.supportlistid) === numSupId
+      );
+      if (matchedDetails.length !== 1) {
+        return {
+          ok: false,
+          status: matchedDetails.length > 1 ? 'contract_mismatch' : 'error',
+          reason:
+            matchedDetails.length > 1 ? 'ambiguous_multiple_details' : 'splistdetail_not_found',
+          message:
+            matchedDetails.length > 1
+              ? `Phát hiện nhiều bản ghi splistdetail trùng SupId ${numSupId}.`
+              : `Không tìm thấy bản ghi splistdetail cho SupId ${numSupId}.`,
+        };
+      }
+      rawDetail = matchedDetails[0];
+      if (maintHasRawField(rawDetail, 'objid')) {
+        const detObjId = ticketSafetyParseStrictInt(rawDetail.objid);
+        if (detObjId === null || detObjId <= 0 || detObjId !== numObjId) {
+          return {
+            ok: false,
+            status: 'contract_mismatch',
+            reason: 'ticket_objid_mismatch',
+            message: `Chi tiết phiếu SupId ${numSupId} có ObjId không khớp ${numObjId}.`,
+          };
+        }
+      }
+      for (const cField of ['contract', 'Contract']) {
+        if (maintHasRawField(rawDetail, cField) && rawDetail[cField] !== null && rawDetail[cField] !== undefined) {
+          if (typeof rawDetail[cField] !== 'string' || normalizeContractId(rawDetail[cField]) !== cleanContract) {
+            return {
+              ok: false,
+              status: 'contract_mismatch',
+              reason: 'contract_mismatch',
+              message: `Chi tiết phiếu SupId ${numSupId} có hợp đồng không khớp ${cleanContract}.`,
+            };
+          }
+        }
+      }
+    }
+  }
+  return { ok: true, listData, activeRows, rawTicket, rawDetail };
 }
 
 /**
@@ -1567,7 +2090,9 @@ export async function fetchMaintenanceTicket(
 
   let hash = '';
   let resolvedContract = cleanContract;
-  let objId = Number(cachedObjId || 0);
+  let objId = ticketSafetyIsPositiveSafeInt(cachedObjId)
+    ? ticketSafetyParseStrictInt(cachedObjId)
+    : 0;
   let contract = null;
 
   if (!cleanContract) {
@@ -1584,23 +2109,29 @@ export async function fetchMaintenanceTicket(
       MAINT_ENDPOINTS.foxTicketPage,
       { loginUrl: MAINT_ENDPOINTS.foxTicketPage }
     );
-    if (decRes.status !== 'ok') {
+    const decEnv = ticketSafetyEvaluateReadEnvelope(decRes, {
+      requireData: true,
+      fallbackMessage: 'Không giải mã được hợp đồng / ObjId xác thực từ liên kết phiếu bảo trì.',
+    });
+    if (!decEnv.ok) {
       return {
-        status: decRes.status,
-        message: decRes.message,
-        loginUrl: MAINT_ENDPOINTS.foxTicketPage,
-        loginLabel: 'Đăng nhập FOX-ERP',
+        status: decEnv.status,
+        outcome: 'failed',
+        message: decEnv.message,
+        ...(decEnv.loginUrl ? { loginUrl: decEnv.loginUrl, loginLabel: 'Đăng nhập FOX-ERP' } : {}),
       };
     }
-    const parsed = maintSafeJsonParse(decRes.json?.Data);
-    if (!parsed || !parsed.Contract) {
+    const parsed = maintSafeJsonParse(decEnv.data);
+    const parsedContract = normalizeContractId(String((parsed && parsed.Contract) || ''));
+    if (!parsed || !parsedContract || !ticketSafetyIsPositiveSafeInt(parsed.ObjId)) {
       return {
         status: 'error',
-        message: 'Không giải mã được thông tin hợp đồng từ liên kết phiếu bảo trì.',
+        outcome: 'failed',
+        message: 'Không giải mã được hợp đồng / ObjId xác thực từ liên kết phiếu bảo trì.',
       };
     }
-    resolvedContract = normalizeContractId(parsed.Contract);
-    objId = Number(parsed.ObjId || 0);
+    resolvedContract = parsedContract;
+    objId = ticketSafetyParseStrictInt(parsed.ObjId);
   } else {
     const partnerRes = await maintWarmupAndRetryJson(
       MAINT_ENDPOINTS.partnerGetContract,
@@ -1616,7 +2147,8 @@ export async function fetchMaintenanceTicket(
         loginLabel: 'Đăng nhập Partner',
       };
     }
-    const linkInfo = extractMaintenanceTicketLink(partnerRes.json?.Data);
+    const partnerEnv = ticketSafetyEvaluateReadEnvelope(partnerRes, { requireData: false });
+    const linkInfo = partnerEnv.ok ? extractMaintenanceTicketLink(partnerEnv.data) : { found: false };
     if (linkInfo.found) {
       hash = linkInfo.hash;
       const decRes = await maintWarmupAndRetryJson(
@@ -1625,65 +2157,56 @@ export async function fetchMaintenanceTicket(
         linkInfo.url || MAINT_ENDPOINTS.foxTicketPage,
         { loginUrl: MAINT_ENDPOINTS.foxTicketPage }
       );
-      if (decRes.status !== 'ok') {
+      const decEnv = ticketSafetyEvaluateReadEnvelope(decRes, {
+        requireData: true,
+        fallbackMessage: 'Không giải mã được liên kết phiếu bảo trì trên FOX-ERP.',
+      });
+      if (!decEnv.ok) {
         return {
-          status: decRes.status,
-          message: decRes.message,
-          loginUrl: MAINT_ENDPOINTS.foxTicketPage,
-          loginLabel: 'Đăng nhập FOX-ERP',
+          status: decEnv.status,
+          outcome: 'failed',
+          message: decEnv.message,
+          ...(decEnv.loginUrl ? { loginUrl: decEnv.loginUrl, loginLabel: 'Đăng nhập FOX-ERP' } : {}),
         };
       }
-      const parsed = maintSafeJsonParse(decRes.json?.Data);
-      if (parsed && parsed.ObjId) {
-        objId = Number(parsed.ObjId);
+      const parsed = maintSafeJsonParse(decEnv.data);
+      const parsedContract = normalizeContractId(String((parsed && parsed.Contract) || ''));
+      if (parsedContract && parsedContract !== cleanContract) {
+        return {
+          status: 'contract_mismatch',
+          outcome: 'failed',
+          reason: 'contract_mismatch',
+          message: `Bị chặn: liên kết phiếu giải mã ra hợp đồng ${parsedContract}, không khớp ${cleanContract}.`,
+        };
       }
-      if (parsed && parsed.Contract) {
-        resolvedContract = normalizeContractId(parsed.Contract);
+      if (parsed && parsed.ObjId !== undefined && parsed.ObjId !== null) {
+        if (!ticketSafetyIsPositiveSafeInt(parsed.ObjId)) {
+          return {
+            status: 'error',
+            outcome: 'failed',
+            reason: 'invalid_objid',
+            message: `Bị chặn: ObjId giải mã không hợp lệ cho hợp đồng ${cleanContract}.`,
+          };
+        }
+        objId = ticketSafetyParseStrictInt(parsed.ObjId);
       }
     }
   }
 
-  // Tai thong tin hop dong tu FOX-ERP (neu chua co ObjId hoac de hien day du thong tin khach hang)
-  const microRes = await maintWarmupAndRetryJson(
-    MAINT_ENDPOINTS.getContractFromMicro,
-    { query: maintBuildContractMicroQuery(resolvedContract) },
-    MAINT_ENDPOINTS.foxTicketPage,
-    { loginUrl: MAINT_ENDPOINTS.foxTicketPage }
-  );
-  if (microRes.status === 'iam_expired' || microRes.status === 'offline') {
+  const contractCheck = await maintResolveContractFromMicroOrCore(resolvedContract, objId, {
+    allowWarmup: true,
+  });
+  if (!contractCheck.ok) {
     return {
-      status: microRes.status,
-      message: microRes.message,
-      loginUrl: MAINT_ENDPOINTS.foxTicketPage,
-      loginLabel: 'Đăng nhập FOX-ERP',
+      status: contractCheck.status || 'contract_mismatch',
+      outcome: 'failed',
+      reason: contractCheck.reason || 'missing_authoritative_contract',
+      message: contractCheck.message,
+      ...(contractCheck.loginUrl ? { loginUrl: contractCheck.loginUrl, loginLabel: 'Đăng nhập FOX-ERP' } : {}),
     };
   }
-  const microRows = microRes.status === 'ok' ? microRes.json?.Data?.maintenancecontract : null;
-  if (Array.isArray(microRows) && microRows.length > 0) {
-    contract = normalizeMaintenanceContract(
-      { ContractFromMicro: microRes.json.Data },
-      { Contract: resolvedContract, ObjId: objId }
-    );
-    if (!objId && contract.objId) objId = contract.objId;
-  } else {
-    const coreRes = await maintRequestJson(MAINT_ENDPOINTS.getContractInfo, {
-      query: maintBuildCoreContractQuery(resolvedContract),
-    });
-    if (coreRes.status === 'ok' && coreRes.json?.data) {
-      contract = maintNormalizeCoreFallbackContract(coreRes.json.data, resolvedContract);
-      if (contract && !objId && contract.objId) objId = contract.objId;
-    }
-  }
-
-  if (!contract) {
-    contract = normalizeMaintenanceContract({}, { Contract: resolvedContract, ObjId: objId });
-  }
-  if (!objId) {
-    return {
-      status: 'error',
-      message: `Không tìm thấy thông tin ObjId / Phiếu bảo trì cho hợp đồng ${resolvedContract}.`,
-    };
-  }
+  contract = contractCheck.contractObj;
+  objId = contractCheck.authObjId;
 
   // Neu Partner khong tra ve ?q= (vi du phieu da hoan tat), goi /api/generals/encrypt de tao q dung chuan
   if (!hash) {
@@ -1713,26 +2236,43 @@ export async function fetchMaintenanceTicket(
 
   const userJson =
     userRes.status === 'fulfilled' && userRes.value?.status === 'ok' ? userRes.value.json : null;
-  const comboConfig =
-    comboRes.status === 'fulfilled' && comboRes.value?.status === 'ok'
-      ? comboRes.value.json?.Data || comboRes.value.json || []
-      : [];
-  const ticketStatusCfg =
-    statusCfgRes.status === 'fulfilled' && statusCfgRes.value?.status === 'ok'
-      ? statusCfgRes.value.json?.Data || {}
-      : {};
-  const listRaw =
-    listRes.status === 'fulfilled' && listRes.value?.status === 'ok'
-      ? listRes.value.json?.Data || {}
-      : {};
-  const catalogInit =
-    catInitRes.status === 'fulfilled' && catInitRes.value?.status === 'ok'
-      ? catInitRes.value.json?.Data || {}
-      : {};
-  const prodRaw =
-    prodRes.status === 'fulfilled' && prodRes.value?.status === 'ok'
-      ? prodRes.value.json?.data?.contractProducts || []
-      : [];
+  const comboEnv =
+    comboRes.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(comboRes.value, { requireData: false })
+      : { ok: false };
+  const comboConfig = comboEnv.ok ? comboEnv.data || comboEnv.json || [] : [];
+  const statusCfgEnv =
+    statusCfgRes.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(statusCfgRes.value, { requireData: false })
+      : { ok: false };
+  const ticketStatusCfg = statusCfgEnv.ok ? statusCfgEnv.data || {} : {};
+  const listRawCheck = maintValidateRawTicketList(
+    listRes.status === 'fulfilled' ? listRes.value : null,
+    resolvedContract,
+    objId,
+    selectedSupId,
+    { requireSelected: false, requireDetail: false }
+  );
+  if (!listRawCheck.ok) {
+    return {
+      status: listRawCheck.status || 'error',
+      outcome: 'failed',
+      reason: listRawCheck.reason,
+      message: listRawCheck.message,
+      ...(listRawCheck.loginUrl ? { loginUrl: listRawCheck.loginUrl } : {}),
+    };
+  }
+  const listRaw = listRawCheck.listData;
+  const catInitEnv =
+    catInitRes.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(catInitRes.value, { requireData: false })
+      : { ok: false };
+  const catalogInit = catInitEnv.ok ? catInitEnv.data || {} : {};
+  const prodEnv =
+    prodRes.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(prodRes.value, { requireData: false })
+      : { ok: false };
+  const prodRaw = prodEnv.ok ? prodEnv.data?.contractProducts || [] : [];
 
   const tickets = normalizeMaintenanceTicketList(
     listRaw,
@@ -1916,11 +2456,307 @@ export async function fetchMaintenanceMaterialCatalogs({
 }
 
 /**
+ * Kiểm tra dòng vật tư có phải FPT Camera hoặc đã chuyển Cloud (CheckReplace=2) hay không.
+ */
+function maintHasCameraOrLockedRow(rows = []) {
+  return (Array.isArray(rows) ? rows : []).some(
+    (r) =>
+      Boolean(r) &&
+      (maintIsFptCamera(r) || Number(r.Type ?? r.EQType ?? 0) === 96 || Number(r.CheckReplace ?? 0) === 2)
+  );
+}
+
+/**
+ * Đọc lại thông tin hợp đồng <-> ObjId <-> phiếu duy nhất (raw splist & splistdetail) từ FOX-ERP.
+ */
+async function maintReadAuthoritativeTarget({
+  contract = '',
+  objId = 0,
+  supId = 0,
+  requireDetail = false,
+} = {}) {
+  const cleanContract = normalizeContractId(contract);
+  if (!cleanContract || !ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+    return {
+      ok: false,
+      status: 'error',
+      reason: 'invalid_target_params',
+      message: 'Thiếu hợp đồng, ObjId hoặc SupId hợp lệ.',
+    };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+
+  const contractCheck = await maintResolveContractFromMicroOrCore(cleanContract, numObjId, {
+    allowWarmup: false,
+  });
+  if (!contractCheck.ok) {
+    return {
+      ok: false,
+      status: contractCheck.status || 'contract_mismatch',
+      reason: contractCheck.reason || 'contract_lookup_failed',
+      message: contractCheck.message,
+      ...(contractCheck.loginUrl ? { loginUrl: contractCheck.loginUrl } : {}),
+    };
+  }
+
+  const listRes = await maintRequestJson(MAINT_ENDPOINTS.getListContractInfo, {
+    objId: numObjId,
+    contract: cleanContract,
+    supId: numObjId,
+  });
+  const listCheck = maintValidateRawTicketList(listRes, cleanContract, numObjId, numSupId, {
+    requireSelected: true,
+    requireDetail,
+  });
+  if (!listCheck.ok) {
+    return {
+      ok: false,
+      status: listCheck.status || 'error',
+      reason: listCheck.reason || 'ticket_list_read_failed',
+      message: listCheck.message,
+      ...(listCheck.loginUrl ? { loginUrl: listCheck.loginUrl } : {}),
+    };
+  }
+
+  const [comboRes, statusCfgRes] = await Promise.all([
+    maintRequestJson(MAINT_ENDPOINTS.loadComboConfig, {}),
+    maintRequestJson(MAINT_ENDPOINTS.getTicketStatus, {}),
+  ]);
+  const comboEnv = ticketSafetyEvaluateReadEnvelope(comboRes, { requireData: false });
+  const comboConfig = comboEnv.ok ? comboEnv.data || comboEnv.json || [] : [];
+  const statusEnv = ticketSafetyEvaluateReadEnvelope(statusCfgRes, { requireData: false });
+  const statusCfg = statusEnv.ok ? statusEnv.data || {} : {};
+  const tickets = normalizeMaintenanceTicketList(
+    listCheck.listData,
+    cleanContract,
+    Array.isArray(comboConfig) ? comboConfig : [],
+    statusCfg
+  );
+  const matchedTickets = tickets.filter((t) => t && ticketSafetyParseStrictInt(t.supId) === numSupId);
+  const ticket = matchedTickets.length === 1 ? matchedTickets[0] : null;
+  if (!ticket) {
+    return {
+      ok: false,
+      status: 'error',
+      reason: 'ticket_not_found_on_readback',
+      message: `Không chuẩn hóa được phiếu bảo trì SupId ${numSupId}.`,
+    };
+  }
+
+  return {
+    ok: true,
+    rawListData: listCheck.listData,
+    activeRawRows: listCheck.activeRows,
+    rawTicket: listCheck.rawTicket,
+    rawDetail: listCheck.rawDetail,
+    ticket,
+    tickets,
+  };
+}
+
+/**
+ * Tiền kiểm ngữ cảnh ghi và đối chiếu bản ghi phiếu bảo trì xác thực trên máy chủ.
+ */
+async function maintPreflightAuthoritativeWrite({
+  objId = 0,
+  supId = 0,
+  contract = '',
+  expectedContract = '',
+  actionLabel = 'Cập nhật phiếu bảo trì',
+  requireDetail = false,
+} = {}) {
+  const guard = ticketSafetyValidateWriteContext({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel,
+  });
+  if (!guard.ok) return guard;
+
+  const targetRead = await maintReadAuthoritativeTarget({
+    contract: guard.normContract,
+    objId: ticketSafetyParseStrictInt(objId),
+    supId: ticketSafetyParseStrictInt(supId),
+    requireDetail,
+  });
+  if (!targetRead.ok) {
+    return {
+      ...ticketSafetyBuildBlockedResult({
+        status: targetRead.status || 'error',
+        reason: targetRead.reason || 'preflight_failed',
+        message: targetRead.message
+          ? `${actionLabel} bị chặn trước khi gửi: ${targetRead.message}`
+          : `${actionLabel} bị chặn: không xác minh được thông tin phiếu bảo trì xác thực.`,
+      }),
+      ...(targetRead.loginUrl ? { loginUrl: targetRead.loginUrl } : {}),
+    };
+  }
+
+  return { ok: true, normContract: guard.normContract, targetRead };
+}
+
+/**
+ * Kiểm tra bản ghi JSON thô có thực sự sở hữu trường `key` (object thuần, không phải mảng).
+ */
+function maintHasRawField(obj, key) {
+  return Boolean(
+    obj && typeof obj === 'object' && !Array.isArray(obj) && Object.prototype.hasOwnProperty.call(obj, key)
+  );
+}
+
+/**
+ * Đối chiếu trường mã có thể null trên JSON thô (không coi thuộc tính bị thiếu hoặc `undefined` là hợp lệ).
+ */
+function maintNullableCodeMatches(rawObj, key, sentVal) {
+  if (!maintHasRawField(rawObj, key)) return false;
+  const srvVal = rawObj[key];
+  if (srvVal === undefined || typeof srvVal === 'boolean' || (typeof srvVal === 'object' && srvVal !== null)) {
+    return false;
+  }
+  if (sentVal === null || sentVal === undefined || String(sentVal).trim() === '') {
+    return srvVal === null || String(srvVal).trim() === '';
+  }
+  if (srvVal === null) return false;
+  return String(srvVal).trim() === String(sentVal).trim();
+}
+
+/**
+ * Đối chiếu trường chuỗi trên JSON thô (yêu cầu có khóa tường minh, không chấp nhận thiếu trường hay `undefined`).
+ */
+function maintRawStringMatches(rawObj, key, sentVal) {
+  if (!maintHasRawField(rawObj, key)) return false;
+  const expected = String(sentVal ?? '').trim();
+  const srvVal = rawObj[key];
+  if (srvVal === undefined || typeof srvVal === 'boolean' || (typeof srvVal === 'object' && srvVal !== null)) {
+    return false;
+  }
+  if (expected === '') {
+    return srvVal === null || String(srvVal).trim() === '';
+  }
+  if (srvVal === null) return false;
+  return String(srvVal).trim() === expected;
+}
+
+/**
+ * Đối chiếu trường số nguyên nghiêm ngặt trên JSON thô (chuỗi rỗng/mảng/boolean/null không bị ép thành 0).
+ */
+function maintRawIntMatches(rawObj, key, expectedInt) {
+  if (!maintHasRawField(rawObj, key)) return false;
+  const srvNum = ticketSafetyParseStrictInt(rawObj[key]);
+  const expNum = ticketSafetyParseStrictInt(expectedInt);
+  return srvNum !== null && expNum !== null && srvNum === expNum;
+}
+
+/**
+ * Phân tích mã trường dạng chuỗi hoặc số nguyên an toàn; từ chối boolean, object, mảng hoặc NaN/số thập phân.
+ */
+function maintParseCodeScalar(value, { allowEmpty = false } = {}) {
+  if (value === undefined || value === null) {
+    return allowEmpty ? { ok: true, value: '' } : { ok: false, value: '' };
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!allowEmpty && !trimmed) return { ok: false, value: '' };
+    return { ok: true, value: trimmed };
+  }
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value)) return { ok: false, value: '' };
+    return { ok: true, value: String(value) };
+  }
+  return { ok: false, value: '' };
+}
+
+/**
+ * Trích xuất khóa chuẩn hóa [Code, Note/Description] từ một bản ghi ghi chú thô trên máy chủ;
+ * trả về null nếu thiếu trường bắt buộc hoặc sai kiểu dữ liệu (không tự mặc định TICKET_NOTE hay chuỗi rỗng).
+ */
+function maintDiscussionKey(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+  if (!maintHasRawField(d, 'Code')) return null;
+  const codeCheck = maintParseCodeScalar(d.Code, { allowEmpty: false });
+  if (!codeCheck.ok) return null;
+  let rawText = null;
+  if (maintHasRawField(d, 'Note') && d.Note !== undefined && d.Note !== null) {
+    if (typeof d.Note !== 'string') return null;
+    rawText = d.Note;
+  } else if (
+    maintHasRawField(d, 'Description') &&
+    d.Description !== undefined &&
+    d.Description !== null
+  ) {
+    if (typeof d.Description !== 'string') return null;
+    rawText = d.Description;
+  } else {
+    return null;
+  }
+  return JSON.stringify([codeCheck.value, rawText.trim()]);
+}
+
+/**
+ * Đối chiếu 1-1 bản ghi lỗi / hướng xử lý đọc lại từ máy chủ với yêu cầu có đủ trường thô và LevelId nghiêm ngặt.
+ */
+function maintErrorRowMatches(sent, srv) {
+  if (!sent || !srv || typeof srv !== 'object' || Array.isArray(srv)) return false;
+  if (!maintRawStringMatches(srv, 'ServiceCode', sent.ServiceCode)) return false;
+  if (!maintRawStringMatches(srv, 'InitStatusCode', sent.InitStatusCode)) return false;
+  if (!maintRawStringMatches(srv, 'ErrorElementCode', sent.ErrorElementCode)) return false;
+  if (!maintRawStringMatches(srv, 'ErrorReasonCode', sent.ErrorReasonCode)) return false;
+  if (!maintHasRawField(srv, 'ProcessingDiretions')) return false;
+  const sentDirsRaw = Array.isArray(sent.ProcessingDiretions) ? sent.ProcessingDiretions : [];
+  if (sentDirsRaw.length > 0 && !Array.isArray(srv.ProcessingDiretions)) return false;
+  if (
+    sentDirsRaw.length === 0 &&
+    srv.ProcessingDiretions !== null &&
+    !Array.isArray(srv.ProcessingDiretions)
+  ) {
+    return false;
+  }
+  const sDirs = [];
+  for (const d of sentDirsRaw) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return false;
+    const codeCheck = maintParseCodeScalar(d.ProcessingDiretionCode ?? d.Code, { allowEmpty: false });
+    const lvl = ticketSafetyParseStrictInt(d.LevelId);
+    if (!codeCheck.ok || lvl === null || lvl <= 0) return false;
+    sDirs.push({ code: codeCheck.value, levelId: lvl });
+  }
+  const rDirsRaw = Array.isArray(srv.ProcessingDiretions) ? srv.ProcessingDiretions : [];
+  const rDirs = [];
+  for (const d of rDirsRaw) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return false;
+    const rawCode = maintHasRawField(d, 'ProcessingDiretionCode')
+      ? d.ProcessingDiretionCode
+      : maintHasRawField(d, 'Code')
+      ? d.Code
+      : undefined;
+    const codeCheck = maintParseCodeScalar(rawCode, { allowEmpty: false });
+    if (!codeCheck.ok || !maintHasRawField(d, 'LevelId')) return false;
+    const lvl = ticketSafetyParseStrictInt(d.LevelId);
+    if (lvl === null || lvl <= 0) return false;
+    rDirs.push({ code: codeCheck.value, levelId: lvl });
+  }
+  if (sDirs.length !== rDirs.length) return false;
+  const usedDirIndices = new Set();
+  for (const sDir of sDirs) {
+    const idx = rDirs.findIndex(
+      (rDir, i) => !usedDirIndices.has(i) && rDir.code === sDir.code && rDir.levelId === sDir.levelId
+    );
+    if (idx < 0) return false;
+    usedDirIndices.add(idx);
+  }
+  return true;
+}
+
+/**
  * Luu dieu chinh vat tu su dung & vat tu thu hoi len /api/materials/update-equipment.
+ * Trên luồng thật hiện tạm khóa mọi thao tác ghi vật tư cho tới khi xác minh ngữ nghĩa ghi đè/gộp và bảo toàn trường ẩn.
  */
 export async function updateMaintenanceEquipments({
   objId = 0,
   supId = 0,
+  contract = '',
+  expectedContract = '',
   locationId = 0,
   logonUser = '',
   lstUse = [],
@@ -1936,7 +2772,7 @@ export async function updateMaintenanceEquipments({
     lstReturn,
   });
   if (!check.valid) {
-    return { status: 'validation_error', message: check.error };
+    return { status: 'validation_error', outcome: 'needs_info', mutationAttempted: false, message: check.error };
   }
 
   if (!isUserscriptEnv() || forceDemo) {
@@ -1950,22 +2786,30 @@ export async function updateMaintenanceEquipments({
     };
   }
 
-  const res = await maintRequestJson(MAINT_ENDPOINTS.updateEquipment, check.payload);
-  if (res.status !== 'ok') return res;
+  const guard = ticketSafetyValidateWriteContext({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Cập nhật vật tư bảo trì',
+  });
+  if (!guard.ok) return guard;
 
-  const j = res.json || {};
-  const ok = Number(j.Data ?? j.data ?? 0) > 0 || j.Succeeded === true;
-  if (!ok) {
-    return {
+  if (maintHasCameraOrLockedRow(lstUse) || maintHasCameraOrLockedRow(lstReturn)) {
+    return ticketSafetyBuildBlockedResult({
       status: 'error',
-      message: j.Message || j.message || 'Cập nhật vật tư không thành công.',
-    };
+      reason: 'unverified_camera_material_protocol',
+      message:
+        'Tạm khóa lưu vật tư có dòng FPT Camera hoặc CheckReplace=2: chưa xác minh cơ chế ghi đè/gộp, chuyển Cloud và ràng buộc FPT Fife trên FOX-ERP.',
+    });
   }
-  return {
-    status: 'ok',
-    mode: 'live',
-    message: j.Message || 'Cập nhật vật tư thành công!',
-  };
+
+  return ticketSafetyBuildBlockedResult({
+    status: 'error',
+    reason: 'unverified_material_update_protocol',
+    message:
+      'Tạm khóa lưu vật tư trực tiếp trên phiếu bảo trì: chưa xác minh giao thức ghi đè/gộp toàn danh sách và bảo toàn trường ẩn của FOX-ERP.',
+  });
 }
 
 /**
@@ -1982,46 +2826,77 @@ export async function fetchMaintenanceErrorCatalog({
   }
 
   const codes = (Array.isArray(serviceCodes) ? serviceCodes : [serviceCodes])
-    .map((c) => Number(c))
-    .filter((n) => Number.isFinite(n) && n > 0);
+    .map((c) => ticketSafetyParseStrictInt(c))
+    .filter((n) => n !== null && n > 0);
   const res = await maintRequestJson(MAINT_ENDPOINTS.getInfoErrorComplete, {
-    ObjId: Number(objId || 0),
-    SupId: Number(supId || 0),
+    ObjId: ticketSafetyParseStrictInt(objId) || 0,
+    SupId: ticketSafetyParseStrictInt(supId) || 0,
     Request: 1,
     IsGetAll: true,
     ServiceCodes: codes,
   });
-  if (res.status !== 'ok') return res;
-  const j = res.json || {};
-  if (j.Succeeded === false || j.error === true) {
-    return { status: 'error', message: j.Message || 'Không tải được danh mục nguyên nhân lỗi.' };
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requireData: false,
+    fallbackMessage: 'Không tải được danh mục nguyên nhân lỗi.',
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
   }
-  return { status: 'ok', mode: 'live', data: j.Data || {} };
+  return { status: 'ok', mode: 'live', data: env.data || {} };
 }
 
 /**
  * Cap nhat ghi nhan ban dau (/api/origins/update-service-init).
  */
 export async function updateMaintenanceServiceInit({
+  objId = 0,
   supId = 0,
+  contract = '',
+  expectedContract = '',
   accountModify = '',
   dataUpdates = [],
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
   const uniquePairs = [];
   const seen = new Set();
   for (const row of Array.isArray(dataUpdates) ? dataUpdates : []) {
-    const svc = String(row?.ServiceCode || '').trim();
-    const init = String(row?.InitStatusCode || '').trim();
-    if (!svc || !init) continue;
-    const key = `${svc},${init}`;
+    if (!row || typeof row !== 'object' || Array.isArray(row)) {
+      return {
+        status: 'validation_error',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: 'Dòng ghi nhận ban đầu chứa dữ liệu không hợp lệ.',
+      };
+    }
+    const svcCheck = maintParseCodeScalar(row.ServiceCode, { allowEmpty: true });
+    const initCheck = maintParseCodeScalar(row.InitStatusCode, { allowEmpty: true });
+    if (!svcCheck.ok || !initCheck.ok) {
+      return {
+        status: 'validation_error',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: 'Mã dịch vụ hoặc tình trạng ban đầu không đúng kiểu hợp lệ.',
+      };
+    }
+    if (!svcCheck.value || !initCheck.value) continue;
+    const key = `${svcCheck.value},${initCheck.value}`;
     if (!seen.has(key)) {
       seen.add(key);
-      uniquePairs.push({ ServiceCode: svc, InitStatusCode: init });
+      uniquePairs.push({ ServiceCode: svcCheck.value, InitStatusCode: initCheck.value });
     }
   }
   if (uniquePairs.length === 0) {
-    return { status: 'validation_error', message: 'Vui lòng chọn ít nhất 1 Dịch vụ & Tình trạng ban đầu.' };
+    return {
+      status: 'validation_error',
+      outcome: 'needs_info',
+      mutationAttempted: false,
+      message: 'Vui lòng chọn ít nhất 1 Dịch vụ & Tình trạng ban đầu.',
+    };
   }
 
   const body = {
@@ -2035,13 +2910,97 @@ export async function updateMaintenanceServiceInit({
     return { status: 'ok', mode: 'demo', message: 'Cập nhật ghi nhận ban đầu thành công! (Mô phỏng)', body };
   }
 
-  const res = await maintRequestJson(MAINT_ENDPOINTS.updateServiceInit, body);
-  if (res.status !== 'ok') return res;
-  const j = res.json || {};
-  if (!(j.Succeeded === true || Number(j.Data ?? 0) === 1)) {
-    return { status: 'error', message: j.Message || 'Cập nhật ghi nhận ban đầu thất bại.' };
+  const preflight = await maintPreflightAuthoritativeWrite({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Cập nhật ghi nhận ban đầu',
+  });
+  if (!preflight.ok) return preflight;
+
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Cập nhật ghi nhận ban đầu', {
+    action: 'save_service_init',
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await maintRequestJson(MAINT_ENDPOINTS.updateServiceInit, {
+    ...body,
+    SupId: numSupId,
+  });
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(res, 'Cập nhật ghi nhận ban đầu', preflight.normContract);
   }
-  return { status: 'ok', mode: 'live', message: 'Cập nhật ghi nhận ban đầu thành công!' };
+
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Cập nhật ghi nhận ban đầu',
+    'Cập nhật ghi nhận ban đầu thất bại.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const [targetRead, initReadRes] = await Promise.all([
+    maintReadAuthoritativeTarget({
+      contract: preflight.normContract,
+      objId: numObjId,
+      supId: numSupId,
+    }),
+    maintRequestJson(MAINT_ENDPOINTS.getInitAndErrorByTicket, {
+      ObjId: numObjId,
+      SupId: numSupId,
+      Request: 1,
+    }),
+  ]);
+  const initEnv = ticketSafetyEvaluateReadEnvelope(initReadRes, {
+    requireData: true,
+    fallbackMessage: 'Không đọc lại được ghi nhận ban đầu hợp lệ.',
+  });
+  if (!targetRead.ok || !initEnv.ok || !Array.isArray(initEnv.data)) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật ghi nhận ban đầu',
+      'readback_failed',
+      'Máy chủ đã nhận lệnh ghi nhận ban đầu, nhưng không đọc lại được ngữ cảnh phiếu và dữ liệu hợp lệ để xác minh.',
+      preflight.normContract
+    );
+  }
+  const serverPairs = initEnv.data;
+  const usedIndices = new Set();
+  const allFound = uniquePairs.every((p) => {
+    const idx = serverPairs.findIndex(
+      (s, i) =>
+        !usedIndices.has(i) &&
+        maintRawStringMatches(s, 'ServiceCode', p.ServiceCode) &&
+        maintRawStringMatches(s, 'InitStatusCode', p.InitStatusCode)
+    );
+    if (idx < 0) return false;
+    usedIndices.add(idx);
+    return true;
+  });
+  if (!allFound) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật ghi nhận ban đầu',
+      'readback_mismatch',
+      'Máy chủ đã nhận lệnh ghi nhận ban đầu, nhưng dữ liệu đọc lại chưa khớp dịch vụ/tình trạng vừa chọn.',
+      preflight.normContract
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    ticket: targetRead.ticket,
+    initAndErrors: serverPairs,
+    message: 'Cập nhật ghi nhận ban đầu thành công!',
+  };
 }
 
 /**
@@ -2050,45 +3009,213 @@ export async function updateMaintenanceServiceInit({
 export async function updateMaintenanceErrorComplete({
   objId = 0,
   supId = 0,
+  contract = '',
+  expectedContract = '',
   updateBy = '',
   dataUpdates = [],
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
-  const rows = Array.isArray(dataUpdates) ? dataUpdates : [];
-  if (rows.length === 0) {
-    return { status: 'validation_error', message: 'Chưa có dòng dịch vụ / nguyên nhân lỗi nào để cập nhật.' };
+  if (!Array.isArray(dataUpdates) || dataUpdates.length === 0) {
+    return {
+      status: 'validation_error',
+      outcome: 'needs_info',
+      mutationAttempted: false,
+      message: 'Chưa có dòng dịch vụ / nguyên nhân lỗi nào để cập nhật.',
+    };
   }
 
+  const normalizedUpdates = [];
+  for (const r of dataUpdates) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) {
+      return {
+        status: 'validation_error',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: 'Dữ liệu nguyên nhân lỗi chứa bản ghi không hợp lệ.',
+      };
+    }
+    const svc = maintParseCodeScalar(r.ServiceCode, { allowEmpty: false });
+    const init = maintParseCodeScalar(r.InitStatusCode, { allowEmpty: true });
+    const elem = maintParseCodeScalar(r.ErrorElementCode, { allowEmpty: true });
+    const reason = maintParseCodeScalar(r.ErrorReasonCode, { allowEmpty: true });
+    if (!svc.ok || !init.ok || !elem.ok || !reason.ok) {
+      return {
+        status: 'validation_error',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: 'Mã dịch vụ, phần tử hoặc nguyên nhân lỗi không đúng kiểu dữ liệu hợp lệ.',
+      };
+    }
+    const hasDirsProp = maintHasRawField(r, 'ProcessingDiretions');
+    if (hasDirsProp && !Array.isArray(r.ProcessingDiretions)) {
+      return {
+        status: 'validation_error',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: 'Danh sách hướng xử lý (ProcessingDiretions) phải là mảng hợp lệ.',
+      };
+    }
+    const dirs = [];
+    for (const d of hasDirsProp ? r.ProcessingDiretions : []) {
+      if (!d || typeof d !== 'object' || Array.isArray(d)) {
+        return {
+          status: 'validation_error',
+          outcome: 'needs_info',
+          mutationAttempted: false,
+          message: 'Hướng xử lý chứa bản ghi không hợp lệ.',
+        };
+      }
+      const hasPCode = maintHasRawField(d, 'ProcessingDiretionCode');
+      const hasCode = maintHasRawField(d, 'Code');
+      const pCodeCheck = hasPCode ? maintParseCodeScalar(d.ProcessingDiretionCode, { allowEmpty: false }) : null;
+      const codeCheck = hasCode ? maintParseCodeScalar(d.Code, { allowEmpty: false }) : null;
+      if (
+        (!hasPCode && !hasCode) ||
+        (hasPCode && !pCodeCheck.ok) ||
+        (hasCode && !codeCheck.ok) ||
+        (hasPCode && hasCode && pCodeCheck.value !== codeCheck.value)
+      ) {
+        return {
+          status: 'validation_error',
+          outcome: 'needs_info',
+          mutationAttempted: false,
+          message: 'Hướng xử lý thiếu, sai định dạng hoặc mâu thuẫn mã (Code).',
+        };
+      }
+      const resolvedDirCode = hasPCode ? pCodeCheck.value : codeCheck.value;
+      let levelId = 4; // Tương thích nội bộ khi thiếu hoàn toàn cả LevelId lẫn Value (chưa chứng minh ngữ nghĩa API gốc)
+      const hasLvl = maintHasRawField(d, 'LevelId');
+      const hasVal = maintHasRawField(d, 'Value');
+      if (hasLvl || hasVal) {
+        const parsedLvl = hasLvl ? ticketSafetyParseStrictInt(d.LevelId) : null;
+        const parsedVal = hasVal ? ticketSafetyParseStrictInt(d.Value) : null;
+        if (
+          (hasLvl && (parsedLvl === null || parsedLvl <= 0)) ||
+          (hasVal && (parsedVal === null || parsedVal <= 0)) ||
+          (hasLvl && hasVal && parsedLvl !== parsedVal)
+        ) {
+          return {
+            status: 'validation_error',
+            outcome: 'needs_info',
+            mutationAttempted: false,
+            message: 'LevelId hướng xử lý phải là số nguyên dương hợp lệ và đồng nhất với Value.',
+          };
+        }
+        levelId = hasLvl ? parsedLvl : parsedVal;
+      }
+      dirs.push({ ProcessingDiretionCode: resolvedDirCode, LevelId: levelId });
+    }
+    normalizedUpdates.push({
+      ServiceCode: svc.value,
+      InitStatusCode: init.value,
+      ErrorElementCode: elem.value,
+      ErrorReasonCode: reason.value,
+      ProcessingDiretions: dirs,
+    });
+  }
+
+  const parsedDemoObjId = ticketSafetyParseStrictInt(objId);
+  const parsedDemoSupId = ticketSafetyParseStrictInt(supId);
   const body = {
-    ObjId: Number(objId || 0),
-    SupId: Number(supId || 0),
+    ObjId: parsedDemoObjId !== null ? parsedDemoObjId : 0,
+    SupId: parsedDemoSupId !== null ? parsedDemoSupId : 0,
     Request: 5,
     UpdateBy: String(updateBy || '').trim(),
-    DataUpdates: rows.map((r) => ({
-      ServiceCode: String(r.ServiceCode || ''),
-      InitStatusCode: String(r.InitStatusCode || ''),
-      ErrorElementCode: String(r.ErrorElementCode || ''),
-      ErrorReasonCode: String(r.ErrorReasonCode || ''),
-      ProcessingDiretions: Array.isArray(r.ProcessingDiretions)
-        ? r.ProcessingDiretions.map((d) => ({
-            ProcessingDiretionCode: String(d.ProcessingDiretionCode || d.Code || ''),
-            LevelId: Number(d.LevelId ?? d.Value ?? 4),
-          }))
-        : [],
-    })),
+    DataUpdates: normalizedUpdates,
   };
 
   if (!isUserscriptEnv() || forceDemo) {
     return { status: 'ok', mode: 'demo', message: 'Cập nhật nguyên nhân lỗi thành công! (Mô phỏng)', body };
   }
 
-  const res = await maintRequestJson(MAINT_ENDPOINTS.ticketUpdateErrorComplete, body);
-  if (res.status !== 'ok') return res;
-  const j = res.json || {};
-  if (!(Number(j.Data ?? 0) === 1 || j.Succeeded === true)) {
-    return { status: 'error', message: j.Message || 'Cập nhật nguyên nhân lỗi thất bại.' };
+  const preflight = await maintPreflightAuthoritativeWrite({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Cập nhật nguyên nhân lỗi',
+  });
+  if (!preflight.ok) return preflight;
+
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Cập nhật nguyên nhân lỗi', {
+    action: 'save_error_complete',
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await maintRequestJson(MAINT_ENDPOINTS.ticketUpdateErrorComplete, {
+    ...body,
+    ObjId: numObjId,
+    SupId: numSupId,
+  });
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(res, 'Cập nhật nguyên nhân lỗi', preflight.normContract);
   }
-  return { status: 'ok', mode: 'live', message: 'Cập nhật nguyên nhân lỗi thành công!' };
+
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Cập nhật nguyên nhân lỗi',
+    'Cập nhật nguyên nhân lỗi thất bại.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const [targetRead, readRes] = await Promise.all([
+    maintReadAuthoritativeTarget({
+      contract: preflight.normContract,
+      objId: numObjId,
+      supId: numSupId,
+    }),
+    maintRequestJson(MAINT_ENDPOINTS.getInitAndErrorByTicket, {
+      ObjId: numObjId,
+      SupId: numSupId,
+      Request: 1,
+    }),
+  ]);
+  const readEnv = ticketSafetyEvaluateReadEnvelope(readRes, {
+    requireData: true,
+    fallbackMessage: 'Không đọc lại được danh sách nguyên nhân lỗi hợp lệ.',
+  });
+  if (!targetRead.ok || !readEnv.ok || !Array.isArray(readEnv.data)) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật nguyên nhân lỗi',
+      'readback_failed',
+      'Máy chủ đã nhận lệnh cập nhật nguyên nhân lỗi, nhưng không đọc lại được ngữ cảnh phiếu và dữ liệu hợp lệ để xác minh.',
+      preflight.normContract
+    );
+  }
+  const serverRows = readEnv.data;
+  const usedRowIndices = new Set();
+  const allMatched = normalizedUpdates.every((u) => {
+    const idx = serverRows.findIndex((s, i) => !usedRowIndices.has(i) && maintErrorRowMatches(u, s));
+    if (idx < 0) return false;
+    usedRowIndices.add(idx);
+    return true;
+  });
+  if (!allMatched) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật nguyên nhân lỗi',
+      'readback_mismatch',
+      'Máy chủ đã nhận lệnh nguyên nhân lỗi, nhưng dữ liệu đọc lại thiếu trường hoặc chưa khớp danh sách vừa gửi.',
+      preflight.normContract
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    ticket: targetRead.ticket,
+    initAndErrors: serverRows,
+    message: 'Cập nhật nguyên nhân lỗi thành công!',
+  };
 }
 
 /**
@@ -2097,22 +3224,41 @@ export async function updateMaintenanceErrorComplete({
 export async function addMaintenanceDiscussion({
   objId = 0,
   supId = 0,
+  contract = '',
+  expectedContract = '',
   logonUser = '',
   newDescription = '',
   code = MAINT_DISCUSSION_CODES.TICKET_NOTE,
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
-  const cleanNote = String(newDescription || '').trim();
+  const cleanNote = typeof newDescription === 'string' ? newDescription.trim() : '';
   if (!cleanNote) {
-    return { status: 'validation_error', message: 'Vui lòng nhập nội dung ghi chú.' };
+    return {
+      status: 'validation_error',
+      outcome: 'needs_info',
+      mutationAttempted: false,
+      message: 'Vui lòng nhập nội dung ghi chú.',
+    };
+  }
+  const codeCheck = maintParseCodeScalar(code, { allowEmpty: false });
+  if (!codeCheck.ok) {
+    return {
+      status: 'validation_error',
+      outcome: 'needs_info',
+      mutationAttempted: false,
+      message: 'Mã loại ghi chú không hợp lệ.',
+    };
   }
 
+  const parsedDemoSupId = ticketSafetyParseStrictInt(supId);
+  const parsedDemoObjId = ticketSafetyParseStrictInt(objId);
   const body = {
-    SupId: Number(supId || 0),
-    ObjId: Number(objId || 0),
+    SupId: parsedDemoSupId !== null ? parsedDemoSupId : 0,
+    ObjId: parsedDemoObjId !== null ? parsedDemoObjId : 0,
     LogonUser: String(logonUser || '').trim(),
     NewDescription: cleanNote,
-    Code: String(code || MAINT_DISCUSSION_CODES.TICKET_NOTE),
+    Code: codeCheck.value,
   };
 
   if (!isUserscriptEnv() || forceDemo) {
@@ -2129,23 +3275,174 @@ export async function addMaintenanceDiscussion({
     };
   }
 
-  const res = await maintRequestJson(MAINT_ENDPOINTS.updateDiscussion, body);
-  if (res.status !== 'ok') return res;
-  const j = res.json || {};
-  if (!(Number(j.Data ?? j.data ?? 0) === 1 || j.Succeeded === true)) {
-    return { status: 'error', message: j.Message || 'Không gửi được ghi chú.' };
+  const preflight = await maintPreflightAuthoritativeWrite({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Thêm ghi chú phiếu bảo trì',
+  });
+  if (!preflight.ok) return preflight;
+
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const targetKey = JSON.stringify([body.Code, body.NewDescription]);
+  const codesQuery = [
+    MAINT_DISCUSSION_CODES.TICKET_NOTE,
+    MAINT_DISCUSSION_CODES.ERROR_REASON_DESC,
+    MAINT_DISCUSSION_CODES.CUSTOMER_URGENT,
+  ];
+  const preDiscRes = await maintRequestJson(MAINT_ENDPOINTS.getDiscussionByCode, {
+    objId: numObjId,
+    supId: numSupId,
+    Codes: codesQuery,
+  });
+  const preDiscEnv = ticketSafetyEvaluateReadEnvelope(preDiscRes, {
+    requireData: true,
+    fallbackMessage: 'Không đọc được danh sách ghi chú hiện tại từ máy chủ.',
+  });
+  if (!preDiscEnv.ok) {
+    return {
+      ...ticketSafetyBuildBlockedResult({
+        status: preDiscEnv.status || 'error',
+        reason: preDiscEnv.reason || 'preflight_discussion_failed',
+        message: `Bị chặn trước khi gửi ghi chú: ${preDiscEnv.message}`,
+      }),
+      ...(preDiscEnv.loginUrl ? { loginUrl: preDiscEnv.loginUrl } : {}),
+    };
   }
-  return { status: 'ok', mode: 'live', message: 'Đã thêm ghi chú lên phiếu!' };
+  if (!Array.isArray(preDiscEnv.data) || preDiscEnv.data.some((d) => maintDiscussionKey(d) === null)) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'invalid_discussion_schema',
+      message: 'Bị chặn trước khi gửi ghi chú: danh sách ghi chú trả về không đúng cấu trúc chuẩn.',
+    });
+  }
+  const preCount = preDiscEnv.data.filter((d) => maintDiscussionKey(d) === targetKey).length;
+
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Thêm ghi chú phiếu bảo trì', {
+    action: 'add_note',
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await maintRequestJson(MAINT_ENDPOINTS.updateDiscussion, {
+    ...body,
+    SupId: numSupId,
+    ObjId: numObjId,
+  });
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(res, 'Thêm ghi chú phiếu bảo trì', preflight.normContract);
+  }
+
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Thêm ghi chú phiếu bảo trì',
+    'Không gửi được ghi chú.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const [targetRead, postDiscRes] = await Promise.all([
+    maintReadAuthoritativeTarget({
+      contract: preflight.normContract,
+      objId: numObjId,
+      supId: numSupId,
+    }),
+    maintRequestJson(MAINT_ENDPOINTS.getDiscussionByCode, {
+      objId: numObjId,
+      supId: numSupId,
+      Codes: codesQuery,
+    }),
+  ]);
+  const postDiscEnv = ticketSafetyEvaluateReadEnvelope(postDiscRes, {
+    requireData: true,
+    fallbackMessage: 'Không đọc lại được danh sách ghi chú hợp lệ.',
+  });
+  if (
+    !targetRead.ok ||
+    !postDiscEnv.ok ||
+    !Array.isArray(postDiscEnv.data) ||
+    postDiscEnv.data.some((d) => maintDiscussionKey(d) === null)
+  ) {
+    return ticketSafetyBuildUnknownResult(
+      'Thêm ghi chú phiếu bảo trì',
+      'readback_failed',
+      'Máy chủ đã nhận ghi chú, nhưng không đọc lại được ngữ cảnh phiếu và danh sách ghi chú hợp lệ để xác minh.',
+      preflight.normContract
+    );
+  }
+  const postCount = postDiscEnv.data.filter((d) => maintDiscussionKey(d) === targetKey).length;
+  if (postCount !== preCount + 1) {
+    return ticketSafetyBuildUnknownResult(
+      'Thêm ghi chú phiếu bảo trì',
+      'readback_mismatch',
+      'Máy chủ đã nhận lệnh ghi chú, nhưng số lượng ghi chú khớp khi đọc lại chưa tăng đúng +1.',
+      preflight.normContract
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    ticket: targetRead.ticket,
+    discussions: postDiscEnv.data,
+    message: 'Đã thêm ghi chú lên phiếu!',
+  };
 }
 
 /**
  * Cap nhat Thong tin bao tri, Dai dien, hoac Dong / Cap nhat ket qua xu ly (/api/contracts/ticket-update-and-complete).
  */
 export async function updateMaintenanceTicketInfoAndStatus(params = {}) {
+  if (params.finalStatus !== undefined) {
+    const parsedStatus = ticketSafetyParseStrictInt(params.finalStatus);
+    if (parsedStatus === null || parsedStatus < 0) {
+      return {
+        status: 'validation_error',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: 'Mã tình trạng phiếu (finalStatus) không hợp lệ.',
+      };
+    }
+    params = { ...params, finalStatus: parsedStatus };
+  }
+  if (maintHasRawField(params, 'lengthLink')) {
+    const parsedLen = ticketSafetyParseStrictInt(params.lengthLink);
+    if (parsedLen === null || parsedLen < 0) {
+      return {
+        status: 'validation_error',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: 'Chiều dài nối cáp (lengthLink) phải là số nguyên không âm hợp lệ.',
+      };
+    }
+    params = { ...params, lengthLink: parsedLen };
+  }
+  for (const [k, v] of [
+    ['urgentType', params.urgentType],
+    ['nonSetHiFpt', params.nonSetHiFpt],
+    ['reasonInCable', params.reasonInCable],
+    ['reasonMyBao', params.reasonMyBao],
+  ]) {
+    if (v !== undefined && v !== null && !maintParseCodeScalar(v, { allowEmpty: true }).ok) {
+      return {
+        status: 'validation_error',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: `Tham số ${k} không đúng kiểu dữ liệu hợp lệ.`,
+      };
+    }
+  }
   if (params.reprePhone !== undefined) {
     const phoneCheck = validateMaintenanceRepPhone(params.reprePhone);
     if (!phoneCheck.valid) {
-      return { status: 'validation_error', message: phoneCheck.error };
+      return { status: 'validation_error', outcome: 'needs_info', mutationAttempted: false, message: phoneCheck.error };
     }
     params = { ...params, reprePhone: phoneCheck.cleaned };
   }
@@ -2161,13 +3458,128 @@ export async function updateMaintenanceTicketInfoAndStatus(params = {}) {
     };
   }
 
-  const res = await maintRequestJson(MAINT_ENDPOINTS.ticketUpdateAndComplete, payload);
-  if (res.status !== 'ok') return res;
-  const j = res.json || {};
-  if (!(Number(j.Data ?? 0) === 1 || j.Succeeded === true)) {
-    return { status: 'error', message: j.Message || 'Cập nhật không thành công.' };
+  const preflight = await maintPreflightAuthoritativeWrite({
+    objId: params.objId,
+    supId: params.supId,
+    contract: params.contract || '',
+    expectedContract: params.expectedContract || '',
+    actionLabel: 'Cập nhật thông tin phiếu bảo trì',
+    requireDetail: true,
+  });
+  if (!preflight.ok) return preflight;
+
+  const numObjId = ticketSafetyParseStrictInt(params.objId);
+  const numSupId = ticketSafetyParseStrictInt(params.supId);
+  payload.ObjId = numObjId;
+  payload.SupId = numSupId;
+  payload.Contract = preflight.normContract;
+
+  const preRawTicket = preflight.targetRead.rawTicket;
+  const currentFinalStatus = maintHasRawField(preRawTicket, 'finalstatus')
+    ? ticketSafetyParseStrictInt(preRawTicket.finalstatus)
+    : null;
+  if (currentFinalStatus === null) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'missing_finalstatus_schema',
+      message: 'Bị chặn: máy chủ thiếu trường finalstatus hợp lệ trên phiếu bảo trì.',
+    });
   }
-  return { status: 'ok', mode: 'live', message: j.Message || 'Cập nhật thành công!' };
+  const requestedStatusCode = String(params.statusCode || '').trim();
+  const payloadFinalStatus = ticketSafetyParseStrictInt(payload.Final_Status);
+  if (
+    requestedStatusCode === 'Complete' ||
+    payloadFinalStatus === null ||
+    payloadFinalStatus !== currentFinalStatus
+  ) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'unverified_status_transition_blocked',
+      message:
+        'Tạm khóa đóng phiếu / chuyển trạng thái bảo trì trực tiếp: chưa xác minh quy trình chuyển trạng thái, điều kiện HiFPT và lỗi trên phiếu gốc FOX-ERP.',
+    });
+  }
+
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(
+    params.beforeDispatch,
+    'Cập nhật thông tin phiếu bảo trì',
+    {
+      action: payload.RepreName !== undefined ? 'save_rep' : 'save_info',
+      contract: preflight.normContract,
+      objId: numObjId,
+      supId: numSupId,
+    }
+  );
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await maintRequestJson(MAINT_ENDPOINTS.ticketUpdateAndComplete, payload);
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(
+      res,
+      'Cập nhật thông tin phiếu bảo trì',
+      preflight.normContract
+    );
+  }
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Cập nhật thông tin phiếu bảo trì',
+    'Cập nhật không thành công.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const readRes = await maintReadAuthoritativeTarget({
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+    requireDetail: true,
+  });
+  if (!readRes.ok || !readRes.rawTicket || !readRes.rawDetail || !readRes.ticket) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật thông tin phiếu bảo trì',
+      'readback_failed',
+      'Máy chủ đã nhận lệnh cập nhật, nhưng không đọc lại được bản ghi phiếu hợp lệ để đối chiếu.',
+      preflight.normContract
+    );
+  }
+  const rt = readRes.rawTicket;
+  const rd = readRes.rawDetail;
+  let matched = false;
+  if (payload.RepreName !== undefined) {
+    matched =
+      maintRawIntMatches(rt, 'finalstatus', currentFinalStatus) &&
+      maintRawStringMatches(rd, 'reprename', payload.RepreName) &&
+      maintRawStringMatches(rd, 'reprerelation', payload.RepreRelation) &&
+      maintRawStringMatches(rd, 'reprephone', payload.ReprePhone);
+  } else {
+    matched =
+      maintRawIntMatches(rt, 'finalstatus', currentFinalStatus) &&
+      maintNullableCodeMatches(rt, 'urgentnew', payload.UrgentType) &&
+      maintNullableCodeMatches(rt, 'nonsethifpt', payload.NonSetHiFPT) &&
+      maintNullableCodeMatches(rd, 'reasonincable', payload.ReasonInCable) &&
+      maintNullableCodeMatches(rd, 'reasonmybaounacceptance', payload.ReasonMyBaoUnAcceptance) &&
+      maintRawStringMatches(rt, 'link1', payload.Link1) &&
+      maintRawStringMatches(rt, 'link2', payload.Link2) &&
+      maintRawIntMatches(rt, 'lengthlink', payload.LengthLink);
+  }
+  if (!matched) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật thông tin phiếu bảo trì',
+      'readback_mismatch',
+      'Máy chủ báo đã nhận lệnh, nhưng dữ liệu thô đọc lại thiếu trường hoặc chưa khớp thông tin vừa gửi.',
+      preflight.normContract
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    ticket: readRes.ticket,
+    message: ack.message || 'Cập nhật thành công!',
+  };
 }
 
 /**
@@ -2176,6 +3588,8 @@ export async function updateMaintenanceTicketInfoAndStatus(params = {}) {
 export async function returnMaintenanceTicketStatus({
   objId = 0,
   supId = 0,
+  contract = '',
+  expectedContract = '',
   updateBy = '',
   forceDemo = false,
 } = {}) {
@@ -2190,13 +3604,21 @@ export async function returnMaintenanceTicketStatus({
     return { status: 'ok', mode: 'demo', message: 'Trả tình trạng phiếu thành công! (Mô phỏng)', body };
   }
 
-  const res = await maintRequestJson(MAINT_ENDPOINTS.returnFinalStatus, body);
-  if (res.status !== 'ok') return res;
-  const j = res.json || {};
-  if (!(j.Succeeded === true && Number(j.Data ?? 0) === 1)) {
-    return { status: 'error', message: j.Message || 'Trả tình trạng không thành công!' };
-  }
-  return { status: 'ok', mode: 'live', message: 'Trả tình trạng phiếu thành công!' };
+  const guard = ticketSafetyValidateWriteContext({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Trả tình trạng phiếu bảo trì',
+  });
+  if (!guard.ok) return guard;
+
+  return ticketSafetyBuildBlockedResult({
+    status: 'error',
+    reason: 'unverified_return_status_blocked',
+    message:
+      'Tạm khóa Trả tình trạng phiếu bảo trì trực tiếp: chưa xác minh ngữ nghĩa trạng thái đầu ra (0 / 10) trên máy chủ FOX-ERP.',
+  });
 }
 
 /**
@@ -2205,7 +3627,10 @@ export async function returnMaintenanceTicketStatus({
 export async function swapMaintenanceLastTicket({
   objId = 0,
   supId = 0,
+  contract = '',
+  expectedContract = '',
   updateBy = '',
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
   const body = {
@@ -2218,13 +3643,1349 @@ export async function swapMaintenanceLastTicket({
     return { status: 'ok', mode: 'demo', message: 'Đổi phiếu cuối thành công! (Mô phỏng)', body };
   }
 
-  const res = await maintRequestJson(MAINT_ENDPOINTS.updateFlag, body);
-  if (res.status !== 'ok') return res;
-  const j = res.json || {};
-  if (!(Number(j.Data ?? j.data ?? 0) >= 1 || j.Succeeded === true)) {
-    return { status: 'error', message: j.Message || 'Đổi phiếu cuối không thành công.' };
+  const preflight = await maintPreflightAuthoritativeWrite({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Đổi phiếu cuối',
+  });
+  if (!preflight.ok) return preflight;
+
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Đổi phiếu cuối', {
+    action: 'swap_last',
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await maintRequestJson(MAINT_ENDPOINTS.updateFlag, {
+    ...body,
+    ObjId: numObjId,
+    SupId: numSupId,
+  });
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(res, 'Đổi phiếu cuối', preflight.normContract);
   }
-  return { status: 'ok', mode: 'live', message: 'Đã đặt làm phiếu cuối!' };
+
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Đổi phiếu cuối',
+    'Đổi phiếu cuối không thành công.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const readRes = await maintReadAuthoritativeTarget({
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+  });
+  if (!readRes.ok || !readRes.rawTicket || !readRes.ticket) {
+    return ticketSafetyBuildUnknownResult(
+      'Đổi phiếu cuối',
+      'readback_failed',
+      'Máy chủ đã nhận lệnh đổi phiếu cuối, nhưng không đọc lại được để xác minh.',
+      preflight.normContract
+    );
+  }
+  const activeRows = Array.isArray(readRes.activeRawRows) ? readRes.activeRawRows : [];
+  const allFlagsValid =
+    activeRows.length > 0 &&
+    activeRows.every((r) => {
+      if (!maintHasRawField(r, 'flag')) return false;
+      const f = ticketSafetyParseStrictInt(r.flag);
+      return f === 0 || f === 1;
+    });
+  if (!allFlagsValid) {
+    return ticketSafetyBuildUnknownResult(
+      'Đổi phiếu cuối',
+      'readback_mismatch',
+      'Máy chủ báo đã nhận lệnh, nhưng dữ liệu đọc lại thiếu hoặc sai trường Flag (0/1) trên danh sách phiếu.',
+      preflight.normContract
+    );
+  }
+  const hasOtherFlagged = activeRows.some(
+    (r) =>
+      ticketSafetyParseStrictInt(r.id) !== numSupId &&
+      ticketSafetyParseStrictInt(r.flag) === 1
+  );
+  if (!maintRawIntMatches(readRes.rawTicket, 'flag', 1) || hasOtherFlagged) {
+    return ticketSafetyBuildUnknownResult(
+      'Đổi phiếu cuối',
+      'readback_mismatch',
+      hasOtherFlagged
+        ? 'Máy chủ báo đã nhận lệnh, nhưng vẫn còn phiếu khác mang cờ phiếu cuối (Flag=1).'
+        : 'Máy chủ báo đã nhận lệnh, nhưng đọc lại chưa thấy phiếu này được đánh dấu phiếu cuối (Flag=1).',
+      preflight.normContract
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    ticket: readRes.ticket,
+    tickets: readRes.tickets,
+    message: 'Đã đặt làm phiếu cuối!',
+  };
+}
+
+function maintLookupCatalogTitle(comboConfig, parentName, codeVal, fallback = '') {
+  const list = Array.isArray(comboConfig) ? comboConfig : [];
+  const group = list.find((g) => g && (g.ParentName === parentName || g.Name === parentName));
+  const datas = group && Array.isArray(group.Datas || group.Infos) ? group.Datas || group.Infos : [];
+  const target = String(codeVal ?? '').trim();
+  const hit = datas.find(
+    (d) =>
+      d &&
+      (String(d.Value ?? '').trim() === target ||
+        String(d.Code ?? '').trim() === target ||
+        String(d.Id ?? '').trim() === target)
+  );
+  return hit ? String(hit.Tittle || hit.Title || hit.Name || fallback).trim() : fallback;
+}
+
+async function maintReadLookup({
+  endpoint,
+  body,
+  fallbackErr,
+  demoData,
+  mapData,
+  requirePositiveFlag = false,
+  requireData = false,
+}) {
+  if (!isUserscriptEnv()) {
+    return {
+      status: 'ok',
+      mode: 'demo',
+      data: mapData(demoData),
+    };
+  }
+  const res = await maintRequestJson(endpoint, body, { method: 'POST' });
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag,
+    requireData,
+    fallbackMessage: fallbackErr,
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
+  }
+  return {
+    status: 'ok',
+    mode: 'live',
+    data: mapData(env.data),
+  };
+}
+
+/**
+ * Đọc Checklist ES tồn của hợp đồng (5 cột, sắp xếp giảm dần theo CreateDate).
+ */
+export async function fetchMaintenanceChecklistEs({ objId, comboConfig = [] } = {}) {
+  if (!ticketSafetyIsPositiveSafeInt(objId)) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hợp lệ để tải Checklist ES.',
+    };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  return maintReadLookup({
+    endpoint: MAINT_ENDPOINTS.getEsChecklistBacklog,
+    body: { objID: numObjId },
+    fallbackErr: 'Không tải được Checklist ES.',
+    demoData: [
+      {
+        CreateDate: '2026-12-11T08:00:00',
+        CreateBy: 'cskh.demo',
+        Status: 1,
+        Init_Desc: 'Checklist ES mô phỏng.',
+      },
+    ],
+    mapData: (raw) =>
+      (Array.isArray(raw) ? raw : [])
+        .filter((it) => it && typeof it === 'object')
+        .slice()
+        .sort((a, b) => {
+          const ta = a.CreateDate ? new Date(a.CreateDate).getTime() : 0;
+          const tb = b.CreateDate ? new Date(b.CreateDate).getTime() : 0;
+          return tb - ta;
+        })
+        .map((it) => ({
+          createDate: String(it.CreateDate || '').trim(),
+          createBy: String(it.CreateBy || '').trim(),
+          status: it.Status ?? null,
+          statusTitle: maintLookupCatalogTitle(
+            comboConfig,
+            'ChecklistESStatus',
+            it.Status,
+            'Không xác định'
+          ),
+          initDesc: String(it.Init_Desc || '').trim(),
+        })),
+  });
+}
+
+/**
+ * Đọc lịch sử hẹn bảo trì (10 cột, đúng quy tắc IsDesire / IsBlue của FOX-ERP).
+ */
+export async function fetchMaintenanceAppointmentHistory({
+  contract = '',
+  objId,
+  supId,
+  userLogin = '',
+} = {}) {
+  const cleanContract = normalizeContractId(contract || '');
+  if (!cleanContract) {
+    return { status: 'error', reason: 'invalid_contract', message: 'Thiếu mã hợp đồng hợp lệ.' };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hoặc SupId hợp lệ để tải Lịch sử hẹn.',
+    };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return maintReadLookup({
+    endpoint: MAINT_ENDPOINTS.getAppointmentHistory,
+    body: {
+      contract: cleanContract,
+      objId: numObjId,
+      supId: numSupId,
+      userLogin: String(userLogin || '').trim(),
+      requestFrom: MAINT_LOOKUP_REQUEST_FROM,
+    },
+    fallbackErr: 'Không tải được lịch sử hẹn bảo trì.',
+    demoData: [
+      {
+        AppointSTT: 1,
+        Contract: cleanContract,
+        Date: '2026-12-11 08:15',
+        IsDesire: 1,
+        IsBlue: 0,
+        AppointmentDate: '2026-12-11 10:00',
+        AppointmentDateBlue: '',
+        Account: 'ktv.demo',
+        AppointmentDep: 'Đúng hẹn',
+        Supporter: 'Đối tác BT',
+        FormNotification: 'SMS',
+      },
+    ],
+    mapData: (raw) =>
+      (Array.isArray(raw) ? raw : [])
+        .filter((it) => it && typeof it === 'object')
+        .map((it) => {
+          const isDesire = Number(it.IsDesire);
+          const isBlue = Number(it.IsBlue);
+          const apptBlue = String(it.AppointmentDateBlue || '').trim();
+          const accRaw = String(it.Account || '').trim();
+          return {
+            appointStt: Number(it.AppointSTT ?? 0),
+            contract: String(it.Contract || cleanContract).trim(),
+            date: String(it.Date || '').trim(),
+            redDate: isDesire === 0 ? String(it.AppointmentDate || '').trim() : '',
+            redAccount: isDesire === 0 ? accRaw : '',
+            blueDate: isDesire === 1 ? String(it.AppointmentDate || '').trim() : apptBlue,
+            blueAccount:
+              isDesire !== 1 && !apptBlue
+                ? ''
+                : isBlue === 0 || isBlue === 2
+                ? 'System'
+                : accRaw,
+            appointmentDep: String(it.AppointmentDep || '').trim(),
+            supporter: String(it.Supporter || '').trim(),
+            formNotification: String(it.FormNotification || '').trim(),
+          };
+        }),
+  });
+}
+
+/**
+ * Đọc lịch sử phân công bảo trì (11 cột).
+ */
+export async function fetchMaintenanceAssignHistory({
+  contract = '',
+  objId,
+  supId,
+  userLogin = '',
+  comboConfig = [],
+} = {}) {
+  const cleanContract = normalizeContractId(contract || '');
+  if (!cleanContract) {
+    return { status: 'error', reason: 'invalid_contract', message: 'Thiếu mã hợp đồng hợp lệ.' };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hoặc SupId hợp lệ để tải Lịch sử phân công.',
+    };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return maintReadLookup({
+    endpoint: MAINT_ENDPOINTS.getHistoryReleaseOnline,
+    body: {
+      objId: numObjId,
+      supId: numSupId,
+      contract: cleanContract,
+      requestFrom: MAINT_LOOKUP_REQUEST_FROM,
+      typeId: MAINT_HISTORY_RELEASE_TYPE_ID,
+      userLogin: String(userLogin || '').trim(),
+    },
+    fallbackErr: 'Không tải được lịch sử phân công bảo trì.',
+    demoData: [
+      {
+        Contract: cleanContract,
+        AccountEMP: 'ktv.demo',
+        EmpPhone: '0900000002',
+        AssignDate: '2026-12-11 08:10',
+        ReleaseInDate: '2026-12-11 08:15',
+        ReleaseInDateNo: '',
+        ReleaseOutDate: '',
+        CheckInDateReal: '2026-12-11 08:40',
+        ReleaseOutCause: '',
+        CauseCheckIn: '',
+      },
+    ],
+    mapData: (raw) =>
+      (Array.isArray(raw) ? raw : [])
+        .filter((it) => it && typeof it === 'object')
+        .map((it) => ({
+          contract: String(it.Contract || cleanContract).trim(),
+          accountEmp: String(it.AccountEMP || '').trim(),
+          empPhone: String(it.EmpPhone || '').trim(),
+          assignDate: String(it.AssignDate || '').trim(),
+          releaseInDate: String(it.ReleaseInDate || '').trim(),
+          releaseInDateNo: String(it.ReleaseInDateNo || '').trim(),
+          releaseOutDate: String(it.ReleaseOutDate || '').trim(),
+          checkInDateReal: String(it.CheckInDateReal || '').trim(),
+          releaseOutCauseTitle: it.ReleaseOutCause
+            ? maintLookupCatalogTitle(
+                comboConfig,
+                'TicketReleaseOutCause',
+                it.ReleaseOutCause,
+                String(it.ReleaseOutCause)
+              )
+            : '',
+          causeCheckInTitle: it.CauseCheckIn
+            ? maintLookupCatalogTitle(
+                comboConfig,
+                'TicketCheckInLateCause',
+                it.CauseCheckIn,
+                String(it.CauseCheckIn)
+              )
+            : '',
+        })),
+  });
+}
+
+/**
+ * Đọc thuộc tính mở rộng phiếu bảo trì (đơn vị tạo, tồn PTC, swap 7N, loại nhà).
+ */
+export async function fetchMaintenanceTicketExtends({ objId, supId } = {}) {
+  if (!ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hoặc SupId hợp lệ để tải thông tin mở rộng.',
+    };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return maintReadLookup({
+    endpoint: MAINT_ENDPOINTS.getExtends,
+    body: { objId: numObjId, supId: numSupId },
+    fallbackErr: 'Không tải được thông tin mở rộng của phiếu.',
+    demoData: [
+      {
+        ExtCode: 'user_create_department',
+        ExtEnabled: true,
+        ExtDetails: [{ Key: 'ExtValue', Value: 'CSKH' }],
+      },
+    ],
+    mapData: (raw) => {
+      const items = (Array.isArray(raw) ? raw : []).filter((it) => it && typeof it === 'object');
+      const findDetail = (item, keyName) => {
+        const details = item && Array.isArray(item.ExtDetails) ? item.ExtDetails : [];
+        const hit = details.find((d) => d && d.Key === keyName);
+        return hit ? String(hit.Value ?? '').trim() : '';
+      };
+      const deptItem = items.find((x) => x.ExtCode === 'user_create_department');
+      const backlogsItem = items.find((x) => x.ExtCode === 'TICKET_OTHER_BACKLOGS');
+      const swapItem = items.find((x) => x.ExtCode === 'DEP_BACKLOG_SWAP_7D');
+      const resItem = items.find((x) => x.ExtCode === 'contract_residencetype');
+      return {
+        creatorDepartment: deptItem ? findDetail(deptItem, 'ExtValue') : '',
+        hasOtherBacklogs: Boolean(backlogsItem && Number(findDetail(backlogsItem, 'ExtValue')) === 1),
+        isSwap7d: Boolean(swapItem && Number(findDetail(swapItem, 'ExtValue')) === 1),
+        residenceVerifiedDesc:
+          resItem && resItem.ExtEnabled === true ? findDetail(resItem, 'Description') : '',
+        items,
+      };
+    },
+  });
+}
+
+/**
+ * Đọc danh sách thiết bị lỗi trên phiếu bảo trì.
+ */
+export async function fetchMaintenanceErrorEquipments({ objId, supId, comboConfig = [] } = {}) {
+  if (!ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hoặc SupId hợp lệ để tải thiết bị lỗi.',
+    };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return maintReadLookup({
+    endpoint: MAINT_ENDPOINTS.getErrorEquipments,
+    body: { ObjId: numObjId, SupId: numSupId },
+    fallbackErr: 'Không tải được danh sách thiết bị lỗi.',
+    demoData: [
+      {
+        ServiceId: 1,
+        EquipmentName: 'Modem Demo',
+        MacAddress: 'AA:BB:CC:11:22:33',
+        ErrorReason: 'Mất tín hiệu quang (mô phỏng)',
+      },
+    ],
+    mapData: (raw) =>
+      (Array.isArray(raw) ? raw : [])
+        .filter((it) => it && typeof it === 'object')
+        .map((it) => ({
+          serviceId: it.ServiceId ?? null,
+          serviceName: maintLookupCatalogTitle(
+            comboConfig,
+            'MaintenanceServices',
+            it.ServiceId,
+            it.ServiceId != null ? `DV #${it.ServiceId}` : ''
+          ),
+          equipmentName: String(it.EquipmentName || '').trim(),
+          macAddress: String(it.MacAddress || '').trim(),
+          errorReason: String(it.ErrorReason || '').trim(),
+        })),
+  });
+}
+
+/**
+ * Đọc song song phiên online và thông số hạ tầng (TX / RX / Temp / LastMile) trên phiếu bảo trì.
+ */
+export async function fetchMaintenanceConnectionInfo({ contract = '', objId } = {}) {
+  const cleanContract = normalizeContractId(contract || '');
+  if (!cleanContract) {
+    return { status: 'error', reason: 'invalid_contract', message: 'Thiếu mã hợp đồng hợp lệ.' };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(objId)) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hợp lệ để tải thông số kết nối.',
+    };
+  }
+  if (!isUserscriptEnv()) {
+    return {
+      status: 'ok',
+      mode: 'demo',
+      data: {
+        lastConnectDate: '2026-12-11 08:30:00',
+        ipAddress: '100.64.0.10',
+        callerId: 'AA:BB:CC:11:22:33',
+        onuTx: '2.10',
+        onuRx: '-19.50',
+        onuTemp: '42.00',
+        lastMile: '18.20',
+        partialWarning: '',
+      },
+    };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const [sessRes, metricsRes] = await Promise.all([
+    maintRequestJson(MAINT_ENDPOINTS.checkOnlineSession, { objId: numObjId }, { method: 'POST' }),
+    maintRequestJson(
+      MAINT_ENDPOINTS.scanInstantMetrics,
+      { contractId: cleanContract, properties: ['TX', 'RX', 'Temperature'] },
+      { method: 'POST' }
+    ),
+  ]);
+  const sessEnv = ticketSafetyEvaluateReadEnvelope(sessRes, {
+    fallbackMessage: 'Không tải được phiên online.',
+  });
+  const metricsEnv = ticketSafetyEvaluateReadEnvelope(metricsRes, {
+    fallbackMessage: 'Không quét được thông số ONU.',
+  });
+  if (!sessEnv.ok && !metricsEnv.ok) {
+    if (sessEnv.status === 'iam_expired' || metricsEnv.status === 'iam_expired') {
+      return {
+        status: 'iam_expired',
+        message: sessEnv.status === 'iam_expired' ? sessEnv.message : metricsEnv.message,
+        loginUrl: MAINT_ENDPOINTS.foxTicketPage,
+      };
+    }
+    return {
+      status: 'error',
+      message: sessEnv.message || metricsEnv.message || 'Không tải được thông số kết nối.',
+    };
+  }
+
+  const sessRow = sessEnv.ok && Array.isArray(sessEnv.data) ? sessEnv.data[0] || null : null;
+  const metricsObj =
+    metricsEnv.ok && metricsEnv.data && typeof metricsEnv.data === 'object' ? metricsEnv.data : null;
+  const props = metricsObj && Array.isArray(metricsObj.properties) ? metricsObj.properties : [];
+  const readMetricVal = (name) => {
+    const hit = props.find(
+      (p) => p && p.name === name && String(p.status || '').toUpperCase() === 'SUCCESS'
+    );
+    if (!hit || hit.value === null || hit.value === undefined || hit.value === '') return '';
+    const num = Number(hit.value);
+    return Number.isFinite(num) ? num.toFixed(2) : String(hit.value);
+  };
+  const lmRaw = metricsObj && metricsObj.meta ? metricsObj.meta.lastMile : null;
+  const lmNum = lmRaw !== null && lmRaw !== undefined && lmRaw !== '' ? Number(lmRaw) : NaN;
+  const warnings = [];
+  if (!sessEnv.ok) warnings.push(`Phiên online: ${sessEnv.message || 'lỗi'}`);
+  if (!metricsEnv.ok) warnings.push(`Thông số ONU: ${metricsEnv.message || 'lỗi'}`);
+
+  return {
+    status: 'ok',
+    mode: 'live',
+    data: {
+      lastConnectDate: sessRow ? String(sessRow.Date || '').trim() : '',
+      ipAddress: sessRow ? String(sessRow.IPAddress || '').trim() : '',
+      callerId: sessRow ? String(sessRow.CallerID || '').trim() : '',
+      onuTx: readMetricVal('TX'),
+      onuRx: readMetricVal('RX'),
+      onuTemp: readMetricVal('Temperature'),
+      lastMile: Number.isFinite(lmNum) ? lmNum.toFixed(2) : lmRaw ? String(lmRaw) : '',
+      partialWarning: warnings.join(' • '),
+    },
+  };
+}
+
+/**
+ * Đọc lịch sử cài đặt HiFPT trên hợp đồng.
+ */
+export async function fetchMaintenanceHiFptHistory({ contract = '' } = {}) {
+  const cleanContract = normalizeContractId(contract || '');
+  if (!cleanContract) {
+    return { status: 'error', reason: 'invalid_contract', message: 'Thiếu mã hợp đồng hợp lệ.' };
+  }
+  return maintReadLookup({
+    endpoint: MAINT_ENDPOINTS.getActiveHiFptV2,
+    body: { contractNo: cleanContract },
+    fallbackErr: 'Không tải được lịch sử cài đặt HiFPT.',
+    demoData: { dateCreated: '2026-12-01 09:00:00', contractPhone: '0900000000' },
+    mapData: (raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+      return {
+        dateCreated: String(raw.dateCreated || '').trim(),
+        contractPhone: String(raw.contractPhone || '').trim(),
+      };
+    },
+  });
+}
+
+/**
+ * Đọc chi tiết nhân sự KTV chính theo mã nhân viên.
+ */
+export async function fetchMaintenanceEmployeeInfo({ employeeCode = '' } = {}) {
+  const cleanCode = String(employeeCode || '').trim();
+  if (!cleanCode) {
+    return {
+      status: 'error',
+      reason: 'invalid_employee_code',
+      message: 'Thiếu mã nhân viên KTV để xem chi tiết.',
+    };
+  }
+  return maintReadLookup({
+    endpoint: MAINT_ENDPOINTS.getInfoEmployee,
+    body: { EmployeeCode: cleanCode },
+    fallbackErr: 'Không tải được chi tiết nhân viên KTV.',
+    demoData: [
+      {
+        EmployeeCode: cleanCode,
+        MobilePhone: '0900000002',
+        Name: 'KTV Demo',
+        SeniorityYears: 3,
+        InsideEmail: 'ktv.demo@example.invalid',
+      },
+    ],
+    mapData: (raw) => {
+      const row = Array.isArray(raw) ? raw[0] || null : raw && typeof raw === 'object' ? raw : null;
+      if (!row) return null;
+      return {
+        employeeCode: String(row.EmployeeCode || cleanCode).trim(),
+        mobilePhone: String(row.MobilePhone || '').trim(),
+        name: String(row.Name || '').trim(),
+        seniorityYears: row.SeniorityYears != null ? String(row.SeniorityYears) : '',
+        email: String(row.InsideEmail || row.PrivateEmail || '').trim(),
+      };
+    },
+  });
+}
+
+/**
+ * Tạo URL xem Biên bản nghiệm thu (BBNT) trên FOX-ERP từ mã hóa tham số phiếu (chỉ đọc).
+ */
+export async function buildMaintenanceBbntViewUrl({ contract = '', objId, supId } = {}) {
+  const cleanContract = normalizeContractId(contract || '');
+  if (!cleanContract) {
+    return { status: 'error', reason: 'invalid_contract', message: 'Thiếu mã hợp đồng hợp lệ.' };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hoặc SupId hợp lệ để mở BBNT.',
+    };
+  }
+  if (!isUserscriptEnv()) {
+    return { status: 'ok', mode: 'demo', url: `${MAINT_ENDPOINTS.bbntPage}?q=demo` };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const res = await maintRequestJson(
+    MAINT_ENDPOINTS.encryptGeneral,
+    { Id: numSupId, ObjId: numObjId, Contract: cleanContract },
+    { method: 'POST' }
+  );
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requireData: true,
+    fallbackMessage: 'Không tạo được liên kết xem BBNT trên FOX-ERP.',
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
+  }
+  const token = typeof env.data === 'string' ? env.data.trim() : '';
+  if (!token) {
+    return { status: 'error', message: 'Máy chủ không trả về mã tham chiếu xem BBNT.' };
+  }
+  return {
+    status: 'ok',
+    mode: 'live',
+    url: `${MAINT_ENDPOINTS.bbntPage}?q=${encodeURIComponent(token)}`,
+  };
+}
+
+/**
+ * Chuyển văn bản HTML ngắn từ phản hồi server sang văn bản thuần gọn khoảng trắng (chỉ dùng cho dữ liệu đọc lại).
+ */
+function maintStripHtmlToPlain(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (typeof DOMParser === 'function') {
+    try {
+      const doc = new DOMParser().parseFromString(trimmed, 'text/html');
+      const txt = doc && doc.body ? doc.body.textContent || '' : '';
+      return txt.replace(/\s+/g, ' ').trim();
+    } catch {
+      // fallback below
+    }
+  }
+  return trimmed
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Tạo phản hồi lỗi chuẩn cho bộ dựng xem trước giục tiến độ (luôn chưa ghi).
+ */
+function maintBuildUrgentPreviewFail(reason, message, status = 'error', outcome = 'failed') {
+  return { status, reason, outcome, mutationAttempted: false, message };
+}
+
+/**
+ * Phân tích nghiêm ngặt danh mục TicketUrgentProgressStatus từ load-combo-config (giữ nguyên thứ tự Datas).
+ */
+function maintParseUrgentCatalog(comboConfig = []) {
+  const fail = (reason, message) => ({ ok: false, reason, message, options: [] });
+  if (!Array.isArray(comboConfig)) {
+    return fail('missing_urgent_catalog', 'Thiếu danh mục TicketUrgentProgressStatus từ load-combo-config.');
+  }
+  const groups = comboConfig.filter(
+    (g) => g && typeof g === 'object' && !Array.isArray(g) && g.ParentName === MAINT_CATALOG_KEYS.URGENT_PROGRESS_STATUS
+  );
+  if (groups.length === 0) {
+    return fail('missing_urgent_catalog', 'Chưa có danh mục TicketUrgentProgressStatus trong load-combo-config.');
+  }
+  if (groups.length > 1) {
+    return fail(
+      'ambiguous_urgent_catalog',
+      'Danh mục TicketUrgentProgressStatus bị trùng nhóm nên không xác định được lựa chọn.'
+    );
+  }
+  const datas = groups[0].Datas;
+  if (!Array.isArray(datas) || datas.length === 0) {
+    return fail('missing_urgent_catalog', 'Danh mục TicketUrgentProgressStatus đang rỗng hoặc sai định dạng.');
+  }
+  const seen = new Set();
+  const options = [];
+  for (const item of datas) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return fail('invalid_urgent_catalog', 'Danh mục TicketUrgentProgressStatus chứa dòng không hợp lệ.');
+    }
+    const val = ticketSafetyParseStrictInt(item.Value);
+    const title = typeof item.Tittle === 'string' ? item.Tittle.trim() : '';
+    if (val === null || !title) {
+      return fail(
+        'invalid_urgent_catalog',
+        'Danh mục TicketUrgentProgressStatus thiếu Value số nguyên hoặc Tittle hợp lệ.'
+      );
+    }
+    if (seen.has(val)) {
+      return fail('ambiguous_urgent_catalog', `Danh mục TicketUrgentProgressStatus bị trùng giá trị ${val}.`);
+    }
+    seen.add(val);
+    options.push({
+      value: val,
+      title,
+      isDone: title.toLowerCase() === 'đã xử lý',
+    });
+  }
+  return { ok: true, reason: '', message: '', options };
+}
+
+/**
+ * Kiểm tra trạng thái finalStatus có nằm trong mảng Backlogs số nguyên thuần từ get-ticket-status hay không.
+ */
+export function maintIsFinalStatusInBacklogs(finalStatus, backlogs) {
+  const numStatus = ticketSafetyParseStrictInt(finalStatus);
+  if (numStatus === null || !Array.isArray(backlogs) || backlogs.length === 0) {
+    return false;
+  }
+  const normalized = [];
+  for (const entry of backlogs) {
+    const val = ticketSafetyParseStrictInt(entry);
+    if (val === null) return false;
+    normalized.push(val);
+  }
+  return normalized.includes(numStatus);
+}
+
+/**
+ * Quy đổi mã UrgentType số nguyên sang nhãn hiển thị đọc hiểu.
+ */
+function maintFormatUrgentTypeLabel(urgentType) {
+  const num = ticketSafetyParseStrictInt(urgentType);
+  if (num === 2) return 'Khẩn cấp';
+  if (num === 3) return 'Cao';
+  if (num !== null) return 'Thường';
+  return '—';
+}
+
+/**
+ * Đọc trường văn bản tùy chọn (cho phép thiếu/null/chuỗi, từ chối kiểu sai).
+ */
+function maintReadOptionalTextField(obj, key) {
+  if (!maintHasRawField(obj, key) || obj[key] === null || obj[key] === undefined) {
+    return { ok: true, value: '' };
+  }
+  if (typeof obj[key] !== 'string') {
+    return { ok: false, value: '' };
+  }
+  return { ok: true, value: obj[key].trim() };
+}
+
+/**
+ * Phân tích danh sách ReplyInfos con để lấy duy nhất Note phản hồi có UrgentNumber cao nhất.
+ */
+function maintParseUrgentReplies(rawReplies) {
+  if (rawReplies === undefined || rawReplies === null) {
+    return { ok: true, latestReplyNote: '', replyCount: 0, reason: '' };
+  }
+  if (!Array.isArray(rawReplies)) {
+    return {
+      ok: false,
+      latestReplyNote: '',
+      replyCount: 0,
+      reason: 'Danh sách ReplyInfos trên bản ghi giục tiến độ không đúng cấu trúc mảng.',
+    };
+  }
+  const parsed = [];
+  for (const child of rawReplies) {
+    if (!child || typeof child !== 'object' || Array.isArray(child)) {
+      return {
+        ok: false,
+        latestReplyNote: '',
+        replyCount: rawReplies.length,
+        reason: 'Bản ghi con ReplyInfos chứa phần tử không hợp lệ.',
+      };
+    }
+    const cNum = ticketSafetyParseStrictInt(child.UrgentNumber);
+    if (cNum === null || cNum <= 0) {
+      return {
+        ok: false,
+        latestReplyNote: '',
+        replyCount: rawReplies.length,
+        reason: 'Bản ghi con ReplyInfos thiếu UrgentNumber nguyên dương hợp lệ.',
+      };
+    }
+    if (child.Note !== undefined && child.Note !== null && typeof child.Note !== 'string') {
+      return {
+        ok: false,
+        latestReplyNote: '',
+        replyCount: rawReplies.length,
+        reason: 'Bản ghi con ReplyInfos có trường Note sai định dạng chuỗi.',
+      };
+    }
+    parsed.push({
+      urgentNumber: cNum,
+      note: maintStripHtmlToPlain(child.Note || ''),
+    });
+  }
+  if (parsed.length === 0) {
+    return { ok: true, latestReplyNote: '', replyCount: 0, reason: '' };
+  }
+  let maxNum = parsed[0].urgentNumber;
+  for (const item of parsed) {
+    if (item.urgentNumber > maxNum) maxNum = item.urgentNumber;
+  }
+  const topReplies = parsed.filter((item) => item.urgentNumber === maxNum);
+  if (topReplies.length !== 1) {
+    return {
+      ok: false,
+      latestReplyNote: '',
+      replyCount: parsed.length,
+      reason: `Phát hiện ${topReplies.length} bản ghi ReplyInfos trùng UrgentNumber cao nhất (${maxNum}).`,
+    };
+  }
+  return {
+    ok: true,
+    latestReplyNote: topReplies[0].note,
+    replyCount: parsed.length,
+    reason: '',
+  };
+}
+
+/**
+ * Chuẩn hóa danh sách dòng giục tiến độ từ API và khóa soạn nếu dữ liệu/danh mục không nhất quán.
+ */
+function maintParseUrgentDetailRows(rawData, numObjId, numSupId, catalogResult) {
+  if (!Array.isArray(rawData)) {
+    return {
+      ok: false,
+      reason: 'invalid_urgent_detail_schema',
+      message: 'Dữ liệu giục tiến độ trả về không đúng cấu trúc mảng.',
+    };
+  }
+  if (rawData.length === 0) {
+    return {
+      ok: true,
+      data: {
+        items: [],
+        latest: null,
+        statusOptions: catalogResult.options,
+        composerError: '',
+        catalogReason: catalogResult.ok ? '' : catalogResult.reason,
+      },
+    };
+  }
+
+  const parsedItems = [];
+  const seenParentIds = new Set();
+  let hasMalformedRow = false;
+  let hasDuplicateId = false;
+  for (const r of rawData) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) {
+      hasMalformedRow = true;
+      continue;
+    }
+    for (const k of ['ObjId', 'objId']) {
+      if (maintHasRawField(r, k) && r[k] !== null && r[k] !== undefined) {
+        const echoed = ticketSafetyParseStrictInt(r[k]);
+        if (echoed === null || echoed !== numObjId) {
+          return {
+            ok: false,
+            reason: 'conflicting_target_ids',
+            message: `Dữ liệu giục tiến độ có ObjId không khớp phiếu ${numObjId}.`,
+          };
+        }
+      }
+    }
+    for (const k of ['SupId', 'supId']) {
+      if (maintHasRawField(r, k) && r[k] !== null && r[k] !== undefined) {
+        const echoed = ticketSafetyParseStrictInt(r[k]);
+        if (echoed === null || echoed !== numSupId) {
+          return {
+            ok: false,
+            reason: 'conflicting_target_ids',
+            message: `Dữ liệu giục tiến độ có SupId không khớp phiếu ${numSupId}.`,
+          };
+        }
+      }
+    }
+    if (maintHasRawField(r, 'Code') && r.Code !== null && r.Code !== undefined && r.Code !== MAINT_DISCUSSION_CODES.CUSTOMER_URGENT) {
+      return {
+        ok: false,
+        reason: 'invalid_urgent_detail_schema',
+        message: 'Dữ liệu giục tiến độ chứa bản ghi sai mã CUSTOMER_URGENT.',
+      };
+    }
+
+    const id = ticketSafetyParseStrictInt(r.Id);
+    const urgentNumber = ticketSafetyParseStrictInt(r.UrgentNumber);
+    const status = ticketSafetyParseStrictInt(r.Status);
+    const noteCheck = maintReadOptionalTextField(r, 'Note');
+    const deptCheck = maintReadOptionalTextField(r, 'Department');
+    const createAtCheck = maintReadOptionalTextField(r, 'CreateAt');
+    const createByCheck = maintReadOptionalTextField(r, 'CreateBy');
+    const parsedUrgentType =
+      !maintHasRawField(r, 'UrgentType') || r.UrgentType === null || r.UrgentType === undefined
+        ? null
+        : ticketSafetyParseStrictInt(r.UrgentType);
+    const urgentTypeValid =
+      !maintHasRawField(r, 'UrgentType') ||
+      r.UrgentType === null ||
+      r.UrgentType === undefined ||
+      parsedUrgentType !== null;
+
+    if (
+      id === null ||
+      id <= 0 ||
+      urgentNumber === null ||
+      urgentNumber <= 0 ||
+      status === null ||
+      !noteCheck.ok ||
+      !deptCheck.ok ||
+      !createAtCheck.ok ||
+      !createByCheck.ok ||
+      !urgentTypeValid
+    ) {
+      hasMalformedRow = true;
+      continue;
+    }
+
+    if (seenParentIds.has(id)) {
+      hasDuplicateId = true;
+    } else {
+      seenParentIds.add(id);
+    }
+
+    const replyCheck = maintParseUrgentReplies(r.ReplyInfos);
+    const matchedOpt = catalogResult.options.find((o) => o.value === status) || null;
+    parsedItems.push({
+      id,
+      urgentNumber,
+      status,
+      statusTitle: matchedOpt ? matchedOpt.title : String(status),
+      isDone: matchedOpt ? matchedOpt.isDone : false,
+      note: noteCheck.value,
+      urgentType: parsedUrgentType,
+      urgentTypeLabel: maintFormatUrgentTypeLabel(parsedUrgentType),
+      department: deptCheck.value,
+      createAt: createAtCheck.value,
+      createBy: createByCheck.value,
+      latestReplyNote: replyCheck.ok ? replyCheck.latestReplyNote : '',
+      replyCount: replyCheck.replyCount,
+      replyValid: replyCheck.ok,
+      replyError: replyCheck.reason,
+    });
+  }
+
+  if (parsedItems.length === 0) {
+    return {
+      ok: false,
+      reason: 'invalid_urgent_detail_schema',
+      message: 'Dữ liệu giục tiến độ trả về sai cấu trúc chuẩn (Id/UrgentNumber/Status).',
+    };
+  }
+
+  parsedItems.sort((a, b) => b.urgentNumber - a.urgentNumber || b.id - a.id);
+  const maxUrgentNum = parsedItems[0].urgentNumber;
+  const maxMatches = parsedItems.filter((it) => it.urgentNumber === maxUrgentNum);
+
+  let latest = null;
+  let composerError = '';
+  if (hasMalformedRow) {
+    composerError = 'Danh sách giục tiến độ chứa bản ghi sai cấu trúc; tạm khóa soạn phản hồi.';
+  } else if (hasDuplicateId) {
+    composerError = 'Danh sách giục tiến độ bị trùng Id bản ghi; tạm khóa soạn phản hồi.';
+  } else if (maxMatches.length !== 1) {
+    composerError = `Phát hiện ${maxMatches.length} lần giục trùng UrgentNumber cao nhất (${maxUrgentNum}); tạm khóa soạn phản hồi.`;
+  } else {
+    latest = maxMatches[0];
+    if (!latest.replyValid) {
+      composerError = `${latest.replyError} Tạm khóa soạn phản hồi.`;
+    } else if (!catalogResult.ok) {
+      composerError = catalogResult.message;
+    } else if (!catalogResult.options.some((o) => o.value === latest.status)) {
+      composerError = `Trạng thái hiện tại (${latest.status}) không có trong danh mục TicketUrgentProgressStatus; tạm khóa soạn phản hồi.`;
+    }
+  }
+
+  return {
+    ok: true,
+    data: {
+      items: parsedItems,
+      latest,
+      statusOptions: catalogResult.options,
+      composerError,
+      catalogReason: catalogResult.ok ? '' : catalogResult.reason,
+    },
+  };
+}
+
+/**
+ * Đọc thông tin Đội trưởng / Điều hành của phiếu bảo trì (chỉ đọc, Data là object).
+ */
+export async function fetchMaintenanceOperatingInfo({ objId, supId, userLogin = '' } = {}) {
+  if (!ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hoặc SupId hợp lệ để tra cứu Đội trưởng bảo trì.',
+    };
+  }
+  const cleanUser = typeof userLogin === 'string' ? userLogin.trim() : '';
+  if (!cleanUser) {
+    return {
+      status: 'error',
+      reason: 'missing_user_login',
+      message: 'Thiếu tài khoản nhân viên (UserName) để tra cứu Đội trưởng bảo trì.',
+    };
+  }
+  if (!isUserscriptEnv()) {
+    return {
+      status: 'ok',
+      mode: 'demo',
+      data: [
+        {
+          name: 'Đội trưởng BT (Mẫu)',
+          insideAccount: 'dt.bt.demo',
+          insideEmail: 'dt.bt.demo@fpt.com',
+          empPhone: '0900000011',
+        },
+      ],
+    };
+  }
+
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const res = await maintRequestJson(
+    MAINT_ENDPOINTS.getOperatingInfo,
+    {
+      ObjID: numObjId,
+      RequestFrom: MAINT_LOOKUP_REQUEST_FROM,
+      Status: 0,
+      SupID: numSupId,
+      TypeId: MAINT_HISTORY_RELEASE_TYPE_ID,
+      UserLogin: cleanUser,
+    },
+    { method: 'POST' }
+  );
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag: false,
+    requireData: true,
+    fallbackMessage: 'Không tải được thông tin Đội trưởng bảo trì.',
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
+  }
+  const check = ticketSafetyNormalizeOperatingInfo(env.data, 'Đội trưởng bảo trì');
+  if (!check.ok) {
+    return {
+      status: 'error',
+      reason: check.reason,
+      message: check.message,
+    };
+  }
+  return {
+    status: 'ok',
+    mode: 'live',
+    data: check.rows,
+  };
+}
+
+/**
+ * Đọc lịch sử giục tiến độ khách hàng (chỉ đọc) kèm phân tích danh mục trạng thái thực tế.
+ */
+export async function fetchMaintenanceUrgentDetail({ objId, supId, comboConfig = [] } = {}) {
+  if (!ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hoặc SupId hợp lệ để tải thông tin giục tiến độ.',
+    };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const catalogResult = maintParseUrgentCatalog(comboConfig);
+
+  if (!isUserscriptEnv()) {
+    const demoRaw = [
+      {
+        Id: 990101,
+        UrgentNumber: 2,
+        Status: 2,
+        UrgentType: 2,
+        Department: 'CSKH (Mô phỏng)',
+        CreateAt: '2026-12-11T09:00:00',
+        CreateBy: 'cskh.demo',
+        Note: 'Khách hàng giục xử lý gấp (Dữ liệu mô phỏng).',
+        ReplyInfos: [{ UrgentNumber: 1, Note: 'Đã liên hệ hẹn khách (Mẫu)' }],
+      },
+      {
+        Id: 990050,
+        UrgentNumber: 1,
+        Status: 1,
+        UrgentType: 1,
+        Department: 'CSKH (Mô phỏng)',
+        CreateAt: '2026-12-10T15:30:00',
+        CreateBy: 'cskh.demo',
+        Note: 'Nhắc tiến độ lần 1 (Dữ liệu mô phỏng).',
+        ReplyInfos: [],
+      },
+    ];
+    const parsedDemo = maintParseUrgentDetailRows(demoRaw, numObjId, numSupId, catalogResult);
+    return { status: 'ok', mode: 'demo', data: parsedDemo.data };
+  }
+
+  const res = await maintRequestJson(
+    MAINT_ENDPOINTS.getCustomerUrgentDetail,
+    {
+      objId: numObjId,
+      supId: numSupId,
+      codes: [MAINT_DISCUSSION_CODES.CUSTOMER_URGENT],
+    },
+    { method: 'POST' }
+  );
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag: false,
+    requireData: true,
+    fallbackMessage: 'Không tải được thông tin giục tiến độ.',
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
+  }
+  const parsed = maintParseUrgentDetailRows(env.data, numObjId, numSupId, catalogResult);
+  if (!parsed.ok) {
+    return {
+      status: 'error',
+      reason: parsed.reason,
+      message: parsed.message,
+    };
+  }
+  return {
+    status: 'ok',
+    mode: 'live',
+    data: parsed.data,
+  };
+}
+
+/**
+ * Tạo bản xem trước cục bộ cho payload phản hồi giục tiến độ (chỉ kiểm tra và dựng JSON, tuyệt đối không gửi mạng).
+ */
+export function buildMaintenanceUrgentReplyPreview({
+  contract = '',
+  expectedContract = '',
+  objId = 0,
+  supId = 0,
+  ticketCode = '',
+  account = '',
+  latest = null,
+  urgentItems = null,
+  status,
+  notes = '',
+  comboConfig = [],
+  backlogs = null,
+  finalStatus,
+} = {}) {
+  const ctxCheck = ticketSafetyValidateWriteContext({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Xem trước phản hồi giục tiến độ',
+  });
+  if (!ctxCheck.ok) {
+    return { ...ctxCheck, mutationAttempted: false };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+
+  if (!Array.isArray(backlogs) || backlogs.length === 0) {
+    return maintBuildUrgentPreviewFail(
+      'missing_backlog_config',
+      'Thiếu danh sách trạng thái Backlog từ get-ticket-status nên không thể xác nhận quyền soạn phản hồi.'
+    );
+  }
+  if (!maintIsFinalStatusInBacklogs(finalStatus, backlogs)) {
+    return maintBuildUrgentPreviewFail(
+      'ticket_not_backlog',
+      'Phiếu không nằm trong danh sách Backlog hợp lệ để cập nhật giục tiến độ.'
+    );
+  }
+
+  const cleanTicketCode = typeof ticketCode === 'string' ? ticketCode.trim() : '';
+  if (!cleanTicketCode) {
+    return maintBuildUrgentPreviewFail('missing_srcode', 'Phiếu thiếu mã SrCode từ splistdetail để dựng payload giục tiến độ.');
+  }
+  const cleanAccount = typeof account === 'string' ? account.trim() : '';
+  if (!cleanAccount) {
+    return maintBuildUrgentPreviewFail('missing_account', 'Thiếu tài khoản nhân viên (UserName) để dựng payload giục tiến độ.');
+  }
+
+  if (!Array.isArray(urgentItems) || urgentItems.length === 0) {
+    return maintBuildUrgentPreviewFail('missing_latest_urgent', 'Thiếu danh sách giục tiến độ chuẩn để xác định lần giục mới nhất.');
+  }
+  const seenItemIds = new Set();
+  const validCandidates = [];
+  for (const it of urgentItems) {
+    if (!it || typeof it !== 'object' || Array.isArray(it)) {
+      return maintBuildUrgentPreviewFail('invalid_urgent_detail_schema', 'Danh sách giục tiến độ chứa bản ghi không hợp lệ.');
+    }
+    const itId = ticketSafetyParseStrictInt(it.id);
+    const itNum = ticketSafetyParseStrictInt(it.urgentNumber);
+    const itStatus = ticketSafetyParseStrictInt(it.status);
+    if (itId === null || itId <= 0 || itNum === null || itNum <= 0 || itStatus === null) {
+      return maintBuildUrgentPreviewFail('invalid_urgent_detail_schema', 'Bản ghi giục tiến độ thiếu id, urgentNumber hoặc status hợp lệ.');
+    }
+    if (seenItemIds.has(itId)) {
+      return maintBuildUrgentPreviewFail('ambiguous_latest_urgent', `Phát hiện bản ghi giục tiến độ trùng Id ${itId}.`);
+    }
+    seenItemIds.add(itId);
+    validCandidates.push({ it, itId, itNum, itStatus });
+  }
+  const maxNum = validCandidates.reduce((mx, c) => (c.itNum > mx ? c.itNum : mx), 0);
+  const topCandidates = validCandidates.filter((c) => c.itNum === maxNum);
+  if (topCandidates.length !== 1) {
+    return maintBuildUrgentPreviewFail(
+      'ambiguous_latest_urgent',
+      `Không xác định được duy nhất lần giục có UrgentNumber cao nhất (${maxNum}).`
+    );
+  }
+  const top = topCandidates[0];
+  if (!latest || typeof latest !== 'object' || Array.isArray(latest)) {
+    return maintBuildUrgentPreviewFail('missing_latest_urgent', 'Chưa xác định được bản ghi giục tiến độ mới nhất duy nhất.');
+  }
+  const parentId = ticketSafetyParseStrictInt(latest.id);
+  const chatLevel = ticketSafetyParseStrictInt(latest.urgentNumber);
+  const latestStatus = ticketSafetyParseStrictInt(latest.status);
+  if (parentId !== top.itId || chatLevel !== top.itNum || latestStatus !== top.itStatus) {
+    return maintBuildUrgentPreviewFail(
+      'ambiguous_latest_urgent',
+      'Bản ghi giục tiến độ mới nhất không khớp lần giục cao nhất trong danh sách.'
+    );
+  }
+  if (top.it.replyValid !== true || latest.replyValid !== true) {
+    return maintBuildUrgentPreviewFail(
+      'invalid_reply_infos',
+      latest.replyError || 'Thiếu xác nhận ReplyInfos hợp lệ trên lần giục mới nhất.'
+    );
+  }
+
+  const catalogResult = maintParseUrgentCatalog(comboConfig);
+  if (!catalogResult.ok) {
+    return maintBuildUrgentPreviewFail(catalogResult.reason, catalogResult.message);
+  }
+  const currentOpt = catalogResult.options.find((o) => o.value === latestStatus) || null;
+  if (!currentOpt) {
+    return maintBuildUrgentPreviewFail(
+      'unknown_urgent_status',
+      `Trạng thái hiện tại (${latestStatus}) không có trong danh mục TicketUrgentProgressStatus.`
+    );
+  }
+  if (currentOpt.isDone) {
+    return maintBuildUrgentPreviewFail('urgent_already_done', 'Lần giục tiến độ mới nhất đã ở trạng thái "Đã xử lý".');
+  }
+
+  const pickedStatus = ticketSafetyParseStrictInt(status);
+  const pickedOpt = pickedStatus !== null ? catalogResult.options.find((o) => o.value === pickedStatus) || null : null;
+  if (!pickedOpt) {
+    return maintBuildUrgentPreviewFail(
+      'invalid_urgent_status',
+      'Vui lòng chọn kết quả xử lý hợp lệ trong danh mục TicketUrgentProgressStatus.',
+      'validation_error',
+      'needs_info'
+    );
+  }
+
+  if (typeof notes !== 'string') {
+    return maintBuildUrgentPreviewFail(
+      'invalid_urgent_notes',
+      'Nội dung xử lý giục tiến độ phải là văn bản.',
+      'validation_error',
+      'needs_info'
+    );
+  }
+  if (/<\/?[a-z!][^>]*>|<!--[\s\S]*?-->/i.test(notes)) {
+    return maintBuildUrgentPreviewFail(
+      'html_markup_not_allowed',
+      'Nội dung xử lý phải là văn bản thuần, không chứa thẻ HTML.',
+      'validation_error',
+      'needs_info'
+    );
+  }
+  const cleanNotes = notes.replace(/\s+/g, ' ').trim();
+  if (!cleanNotes) {
+    return maintBuildUrgentPreviewFail(
+      'empty_urgent_notes',
+      'Vui lòng nhập nội dung xử lý giục tiến độ.',
+      'validation_error',
+      'needs_info'
+    );
+  }
+
+  return {
+    status: 'ok',
+    mode: 'preview',
+    mutationAttempted: false,
+    gateReason: 'unverified_urgent_reply_readback',
+    contract: ctxCheck.normContract,
+    objId: numObjId,
+    supId: numSupId,
+    statusTitle: pickedOpt.title,
+    message: 'Chỉ xem trước — chưa gửi FOX-ERP',
+    payload: {
+      ObjId: numObjId,
+      SupId: numSupId,
+      TicketCode: cleanTicketCode,
+      Account: cleanAccount,
+      Code: MAINT_DISCUSSION_CODES.CUSTOMER_URGENT,
+      ChatLevel: chatLevel,
+      ParentId: parentId,
+      Notes: cleanNotes,
+      Request: 'Inside',
+      Status: pickedOpt.value,
+    },
+  };
 }
 
 export { maintFoldText };

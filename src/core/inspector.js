@@ -4,10 +4,10 @@
  */
 
 export const SENSITIVE_HEADER_RE =
-  /^(authorization|cookie|set-cookie|x-csrf-token|x-xsrf-token|x-auth-token|x-resource-grant|api-key|x-api-key|proxy-authorization)$/i;
+  /^(authorization|cookie|set-cookie|x-csrf-token|x-xsrf-token|x-auth-token|x-resource-grant|api-key|x-api-key|proxy-authorization|x-amz-security-token|x-session-token)$/i;
 
 export const SENSITIVE_KEY_RE =
-  /(pass|pwd|secret|token|cookie|auth|otp|pin|phone|mobile|sdt|tel|cmnd|cccd|id_card|identity|email|mail|address|dia_chi|customer_name|fullname|ho_ten|ten_kh)/i;
+  /(pass(?:word|wd)?|pwd|secret|token|cookie|auth(?:orization)?|grant|x-resource-grant|csrf|xsrf|session|jwt|bearer|viewstate|signature|credential|otp|pin|api_?key|phone|mobile|sdt|tel|cmnd|cccd|id_card|identity|email|mail|address|dia_chi|customer_name|fullname|ho_ten|ten_kh)/i;
 
 const SAFE_TECHNICAL_KEY_RE = /^(mac|ip|port|olt|onu)_?address$|mapping/i;
 
@@ -49,8 +49,8 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function replaceContractToken(str, contractId, maxLen = MAX_STR_LEN) {
-  if (typeof str !== 'string') {
+function redactFreeTextContent(str, contractId = '') {
+  if (typeof str !== 'string' || !str) {
     return str;
   }
   let out = str;
@@ -58,8 +58,36 @@ function replaceContractToken(str, contractId, maxLen = MAX_STR_LEN) {
     const re = new RegExp(escapeRegExp(contractId), 'gi');
     out = out.replace(re, '<CONTRACT_ID>');
   }
-  // An chuoi co dang Bearer token hoac session dai bat thuong
-  out = out.replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
+  out = out.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]');
+  out = out.replace(/\bBasic\s+[A-Za-z0-9+/=]{6,}/gi, 'Basic [REDACTED]');
+  out = out.replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]{4,})?\b/g, '[REDACTED_JWT]');
+  out = out.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED_EMAIL]');
+  out = out.replace(/(?:\+?84|(?<![\d.])0)[35789](?:[\s.-]?\d){8}\b/g, '[REDACTED_PHONE]');
+  out = out.replace(
+    /((?:\b(?:cccd|cmnd|căn\s*cước)\b)[^0-9\n]{0,12})(?:\d{9}|\d{12})\b/gi,
+    '$1[REDACTED_ID]'
+  );
+  out = out.replace(/\b0\d{11}\b/g, '[REDACTED_ID]');
+  out = out.replace(
+    /(\b(?:MVCPORT_TOKEN(?:_[^=\s;]+)?|accesstoken_iam_radius|ASP\.NET_SessionId|__VIEWSTATE|JSESSIONID|x-resource-grant)\s*[=:]\s*)[^\s;,"'`&<>]+/gi,
+    '$1[REDACTED]'
+  );
+  out = out.replace(
+    /(["']?[a-z0-9_-]*(?:pass(?:word|wd)?|pwd|secret|token|cookie|set-cookie|auth(?:orization)?|grant|x-resource-grant|csrf|xsrf|session|jwt|viewstate|signature|credential|otp|api_?key)[a-z0-9_-]*["']?\s*[:=]\s*)(['"`])(?:\\.|(?!\2)[^\\]){1,2000}\2/gi,
+    '$1$2[REDACTED]$2'
+  );
+  out = out.replace(
+    /([?&](?:vR\d+|token|auth|authorization|grant|x-resource-grant|secret|key|pass|pwd|cookie|session|jwt|sig|signature)=)[^&'"`\s]+/gi,
+    '$1[REDACTED]'
+  );
+  return out;
+}
+
+function replaceContractToken(str, contractId, maxLen = MAX_STR_LEN) {
+  if (typeof str !== 'string') {
+    return str;
+  }
+  const out = redactFreeTextContent(str, contractId);
   return truncateStr(out, maxLen);
 }
 
@@ -81,7 +109,7 @@ export function redactHeaders(headers) {
     if (!key || SENSITIVE_HEADER_RE.test(key)) {
       continue;
     }
-    safe[key] = truncateStr(String(v ?? ''));
+    safe[key] = truncateStr(redactFreeTextContent(String(v ?? '')));
   }
   return safe;
 }
@@ -1423,23 +1451,7 @@ function sanitizeCodeSnippet(code, contractId = '', maxLen = 12000) {
   if (!code || typeof code !== 'string') {
     return '';
   }
-  let out = code;
-  if (contractId && contractId.length >= 4) {
-    const re = new RegExp(escapeRegExp(contractId), 'gi');
-    out = out.replace(re, '<CONTRACT_ID>');
-  }
-  out = out.replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
-  out = out.replace(
-    /(["']?(?:pass|pwd|secret|token|cookie|auth|otp|api_?key)[a-z0-9_-]*["']?\s*[:=]\s*)(['"`])[^'"`]{1,200}\2/gi,
-    '$1$2[REDACTED]$2'
-  );
-  out = out.replace(
-    /([?&](?:vR\d+|token|auth|secret|key|pass|pwd)=)[^&'"`\s]+/gi,
-    '$1[REDACTED]'
-  );
-  out = out.replace(/\b0[35789]\d{8}\b/g, '[REDACTED_PHONE]');
-  out = out.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED_EMAIL]');
-  out = out.trim();
+  let out = redactFreeTextContent(code, contractId).trim();
   if (maxLen > 0 && out.length > maxLen) {
     return `${out.slice(0, maxLen)}\n/* ...truncated... */`;
   }
@@ -1872,6 +1884,33 @@ export function extractCodeContextsFromJs(
   return contexts;
 }
 
+function deepSanitizeReportValue(value, contractId = '', depth = 0) {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  if (depth > 8) {
+    return '[MAX_DEPTH]';
+  }
+  if (typeof value === 'string') {
+    return redactFreeTextContent(value, contractId);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => deepSanitizeReportValue(item, contractId, depth + 1));
+  }
+  if (typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (isSensitiveKey(k)) {
+        out[k] = '[REDACTED]';
+      } else {
+        out[k] = deepSanitizeReportValue(v, contractId, depth + 1);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
 /**
  * Dong goi bao cao JSON sach se de nguoi dung copy hoac tai ve gui AI ghep API.
  */
@@ -1880,18 +1919,19 @@ export function buildScanReport({
   networkEntries = [],
   deepScan = null,
   portalId = 'inside',
+  contractId = '',
 }) {
   const payload = {
     reportVersion: 'remote-inside-scan-v1',
     portalId,
     generatedAt: new Date().toISOString(),
     privacyNote:
-      'Mat khau, cookie, token va thong tin ca nhan khach hang da duoc an tu dong.',
-    domSnapshot,
-    networkEntries,
+      'Mat khau, cookie, token, x-resource-grant, JWT, CSRF/viewstate va PII (SĐT, email, CCCD, ma HD trong chuoi tu do) da duoc an tu dong.',
+    domSnapshot: deepSanitizeReportValue(domSnapshot, contractId),
+    networkEntries: deepSanitizeReportValue(networkEntries, contractId),
   };
   if (deepScan) {
-    payload.deepScan = deepScan;
+    payload.deepScan = deepSanitizeReportValue(deepScan, contractId);
   }
   return JSON.stringify(payload, null, 2);
 }

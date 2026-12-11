@@ -877,12 +877,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isAllowedPortalHost(rawHost: String?): Boolean {
-        val host = rawHost?.trim()?.lowercase(Locale.US).orEmpty()
-        if (host.isEmpty()) return false
-        return host == "fpt.net" ||
-            host.endsWith(".fpt.net") ||
-            host == "fcam.vn" ||
-            host.endsWith(".fcam.vn")
+        return PortalRedirectPolicy.isFirstPartyPortalHost(rawHost)
     }
 
     private fun isAuthHost(rawHost: String?): Boolean {
@@ -1021,6 +1016,15 @@ class MainActivity : AppCompatActivity() {
 
         val cookieManager = CookieManager.getInstance()
         var cookiesUpdated = false
+        var crossedOrigin = false
+        val customHeaders = LinkedHashMap<String, String>()
+        if (headerObj != null) {
+            val keys = headerObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                customHeaders[key] = headerObj.optString(key, "")
+            }
+        }
 
         try {
             var hop = 0
@@ -1028,7 +1032,38 @@ class MainActivity : AppCompatActivity() {
                 val hopUri = Uri.parse(currentUrl)
                 val hopScheme = hopUri.scheme?.lowercase(Locale.US).orEmpty()
                 if (hopScheme != "http" && hopScheme != "https") {
-                    throw IllegalStateException("UNSUPPORTED_REDIRECT_SCHEME")
+                    if (cookiesUpdated) {
+                        runCatching { cookieManager.flush() }
+                    }
+                    deliverBridgeResponse(
+                        reqId,
+                        JSONObject().apply {
+                            put("ok", false)
+                            put("status", 0)
+                            put("finalUrl", currentUrl)
+                            put("responseText", "")
+                            put("responseHeaders", "")
+                            put("error", "UNSUPPORTED_REDIRECT_SCHEME")
+                        }
+                    )
+                    return
+                }
+                if (!PortalRedirectPolicy.isAllowedRedirectHost(hopUri.host)) {
+                    if (cookiesUpdated) {
+                        runCatching { cookieManager.flush() }
+                    }
+                    deliverBridgeResponse(
+                        reqId,
+                        JSONObject().apply {
+                            put("ok", false)
+                            put("status", 0)
+                            put("finalUrl", currentUrl)
+                            put("responseText", "")
+                            put("responseHeaders", "")
+                            put("error", "REDIRECT_HOST_BLOCKED")
+                        }
+                    )
+                    return
                 }
 
                 val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
@@ -1040,23 +1075,16 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 try {
+                    val safeHeaders = PortalRedirectPolicy.filterRequestHeaders(
+                        customHeaders,
+                        crossOrigin = crossedOrigin
+                    )
                     var hasUserAgent = false
-                    if (headerObj != null) {
-                        val keys = headerObj.keys()
-                        while (keys.hasNext()) {
-                            val key = keys.next()
-                            val value = headerObj.optString(key, "")
-                            if (key.equals("cookie", ignoreCase = true) ||
-                                key.equals("content-length", ignoreCase = true) ||
-                                key.equals("host", ignoreCase = true)
-                            ) {
-                                continue
-                            }
-                            if (key.equals("user-agent", ignoreCase = true)) {
-                                hasUserAgent = true
-                            }
-                            conn.setRequestProperty(key, value)
+                    for ((key, value) in safeHeaders) {
+                        if (key.equals("user-agent", ignoreCase = true)) {
+                            hasUserAgent = true
                         }
+                        conn.setRequestProperty(key, value)
                     }
 
                     if (!hasUserAgent && webViewUserAgent.isNotEmpty()) {
@@ -1068,7 +1096,10 @@ class MainActivity : AppCompatActivity() {
                         conn.setRequestProperty("Cookie", cookies)
                     }
 
-                    if (useRadiusBearer && hopUri.host.equals("radius-apigateway.fpt.net", ignoreCase = true)) {
+                    if (!crossedOrigin &&
+                        useRadiusBearer &&
+                        hopUri.host.equals("radius-apigateway.fpt.net", ignoreCase = true)
+                    ) {
                         val radiusToken = extractRadiusAccessToken(cookieManager)
                         if (radiusToken.isBlank()) {
                             deliverBridgeResponse(
@@ -1123,12 +1154,36 @@ class MainActivity : AppCompatActivity() {
                     if (statusCode in REDIRECT_STATUS_CODES) {
                         val location = conn.getHeaderField("Location")
                         if (!location.isNullOrBlank() && hop < MAX_REDIRECTS) {
-                            currentUrl = URL(URL(currentUrl), location).toString()
-                            if ((statusCode == 301 || statusCode == 302 || statusCode == 303) &&
-                                currentMethod != "GET" &&
-                                currentMethod != "HEAD"
-                            ) {
-                                currentMethod = "GET"
+                            val decision = PortalRedirectPolicy.evaluateRedirect(
+                                currentUrl = currentUrl,
+                                locationHeader = location,
+                                statusCode = statusCode,
+                                currentMethod = currentMethod,
+                                hasBody = !currentBody.isNullOrEmpty()
+                            )
+                            if (!decision.allowed) {
+                                if (cookiesUpdated) {
+                                    runCatching { cookieManager.flush() }
+                                }
+                                deliverBridgeResponse(
+                                    reqId,
+                                    JSONObject().apply {
+                                        put("ok", false)
+                                        put("status", 0)
+                                        put("finalUrl", decision.resolvedUrl.ifEmpty { currentUrl })
+                                        put("responseText", "")
+                                        put("responseHeaders", "")
+                                        put("error", decision.errorCode.ifEmpty { "REDIRECT_BLOCKED" })
+                                    }
+                                )
+                                return
+                            }
+                            if (decision.crossOrigin) {
+                                crossedOrigin = true
+                            }
+                            currentUrl = decision.resolvedUrl
+                            currentMethod = decision.nextMethod
+                            if (!decision.keepBody) {
                                 currentBody = null
                             }
                             hop++

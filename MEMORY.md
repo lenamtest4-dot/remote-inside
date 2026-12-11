@@ -1,0 +1,13 @@
+# MEMORY.md — Remote Inside (v0.18.1)
+
+- **Mục tiêu:** Gom các cổng nội bộ FPT (`Inside`, `FOX-ERP`/`Partner`, `Port`, `Vật tư`, `Radius`, v.v.) về giao diện 1 tay gọn nhẹ cho **Android (`.apk`)**, **iPhone (`.ipa`/Safari)** và **MacBook/PC**.
+- **Trạng thái hiện tại:** Hoàn tất **Giai đoạn 1 + Giai đoạn 2 (2A `TK` & 2B `BT` chỉ đọc) + Giai đoạn 3A (một phần)** trên kiểm chứng `mock/static` (`HEAD`: `3095b7b1c9e04282dfa5d31c972d178b7968a353`, dirty chưa commit).
+- **Đã hoàn thiện (`2026-12-11`):**
+  - **Giai đoạn 1 (khóa an toàn):** Gia cố `src/core/ticket-safety.js`, `src/adapters/deployment.js`, `src/adapters/maintenance.js` và vòng đời UI tại `src/ui/app.js` (registry `in_flight`/`unknown`/`partial`, snapshot + clone sâu, guard loader/catalog/detached DOM).
+  - **Giai đoạn 2A & 2B (chỉ đọc `TK`/`BT`):** Tích hợp 10 endpoint đọc `TK`, 8 cụm endpoint đọc `BT` + mở xem `BBNT`; ghi nhận minh bạch `Checklist cũ` chưa nối API và `Doctor T` cần `DoctorTConfig`.
+  - **Giai đoạn 3A (một phần `TK`/`BT`):** Dùng chung `ticketSafetyNormalizeOperatingInfo` trong `ticket-safety.js`; đọc **Đội trưởng** (`TK` & `BT`), đọc lịch sử + soạn/xem trước cục bộ **Giục tiến độ** (`BT`, khóa gửi thật `unverified_urgent_reply_readback`, không đấu `reply-discussion`), sửa forward `selectedSupId` và guard race/spinner/render DOM cho các loader tra cứu.
+  - **Kiểm chứng sau lần sửa cuối (`mock/static`):** `node --check` 7 tệp nguồn/test + `dist/remote-inside.user.js`, `T1`, `T2`, `npm run build`, `npm test` (27 nhóm + `T1` + `T2`), `tai-hien-loi.mjs` (`mock-only`, 4 cờ `false`), 3 HTML Web/Android/iOS khớp SHA-256 `146543f97532cfbd4926e50fceba8f95ca23ed543fc0dc6ddbfe06a99440224f`.
+- **Khóa an toàn (giữ nguyên):** Khóa ghi vật tư/Camera BT, khóa sửa SĐT CMR (`TK`), khóa đóng phiếu/chuyển trạng thái (`TK`/`BT`), khóa trả tình trạng `BT`, khóa live `save_errors` BT, khóa live `reply-discussion`, giữ `PORTALS.camera.locked = true`.
+- **Việc tiếp theo:** Nếu kiểm tra thêm `Giục tiến độ`, người dùng mở 1 phiếu BT thực tế có lượt giục để đọc-thử schema `ReplyInfos` (mọi thao tác ghi live cần duyệt riêng). Các nhánh Giai đoạn 3B (`Phân tuyến`, `Tích hẹn`, `Ưu tiên`) để đợt sau.
+- **Phát hành APK (`v0.18.1`):** Build APK trên máy lỗi `Network is unreachable` tới `dl.google.com`; chuyển sang luồng phát hành chuẩn của repo qua GitHub Actions (`push main` với signing secrets có sẵn để xuất bản Release `v0.18.1`). Đang chuẩn bị build/test, commit và push.
+- **Giới hạn & Bảo mật:** Chưa thử ghi live FOX-ERP/Partner, chưa thử `.apk`/`.ipa` trên máy thật; tuyệt đối không ghi PII, cookie, token, mật khẩu IAM vào repo.

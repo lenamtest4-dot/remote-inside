@@ -1,0 +1,243 @@
+{
+  "schemaVersion": "camera-contract-v1",
+  "syntheticOnly": true,
+  "description": "6 ca mau gia cho C02 / RI-05 (vat tu Camera bao tri & chuyen Cloud). Khong chua PII hay MAC that.",
+  "unverifiedBackendRules": [
+    "update-equipment replace-all vs partial-merge behavior for non-camera rows on live FOX-ERP",
+    "Partner Cloud transfer HTTP response contract and post-write read-back verification (CheckReplace=2 + GetMacHistoryCamera)",
+    "Exact server error payload when removing a CheckReplace=2 return camera or using a camera not added on FPT Fife"
+  ],
+  "cases": [
+    {
+      "id": "CAM-01-single-pair-ready",
+      "group": "single_pair_ready",
+      "input": {
+        "objId": 100101,
+        "supId": 200101,
+        "locationId": 4,
+        "logonUser": "ktv.demo01",
+        "lstUse": [
+          {
+            "ID": 0,
+            "CodeID": 501,
+            "EQuipmentName": "FCAM-IQ DEMO",
+            "ParentName": "FPT Camera",
+            "FunctionName": "FPT Camera",
+            "Quantity": 1,
+            "IsMac": 1,
+            "MacAddress": "DEMO-CAM-USE-0001",
+            "Type": 50,
+            "CheckReplace": 0
+          }
+        ],
+        "lstReturn": [
+          {
+            "ID": 8001,
+            "CodeID": 502,
+            "EQuipmentName": "FCAM-IQ DEMO OLD",
+            "ParentName": "FPT Camera",
+            "FunctionName": "FPT Camera",
+            "Quantity": 1,
+            "IsMac": 1,
+            "MacAddress": "DEMO-CAM-RET-0001",
+            "Type": 50,
+            "CauseReturn": 0,
+            "CheckReplace": 0
+          }
+        ]
+      },
+      "sanitizedResponse": {
+        "cloudSummary": {
+          "statusCode": "ready",
+          "readyForPartnerCloud": true,
+          "useCameraCount": 1,
+          "returnCameraCount": 1
+        }
+      },
+      "expected": {
+        "valid": true,
+        "cloudStatusCode": "ready",
+        "readyForPartnerCloud": true,
+        "equipmentCount": 2,
+        "parentOrders": [
+          { "isReturn": 2, "mac": "DEMO-CAM-USE-0001", "parentOrder": 1 },
+          { "isReturn": 1, "mac": "DEMO-CAM-RET-0001", "parentOrder": 1 }
+        ]
+      },
+      "mutableFields": ["Equipment[].MacAddress", "Equipment[].CodeID", "Equipment[].FunctionName"],
+      "preservedFields": ["ObjId", "SupId", "LocationID", "Equipment[].ParentOrder"]
+    },
+    {
+      "id": "CAM-02-already-transferred-locked",
+      "group": "already_transferred_cloud",
+      "input": {
+        "objId": 100102,
+        "supId": 200102,
+        "lstUse": [
+          {
+            "ID": 8101,
+            "ParentName": "FPT Camera",
+            "FunctionName": "FPT Camera",
+            "IsMac": 1,
+            "MacAddress": "DEMO-CAM-USE-0002",
+            "CheckReplace": 2
+          }
+        ],
+        "lstReturn": [
+          {
+            "ID": 8102,
+            "ParentName": "FPT Camera",
+            "IsMac": 1,
+            "MacAddress": "DEMO-CAM-RET-0002",
+            "CheckReplace": 2
+          }
+        ]
+      },
+      "sanitizedResponse": {
+        "cloudSummary": {
+          "statusCode": "transferred",
+          "allTransferred": true,
+          "readyForPartnerCloud": false,
+          "transferredCount": 2
+        }
+      },
+      "expected": {
+        "valid": true,
+        "cloudStatusCode": "transferred",
+        "allTransferred": true,
+        "readyForPartnerCloud": false,
+        "lockDeleteReturnRow": true
+      },
+      "mutableFields": [],
+      "preservedFields": ["ID", "MacAddress", "CheckReplace", "ParentOrder"]
+    },
+    {
+      "id": "CAM-03-multi-pair-two-in-two-out",
+      "group": "multiple_camera_pairs",
+      "input": {
+        "objId": 100103,
+        "supId": 200103,
+        "locationId": 8,
+        "logonUser": "ktv.demo02",
+        "lstUse": [
+          { "ParentName": "FPT Camera", "FunctionName": "FPT Camera", "IsMac": 1, "MacAddress": "DEMO-CAM-USE-0011" },
+          { "ParentName": "FPT Camera", "FunctionName": "FPT Camera", "IsMac": 1, "MacAddress": "DEMO-CAM-USE-0012" }
+        ],
+        "lstReturn": [
+          { "ParentName": "FPT Camera", "IsMac": 1, "MacAddress": "DEMO-CAM-RET-0011", "CauseReturn": 0 },
+          { "ParentName": "FPT Camera", "IsMac": 1, "MacAddress": "", "CauseReturn": 3 }
+        ]
+      },
+      "sanitizedResponse": {
+        "cloudSummary": {
+          "statusCode": "ready",
+          "useCameraCount": 2,
+          "returnCameraCount": 2,
+          "readyForPartnerCloud": true
+        }
+      },
+      "expected": {
+        "valid": true,
+        "cloudStatusCode": "ready",
+        "readyForPartnerCloud": true,
+        "equipmentCount": 4,
+        "parentOrders": [
+          { "isReturn": 2, "mac": "DEMO-CAM-USE-0011", "parentOrder": 1 },
+          { "isReturn": 2, "mac": "DEMO-CAM-USE-0012", "parentOrder": 2 },
+          { "isReturn": 1, "mac": "DEMO-CAM-RET-0011", "parentOrder": 1 },
+          { "isReturn": 1, "mac": "", "causeReturn": 3, "parentOrder": 2 }
+        ]
+      },
+      "mutableFields": ["Equipment[].MacAddress", "Equipment[].CauseReturn"],
+      "preservedFields": ["ParentOrder pairing (1..2)", "ObjId", "SupId"]
+    },
+    {
+      "id": "CAM-04-mismatched-camera-counts-blocked",
+      "group": "camera_count_mismatch",
+      "input": {
+        "objId": 100104,
+        "supId": 200104,
+        "lstUse": [
+          { "ParentName": "FPT Camera", "FunctionName": "FPT Camera", "IsMac": 1, "MacAddress": "DEMO-CAM-USE-0021" },
+          { "ParentName": "FPT Camera", "FunctionName": "FPT Camera", "IsMac": 1, "MacAddress": "DEMO-CAM-USE-0022" }
+        ],
+        "lstReturn": [
+          { "ParentName": "FPT Camera", "IsMac": 1, "MacAddress": "DEMO-CAM-RET-0021", "CauseReturn": 0 }
+        ]
+      },
+      "sanitizedResponse": {
+        "cloudSummary": {
+          "statusCode": "incomplete",
+          "countsMatch": false,
+          "readyForPartnerCloud": false
+        }
+      },
+      "expected": {
+        "valid": false,
+        "errorContains": "số lượng camera sử dụng = số lượng camera thu hồi",
+        "cloudStatusCode": "incomplete",
+        "readyForPartnerCloud": false
+      },
+      "mutableFields": [],
+      "preservedFields": ["lstUse", "lstReturn"]
+    },
+    {
+      "id": "CAM-05-duplicate-mac-across-use-and-return-blocked",
+      "group": "duplicate_mac_blocked",
+      "input": {
+        "objId": 100105,
+        "supId": 200105,
+        "lstUse": [
+          { "ParentName": "FPT Camera", "FunctionName": "FPT Camera", "IsMac": 1, "MacAddress": "demo-cam-dup-0099" }
+        ],
+        "lstReturn": [
+          { "ParentName": "FPT Camera", "IsMac": 1, "MacAddress": "DEMO-CAM-DUP-0099", "CauseReturn": 0 }
+        ]
+      },
+      "sanitizedResponse": {
+        "validation": "rejected"
+      },
+      "expected": {
+        "valid": false,
+        "errorContains": "không được trùng",
+        "readyForPartnerCloud": true
+      },
+      "mutableFields": [],
+      "preservedFields": ["MacAddress uniqueness check"]
+    },
+    {
+      "id": "CAM-06-mixed-camera-and-non-camera-materials-preserved",
+      "group": "out_of_scope_non_camera_preserved",
+      "input": {
+        "objId": 100106,
+        "supId": 200106,
+        "locationId": 4,
+        "logonUser": "ktv.demo03",
+        "lstUse": [
+          { "ID": 901, "CodeID": 101, "EQuipmentName": "ONT DEMO", "ParentName": "Modem / ONT", "FunctionName": "Internet", "Quantity": 1, "IsMac": 1, "MacAddress": "DEMOONT000001", "Type": 10 },
+          { "ID": 0, "CodeID": 501, "EQuipmentName": "FCAM DEMO", "ParentName": "FPT Camera", "FunctionName": "FPT Camera", "Quantity": 1, "IsMac": 1, "MacAddress": "DEMO-CAM-USE-0031", "Type": 50 }
+        ],
+        "lstReturn": [
+          { "ID": 902, "CodeID": 201, "EQuipmentName": "DAY NHAY QUANG DEMO", "ParentName": "Vật tư phụ", "FunctionName": "Internet", "Quantity": 1, "IsMac": 0, "MacAddress": "", "CauseReturn": 0, "Type": 20 },
+          { "ID": 903, "CodeID": 502, "EQuipmentName": "FCAM DEMO OLD", "ParentName": "FPT Camera", "IsMac": 1, "MacAddress": "DEMO-CAM-RET-0031", "CauseReturn": 0, "Type": 50 }
+        ]
+      },
+      "sanitizedResponse": {
+        "cloudSummary": {
+          "statusCode": "ready",
+          "useCameraCount": 1,
+          "returnCameraCount": 1,
+          "readyForPartnerCloud": true
+        }
+      },
+      "expected": {
+        "valid": true,
+        "equipmentCount": 4,
+        "nonCameraRowsPreservedWithParentOrderZero": 2,
+        "cameraRowsPairedWithParentOrderOne": 2
+      },
+      "mutableFields": ["FPT Camera pair rows"],
+      "preservedFields": ["ONT DEMO (non-camera lstUse)", "DAY NHAY QUANG DEMO (non-camera lstReturn)", "ParentOrder=0 for non-camera"]
+    }
+  ]
+}

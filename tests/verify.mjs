@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { runTicketSafetyTests } from './ticket-safety.mjs';
+import { runTicketUiSafetyTests } from './ticket-ui-safety.mjs';
 
 import {
   IAM_SSO_TARGETS,
@@ -109,6 +111,7 @@ import {
   parseOltPortsFromHtml,
   parseRadiusOltFromText,
   parseReplaceMacBoxResponse,
+  pickExactInsideDetailRow,
   runInsideAction,
   searchInsideByPass,
   setInsideOltHint,
@@ -204,6 +207,7 @@ import {
   parsePortOptionsFromHtml,
   runPortAction,
   triggerPortFtthMenuAction,
+  validatePortWriteContext,
 } from '../src/adapters/port.js';
 import {
   DEMO_RECALL_STAFF_LIST,
@@ -283,6 +287,7 @@ import {
   stripVietnameseDiacritics,
   submitRadiusConnectionChange,
   validateRadiusNote,
+  validateRadiusWriteContext,
 } from '../src/adapters/radius.js';
 import { executePortalAction } from '../src/adapters/portals.js';
 import { parseRemoteInsideHashIntent } from '../src/main.js';
@@ -2832,6 +2837,7 @@ async function runTests() {
   const prevWin18 = globalThis.window;
   const grantStore = new Map();
   const capturedFoxRequests = [];
+  let clearedMac18 = false;
   try {
     globalThis.window = {
       RemoteInsideNative: {
@@ -2867,7 +2873,17 @@ async function runTests() {
           } else if (parsed.url === DEPLOYMENT_ENDPOINTS.getEquipmentOnDep) {
             bodyObj = {
               Succeeded: true,
-              Data: [{ EfId: 1, IdCode: 33096, Name: 'Modem Demo', Quantity: 1, TypeId: 1, IsMac: 1, Mac: '001122334455' }],
+              Data: [
+                {
+                  EfId: 1,
+                  IdCode: 33096,
+                  Name: 'Modem Demo',
+                  Quantity: 1,
+                  TypeId: 1,
+                  IsMac: 1,
+                  Mac: clearedMac18 ? '' : '001122334455',
+                },
+              ],
             };
           } else if (parsed.url === DEPLOYMENT_ENDPOINTS.getModemMetrics) {
             bodyObj = { Succeeded: true, Data: { Ip: '192.0.2.10', MacAddress: '00:11:22:33:44:55', StatusByPass: false } };
@@ -2877,6 +2893,7 @@ async function runTests() {
               Data: { SumMoneyPaid: 300000, SumMoneyUnPaid: 0, PaymentStatus: true, PaymentStatusDesc: 'Đã thanh toán' },
             };
           } else if (parsed.url === DEPLOYMENT_ENDPOINTS.clearEquipment) {
+            clearedMac18 = true;
             bodyObj = { Succeeded: true, Data: 1, Message: 'Clear OK' };
           } else if (parsed.url === DEPLOYMENT_ENDPOINTS.revealPhone) {
             bodyObj = { Succeeded: true, Data: '0901000009' };
@@ -2917,44 +2934,77 @@ async function runTests() {
     assert.equal(liveTicket.grant, 'Fe26.2**demo-grant-token');
     assert.equal(liveTicket.paymentInfo.sumMoneyPaid, 300000);
 
-    await clearDeploymentTicketMac({ objId: 1000001, supId: 900001, grant: liveTicket.grant });
+    const clearRes = await clearDeploymentTicketMac({
+      objId: 1000001,
+      supId: 900001,
+      contract: 'SGN123456',
+      expectedContract: 'SGN123456',
+      grant: liveTicket.grant,
+    });
+    assert.equal(clearRes.status, 'ok');
+    assert.equal(clearRes.verification, 'readback_matched');
+
     const revRes = await revealDeploymentPhone({ token: 'tok1', objId: 1000001, supId: 900001, grant: liveTicket.grant });
     assert.equal(revRes.phone, '0901000009');
     const updPhoneRes = await updateDeploymentCameraPhone({
       objId: 1000001,
       supId: 900001,
       contract: 'SGN123456',
+      expectedContract: 'SGN123456',
       oldPhoneNumberToken: 'tok_cmr',
       phoneNumber: '0901234567',
       grant: liveTicket.grant,
     });
-    assert.equal(updPhoneRes.status, 'ok');
+    assert.equal(updPhoneRes.status, 'error');
+    assert.equal(updPhoneRes.reason, 'unverified_cmr_protocol');
+    assert.equal(updPhoneRes.mutationAttempted, false);
+
     const payRes = await fetchDeploymentPayment({ objId: 1000001, supId: 900001, grant: liveTicket.grant });
     assert.equal(payRes.paymentInfo.paymentStatusDesc, 'Đã thanh toán');
-    await syncDeploymentOnline({ objId: 1000001, supId: 900001, contract: 'SGN123456', grant: liveTicket.grant });
-    await completeDeploymentTicket({ objId: 1000001, supId: 900001, outDoorReUsed: 2, reasonHiFPT: 2, grant: liveTicket.grant });
+    const syncRes = await syncDeploymentOnline({
+      objId: 1000001,
+      supId: 900001,
+      contract: 'SGN123456',
+      expectedContract: 'SGN123456',
+      grant: liveTicket.grant,
+    });
+    assert.equal(syncRes.status, 'unknown');
+    assert.equal(syncRes.mutationAttempted, true);
+
+    const compRes = await completeDeploymentTicket({
+      objId: 1000001,
+      supId: 900001,
+      contract: 'SGN123456',
+      expectedContract: 'SGN123456',
+      outDoorReUsed: 2,
+      reasonHiFPT: 2,
+      grant: liveTicket.grant,
+    });
+    assert.equal(compRes.status, 'error');
+    assert.equal(compRes.reason, 'unverified_complete_protocol');
+    assert.equal(compRes.mutationAttempted, false);
 
     for (const ep of [
       DEPLOYMENT_ENDPOINTS.getEquipmentOnDep,
       DEPLOYMENT_ENDPOINTS.getPaymentInfo,
       DEPLOYMENT_ENDPOINTS.clearEquipment,
       DEPLOYMENT_ENDPOINTS.revealPhone,
-      DEPLOYMENT_ENDPOINTS.updateCameraPhone,
       DEPLOYMENT_ENDPOINTS.syncOnline,
-      DEPLOYMENT_ENDPOINTS.statusCompleted,
     ]) {
       const req = capturedFoxRequests.find((r) => r.url === ep);
       assert.ok(req, `Expected request to ${ep}`);
       assert.equal(req.headers['x-resource-grant'], 'Fe26.2**demo-grant-token', `Expected x-resource-grant on ${ep}`);
     }
-    const camPhoneReq = capturedFoxRequests.find((r) => r.url === DEPLOYMENT_ENDPOINTS.updateCameraPhone);
-    assert.deepEqual(JSON.parse(camPhoneReq.data), {
-      ObjId: 1000001,
-      SupId: 900001,
-      Contract: 'SGN123456',
-      OldPhoneNumberToken: 'tok_cmr',
-      PhoneNumber: '0901234567',
-    });
+    assert.equal(
+      capturedFoxRequests.some((r) => r.url === DEPLOYMENT_ENDPOINTS.updateCameraPhone),
+      false,
+      'Gated CMR phone update must make 0 HTTP calls'
+    );
+    assert.equal(
+      capturedFoxRequests.some((r) => r.url === DEPLOYMENT_ENDPOINTS.statusCompleted),
+      false,
+      'Gated deployment completion must make 0 HTTP calls'
+    );
   } finally {
     if (hadWin18) {
       globalThis.window = prevWin18;
@@ -5665,7 +5715,29 @@ async function runTests() {
           const parsed = JSON.parse(payloadJson);
           capturedReassignReqs.push(parsed);
           let bodyObj = { Succeeded: false };
-          if (parsed.url === DEPLOYMENT_ENDPOINTS.getUserInfo) {
+          if (parsed.url === DEPLOYMENT_ENDPOINTS.partnerGetContract) {
+            bodyObj = {
+              Succeeded: true,
+              Data: [
+                {
+                  type: 'tk',
+                  url: 'https://fox-erp.fpt.net/app/tkbt/tk/ticket?q=LIVE_HASH_23',
+                  isBackLog: false,
+                },
+              ],
+            };
+          } else if (parsed.url === DEPLOYMENT_ENDPOINTS.getTicketInfo) {
+            bodyObj = {
+              Succeeded: true,
+              Data: {
+                ObjId: 1000001,
+                Contract: 'SGN123456',
+                FullName: 'NGUYEN VAN MAU',
+                Grant: 'Fe26.2**demo-grant-23',
+                SupportInfInfo: [{ SupId: 900001, ObjId: 1000001, Status: 0, Flag: 1 }],
+              },
+            };
+          } else if (parsed.url === DEPLOYMENT_ENDPOINTS.getUserInfo) {
             bodyObj = {
               Info: { UserName: 'ktv.quanly.demo', LocationId: 64, SubParentDesc: '64. Demo' },
               Permissions: {
@@ -5732,6 +5804,7 @@ async function runTests() {
       objId: 1000001,
       supId: 900001,
       contract: 'SGN123456',
+      expectedContract: 'SGN123456',
       locationId: 64,
       partnerData: livePartnerRes.partnerData,
       partner: livePartnerRes.partnerData.Partners[0],
@@ -7137,6 +7210,29 @@ async function runTests() {
   const maintLiveCalls = [];
   let partnerReturnsBt = true;
   let camOttGetShouldFail = false;
+  const splistRow26 = {
+    id: 5501,
+    objid: 777888,
+    createdate: '2026-11-26T08:00:00',
+    finalstatus: 10,
+    flag: 1,
+    description: 'Phiếu bảo trì Camera Live Mẫu',
+    urgentnew: 0,
+    nonsethifpt: 0,
+    link1: '',
+    link2: '',
+    lengthlink: 0,
+  };
+  const splistDetail26 = {
+    supportlistid: 5501,
+    locationid: 4,
+    reprename: 'Nguyen Van Mau',
+    reprerelation: 'Chu ho',
+    reprephone: '0901234567',
+    reasonincable: 0,
+    reasonmybaounacceptance: 0,
+  };
+  const discussions26 = [];
 
   globalThis.GM_xmlhttpRequest = (opts) => {
     maintLiveCalls.push({
@@ -7199,17 +7295,8 @@ async function runTests() {
     if (opts.url === MAINT_ENDPOINTS.getListContractInfo) {
       return emit(200, {
         Data: {
-          splist: [
-            {
-              id: 5501,
-              objid: 777888,
-              createdate: '2026-11-26T08:00:00',
-              finalstatus: 10,
-              flag: 1,
-              description: 'Phiếu bảo trì Camera Live Mẫu',
-            },
-          ],
-          splistdetail: [{ supportlistid: 5501, locationid: 4 }],
+          splist: [splistRow26],
+          splistdetail: [splistDetail26],
           maintenance_appointment: [],
           maintenance_assignment: [{ supid: 5501, empstatus: 1, accountemp: 'demo.ktv' }],
         },
@@ -7257,7 +7344,7 @@ async function runTests() {
       });
     }
     if (opts.url === MAINT_ENDPOINTS.getInitAndErrorByTicket) return emit(200, { Data: [] });
-    if (opts.url === MAINT_ENDPOINTS.getDiscussionByCode) return emit(200, { Data: [] });
+    if (opts.url === MAINT_ENDPOINTS.getDiscussionByCode) return emit(200, { Data: discussions26 });
     if (opts.url === MAINT_ENDPOINTS.getReimbursementStatusNextGen) return emit(200, { data: 0 });
     if (opts.url === MAINT_ENDPOINTS.getListRecordTicket) return emit(200, { Data: [] });
     if (opts.url === MAINT_ENDPOINTS.getEquipmentInfos) {
@@ -7298,12 +7385,19 @@ async function runTests() {
     if (opts.url === MAINT_ENDPOINTS.checkOnlineSession) {
       return emit(200, { Data: [{ CallerID: 'AA:BB:CC:DD:EE:FF' }] });
     }
-    if (
-      opts.url === MAINT_ENDPOINTS.updateEquipment ||
-      opts.url === MAINT_ENDPOINTS.ticketUpdateAndComplete ||
-      opts.url === MAINT_ENDPOINTS.returnFinalStatus ||
-      opts.url === MAINT_ENDPOINTS.updateDiscussion
-    ) {
+    if (opts.url === MAINT_ENDPOINTS.ticketUpdateAndComplete) {
+      const b = opts.data ? JSON.parse(opts.data) : {};
+      splistRow26.link1 = b.Link1 ?? splistRow26.link1;
+      splistRow26.link2 = b.Link2 ?? splistRow26.link2;
+      splistRow26.lengthlink = b.LengthLink ?? splistRow26.lengthlink;
+      return emit(200, { Succeeded: true, Data: 1, Message: 'OK' });
+    }
+    if (opts.url === MAINT_ENDPOINTS.updateDiscussion) {
+      const b = opts.data ? JSON.parse(opts.data) : {};
+      discussions26.push({ Code: b.Code, Note: b.NewDescription, CreateBy: b.LogonUser });
+      return emit(200, { Succeeded: true, Data: 1, Message: 'OK' });
+    }
+    if (opts.url === MAINT_ENDPOINTS.updateEquipment || opts.url === MAINT_ENDPOINTS.returnFinalStatus) {
       return emit(200, { Succeeded: true, Data: 1, Message: 'OK' });
     }
     return emit(404, {});
@@ -7350,49 +7444,81 @@ async function runTests() {
     assert.equal(liveCats.macPartners[0].mac, 'DEMO-NEW-CAM-99');
     assert.equal(liveCats.modemCallerId, 'AA:BB:CC:DD:EE:FF');
 
-    // Live mutations
-    assert.equal(
-      (
-        await updateMaintenanceEquipments({
-          objId: 777888,
-          supId: 5501,
-          locationId: 4,
-          logonUser: 'demo.ktv',
-          lstUse: liveA.materials.lstUse,
-          lstReturn: liveA.materials.lstReturn,
-        })
-      ).status,
-      'ok'
-    );
-    assert.equal(
-      (
-        await updateMaintenanceTicketInfoAndStatus({
-          contract: 'SGN777888',
-          objId: 777888,
-          supId: 5501,
-          accountModify: 'demo.ktv',
-          finalStatus: 1,
-          statusCode: 'Complete',
-          errorCompletes: [{ ServiceCode: '96', InitStatusCode: '9601', ErrorElementCode: 'EL_CAM' }],
-        })
-      ).status,
-      'ok'
-    );
-    assert.equal(
-      (await returnMaintenanceTicketStatus({ objId: 777888, supId: 5501, updateBy: 'demo.ktv' })).status,
-      'ok'
-    );
-    assert.equal(
-      (
-        await addMaintenanceDiscussion({
-          objId: 777888,
-          supId: 5501,
-          logonUser: 'demo.ktv',
-          newDescription: 'Đã đổi Camera & chuyển Cloud',
-        })
-      ).status,
-      'ok'
-    );
+    // Gated vs allowed live mutations
+    maintLiveCalls.length = 0;
+    const eqBlocked = await updateMaintenanceEquipments({
+      objId: 777888,
+      supId: 5501,
+      contract: 'SGN777888',
+      expectedContract: 'SGN777888',
+      locationId: 4,
+      logonUser: 'demo.ktv',
+      lstUse: liveA.materials.lstUse,
+      lstReturn: liveA.materials.lstReturn,
+    });
+    assert.equal(eqBlocked.status, 'error');
+    assert.equal(eqBlocked.reason, 'unverified_camera_material_protocol');
+    assert.equal(eqBlocked.mutationAttempted, false);
+    assert.equal(maintLiveCalls.some((c) => c.url === MAINT_ENDPOINTS.updateEquipment), false);
+
+    const completeBlocked = await updateMaintenanceTicketInfoAndStatus({
+      contract: 'SGN777888',
+      expectedContract: 'SGN777888',
+      objId: 777888,
+      supId: 5501,
+      accountModify: 'demo.ktv',
+      finalStatus: 1,
+      statusCode: 'Complete',
+      errorCompletes: [{ ServiceCode: '96', InitStatusCode: '9601', ErrorElementCode: 'EL_CAM' }],
+    });
+    assert.equal(completeBlocked.status, 'error');
+    assert.equal(completeBlocked.reason, 'unverified_status_transition_blocked');
+    assert.equal(completeBlocked.mutationAttempted, false);
+
+    const retBlocked = await returnMaintenanceTicketStatus({
+      objId: 777888,
+      supId: 5501,
+      contract: 'SGN777888',
+      expectedContract: 'SGN777888',
+      updateBy: 'demo.ktv',
+    });
+    assert.equal(retBlocked.status, 'error');
+    assert.equal(retBlocked.reason, 'unverified_return_status_blocked');
+    assert.equal(retBlocked.mutationAttempted, false);
+    assert.equal(maintLiveCalls.some((c) => c.url === MAINT_ENDPOINTS.returnFinalStatus), false);
+
+    // Allowed same-status info update + verified readback
+    const infoOk = await updateMaintenanceTicketInfoAndStatus({
+      contract: 'SGN777888',
+      expectedContract: 'SGN777888',
+      objId: 777888,
+      supId: 5501,
+      accountModify: 'demo.ktv',
+      finalStatus: 10,
+      urgentType: 0,
+      nonSetHiFpt: 0,
+      reasonInCable: 0,
+      reasonMyBao: 0,
+      link1: 'https://example.invalid/link1',
+      link2: '',
+      lengthLink: 5,
+    });
+    assert.equal(infoOk.status, 'ok');
+    assert.equal(infoOk.outcome, 'succeeded');
+    assert.equal(infoOk.verification, 'readback_matched');
+
+    // Stateful note add + readback
+    const noteOk = await addMaintenanceDiscussion({
+      objId: 777888,
+      supId: 5501,
+      contract: 'SGN777888',
+      expectedContract: 'SGN777888',
+      logonUser: 'demo.ktv',
+      newDescription: 'Đã đổi Camera & chuyển Cloud',
+    });
+    assert.equal(noteOk.status, 'ok');
+    assert.equal(noteOk.outcome, 'succeeded');
+    assert.equal(noteOk.verification, 'readback_matched');
   } finally {
     if (hadGmXhr26) {
       globalThis.GM_xmlhttpRequest = prevGmXhr26;
@@ -7425,6 +7551,389 @@ async function runTests() {
   );
   console.log('   OK: FOX-ERP Phiếu bảo trì & Chuyển Cloud Camera tests passed.');
 
+  console.log('27. Running QA Audit Regression Tests (RI-01..RI-07 & C01..C03)...');
+
+  // 27a. RI-01: Port contract mismatch, multi-ID ambiguity, no fallthrough to LoadData, write guard
+  const prevGm27 = globalThis.GM_xmlhttpRequest;
+  const hadGm27 = Object.prototype.hasOwnProperty.call(globalThis, 'GM_xmlhttpRequest');
+  try {
+    let calledLoadData = false;
+    let calledUpdateContract = false;
+    globalThis.GM_xmlhttpRequest = (opts) => {
+      if (opts.url.startsWith(PORT_ENDPOINTS.locations) || opts.url.startsWith(PORT_ENDPOINTS.branches)) {
+        opts.onload({ status: 200, responseText: JSON.stringify([{ Value: '1', Text: 'Demo' }]), finalUrl: opts.url, responseHeaders: '' });
+        return;
+      }
+      if (opts.url.startsWith(PORT_ENDPOINTS.search)) {
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify([{ ID: 77, ContractName: 'DEMO000222', CusName: 'Demo' }]),
+          finalUrl: opts.url,
+          responseHeaders: '',
+        });
+        return;
+      }
+      if (opts.url.startsWith(PORT_ENDPOINTS.loadData)) {
+        calledLoadData = true;
+      }
+      if (opts.url.startsWith(PORT_ENDPOINTS.updateContract)) {
+        calledUpdateContract = true;
+      }
+      opts.onload({ status: 500, responseText: 'Unexpected endpoint', finalUrl: opts.url, responseHeaders: '' });
+    };
+
+    const mismatchPortCtx = await fetchPortContractContext('DEMO000111', { forceRefresh: true });
+    assert.equal(mismatchPortCtx.status, 'contract_mismatch');
+    assert.equal(calledLoadData, false, 'Port search mismatch must never fall through to LoadData');
+
+    const blockedRelease1 = await runPortAction('release_port', 'DEMO000111', {
+      detail: mismatchPortCtx.detail,
+    });
+    assert.equal(blockedRelease1.status, 'contract_mismatch');
+    assert.equal(calledUpdateContract, false, 'Port release must not POST when context mismatched');
+
+    const blockedRelease2 = await runPortAction('release_port', 'DEMO000111', {
+      detail: { id: '77', contractName: 'DEMO000222' },
+    });
+    assert.equal(blockedRelease2.status, 'contract_mismatch');
+    assert.equal(calledUpdateContract, false, 'Port release must block explicit wrong detail.contractName');
+
+    const blockedAssign = await runPortAction('assign_port', 'DEMO000111', {
+      portID: '1',
+      port: 'P01',
+      deviceName: 'DEMO-SPL-01',
+      location: '1',
+      branch: '1',
+      recordMode: 'existing',
+      detail: { id: '77', contractName: 'DEMO000222' },
+    });
+    assert.equal(blockedAssign.status, 'contract_mismatch');
+    assert.equal(calledUpdateContract, false);
+
+    assert.equal(
+      validatePortWriteContext('DEMO000111', 'release_port', {
+        detail: { id: '77', contractName: 'DEMO000222' },
+      }).status,
+      'contract_mismatch'
+    );
+
+    // Timeout on Port write -> unknown + mutationAttempted
+    globalThis.GM_xmlhttpRequest = (opts) => {
+      if (opts.url.startsWith(PORT_ENDPOINTS.updateContract)) {
+        opts.ontimeout && opts.ontimeout({});
+        return;
+      }
+      opts.onload({ status: 200, responseText: '[]', finalUrl: opts.url, responseHeaders: '' });
+    };
+    const portTimeoutRes = await runPortAction('release_port', 'DEMO000111', {
+      detail: { id: '9101', contractName: 'DEMO000111', typeContract: '3' },
+    });
+    assert.equal(portTimeoutRes.status, 'unknown');
+    assert.equal(portTimeoutRes.outcome, 'unknown');
+    assert.equal(portTimeoutRes.mutationAttempted, true);
+    assert.equal(portTimeoutRes.verification, 'timeout_recheck_required');
+  } finally {
+    if (hadGm27) {
+      globalThis.GM_xmlhttpRequest = prevGm27;
+    } else {
+      delete globalThis.GM_xmlhttpRequest;
+    }
+  }
+
+  // 27b. RI-01: Radius, Inside, Deployment, Maintenance context & ID guards
+  const radMismatch = parseRadiusLookupResponse(
+    JSON.stringify({
+      error_code: 0,
+      status: 'Success',
+      data: [{ objID: 900111, contract: 'DEMO000222', statusNAT: '1', statusIPv6: 1 }],
+    }),
+    200,
+    'DEMO000111'
+  );
+  assert.equal(radMismatch.ok, false);
+  assert.equal(radMismatch.contractMismatch, true);
+
+  const radMultiObjId = parseRadiusLookupResponse(
+    JSON.stringify({
+      error_code: 0,
+      status: 'Success',
+      data: [
+        { objID: 900111, contract: 'DEMO000111' },
+        { objID: 900222, contract: 'DEMO000111' },
+      ],
+    }),
+    200,
+    'DEMO000111'
+  );
+  assert.equal(radMultiObjId.ok, false);
+  assert.equal(radMultiObjId.ambiguous, true);
+  assert.equal(
+    validateRadiusWriteContext('DEMO000111', { objID: 900111, contract: 'DEMO000222' }).status,
+    'contract_mismatch'
+  );
+
+  assert.equal(
+    pickExactInsideDetailRow(
+      { data: [{ ID: 55, Contract: 'DEMO000222' }] },
+      'DEMO000111'
+    ).status,
+    'contract_mismatch'
+  );
+  assert.equal(
+    pickExactInsideDetailRow(
+      {
+        data: [
+          { ID: 55, Contract: 'DEMO000111' },
+          { ID: 56, Contract: 'DEMO000111' },
+        ],
+      },
+      'DEMO000111'
+    ).status,
+    'ambiguous_multiple_records'
+  );
+
+  // Deployment & Maintenance live write missing-ID and mismatch guards
+  const prevGm27b = globalThis.GM_xmlhttpRequest;
+  const hadGm27b = Object.prototype.hasOwnProperty.call(globalThis, 'GM_xmlhttpRequest');
+  try {
+    let foxOrMaintPosted = false;
+    globalThis.GM_xmlhttpRequest = (opts) => {
+      foxOrMaintPosted = true;
+      opts.onload({ status: 200, responseText: '{}', finalUrl: opts.url, responseHeaders: '' });
+    };
+    const depMissingId = await clearDeploymentTicketMac({ objId: 0, supId: 100 });
+    assert.equal(depMissingId.status, 'error');
+    assert.equal(depMissingId.reason, 'missing_objid');
+
+    const depContractMismatch = await syncDeploymentOnline({
+      objId: 100,
+      supId: 200,
+      contract: 'DEMO000222',
+      expectedContract: 'DEMO000111',
+    });
+    assert.equal(depContractMismatch.status, 'contract_mismatch');
+
+    const maintMissingId = await addMaintenanceDiscussion({
+      objId: 0,
+      supId: 200,
+      newDescription: 'Test guard',
+    });
+    assert.equal(maintMissingId.status, 'error');
+    assert.equal(maintMissingId.reason, 'missing_objid');
+
+    const maintContractMismatch = await updateMaintenanceTicketInfoAndStatus({
+      objId: 100,
+      supId: 200,
+      contract: 'DEMO000222',
+      expectedContract: 'DEMO000111',
+    });
+    assert.equal(maintContractMismatch.status, 'contract_mismatch');
+    assert.equal(foxOrMaintPosted, false, 'Guarded Deployment/Maint writes must block before HTTP POST');
+  } finally {
+    if (hadGm27b) {
+      globalThis.GM_xmlhttpRequest = prevGm27b;
+    } else {
+      delete globalThis.GM_xmlhttpRequest;
+    }
+  }
+
+  // 27c. RI-02 & C03: False-success negation blocking + unknown semantics + benign phrases
+  for (const negText of [
+    'Không thành công',
+    'Chưa thành công',
+    'Cập nhật không thành công',
+    'Permission denied',
+    JSON.stringify({ success: false, message: 'Rejected' }),
+  ]) {
+    const rPort = parsePortMutationResponse(negText, 'Thu hồi Port', 'DEMO000123');
+    assert.equal(rPort.status, 'error', `Port parser must reject: ${negText}`);
+    assert.equal(rPort.outcome, 'failed');
+
+    const rInside = parseInsideMutationResponse({
+      actionLabel: 'Kill Session',
+      contractId: 'DEMO000123',
+      httpStatus: 200,
+      responseText: negText,
+    });
+    assert.equal(rInside.status, 'error', `Inside parser must reject: ${negText}`);
+    assert.equal(rInside.outcome, 'failed');
+  }
+
+  // Ambiguous / empty mutation responses -> status: 'unknown', outcome: 'unknown', mutationAttempted: true
+  assert.equal(parsePortMutationResponse('', 'Thu hồi Port', 'DEMO000123').status, 'unknown');
+  assert.equal(parsePortMutationResponse('OK', 'Thu hồi Port', 'DEMO000123').status, 'unknown');
+  assert.equal(
+    parsePortMutationResponse(JSON.stringify({ note: 'received' }), 'Thu hồi Port', 'DEMO000123').outcome,
+    'unknown'
+  );
+  assert.equal(parseRadiusChangeResponse('', 200).unknown, true);
+  assert.equal(parseRadiusChangeResponse('OK', 200).unknown, true);
+  assert.equal(parseRadiusChangeResponse('Không thành công', 200).ok, false);
+  assert.equal(
+    parseInsideMutationResponse({
+      actionLabel: 'Kill Session',
+      contractId: 'DEMO000123',
+      httpStatus: 200,
+      responseText: '',
+    }).status,
+    'unknown'
+  );
+  assert.equal(
+    parseReplaceMacBoxResponse({
+      contractId: 'DEMO000123',
+      httpStatus: 200,
+      responseText: JSON.stringify({ note: 'ambiguous' }),
+    }).status,
+    'unknown'
+  );
+  assert.equal(
+    parseClearSerialResponse({
+      oltId: '101',
+      portsCsv: '1',
+      httpStatus: 200,
+      responseText: '',
+    }).status,
+    'unknown'
+  );
+  assert.equal(parseByPassInsertResponse('"Lưu không thành công"', 'DEMO000123').status, 'error');
+
+  // Benign confirmed phrases remain succeeded/ok
+  const benignPortArr = parsePortMutationResponse(
+    JSON.stringify(['1', 'Cập nhật thành công (không có lỗi)']),
+    'Đổi Port',
+    'DEMO000123'
+  );
+  assert.equal(benignPortArr.status, 'ok');
+  assert.equal(benignPortArr.outcome, 'succeeded');
+
+  // 27d. RI-04: Canary PII / grant redaction in payloads, headers, inline scripts, buildScanReport
+  const freeTextPii =
+    'Lien he demo.person@example.invalid hoac 0900000000 CCCD 079099000123 Bearer abc.def.ghi JWT eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJkZW1vIn0.signatureVal';
+  const redactedObj = redactPayload({ description: freeTextPii, custom_grant: 'SECRET_CUSTOM_GRANT' }, 'DEMO000123');
+  assert.equal(redactedObj.custom_grant, '[REDACTED]');
+  assert.ok(!redactedObj.description.includes('demo.person@example.invalid'));
+  assert.ok(!redactedObj.description.includes('0900000000'));
+  assert.ok(!redactedObj.description.includes('abc.def.ghi'));
+
+  const redactedHdr = redactHeaders({
+    'x-resource-grant': 'SECRET_HDR_GRANT',
+    Authorization: 'Bearer SECRET_HDR_AUTH',
+    'X-Safe-Info': 'mailto demo.person@example.invalid',
+  });
+  assert.equal(redactedHdr['x-resource-grant'], undefined);
+  assert.equal(redactedHdr.Authorization, undefined);
+  assert.ok(!redactedHdr['X-Safe-Info'].includes('demo.person@example.invalid'));
+
+  const sanitizedScripts = extractInlineScriptsSanitized(
+    '<script>const headers={"x-resource-grant":"FAKE_GRANT_DO_NOT_USE","Authorization":"Bearer CANARY_JWT"};</script>'
+  );
+  assert.ok(!JSON.stringify(sanitizedScripts).includes('FAKE_GRANT_DO_NOT_USE'));
+  assert.ok(!JSON.stringify(sanitizedScripts).includes('CANARY_JWT'));
+
+  const scanJsonStr = buildScanReport({
+    portalId: 'inside',
+    contractId: 'DEMO000123',
+    domSnapshot: { note: 'Khach demo@example.invalid SĐT 0900000123' },
+    deepScan: { nested: { 'x-resource-grant': 'CANARY_GRANT_VALUE' } },
+  });
+  assert.ok(!scanJsonStr.includes('demo@example.invalid'));
+  assert.ok(!scanJsonStr.includes('0900000123'));
+  assert.ok(!scanJsonStr.includes('CANARY_GRANT_VALUE'));
+
+  // 27e. RI-06: Stale Port POP cascade + modal close/reopen confirmGeneration guard in VM
+  const appSource = fs.readFileSync(path.join(ROOT_DIR, 'src/ui/app.js'), 'utf8');
+  const popStart = appSource.indexOf('  async function loadPortPopsForModal(');
+  const popEnd = appSource.indexOf('  async function loadPortBranchesForModal(', popStart);
+  assert.ok(popStart >= 0 && popEnd > popStart, 'loadPortPopsForModal must remain directly before loadPortBranchesForModal');
+  const popPending = new Map();
+  const vmState = { confirmAction: { id: 'assign_port' }, confirmGeneration: 1 };
+  const vmCtx = vm.createContext({
+    state: vmState,
+    renderConfirm: () => {},
+    loadPortConboxesForModal: () => {},
+    fetchPortPops: (location, branch) =>
+      new Promise((resolve) => popPending.set(`${location}:${branch}:${popPending.size}`, resolve)),
+  });
+  vm.runInContext(
+    `${appSource.slice(popStart, popEnd)}\nglobalThis.invokePop = loadPortPopsForModal;`,
+    vmCtx
+  );
+  const reqA = vmCtx.invokePop('LOC-A', 'BRANCH-A');
+  const reqB = vmCtx.invokePop('LOC-B', 'BRANCH-B');
+  popPending.get('LOC-B:BRANCH-B:1')({ status: 'ok', pops: [{ value: 'POP-B1' }] });
+  await reqB;
+  popPending.get('LOC-A:BRANCH-A:0')({ status: 'ok', pops: [{ value: 'POP-A1' }] });
+  await reqA;
+  assert.equal(vmState.portBranchId, 'BRANCH-B');
+  assert.equal(vmState.portPops[0]?.value, 'POP-B1');
+
+  // Reopen modal increments confirmGeneration -> invalidates previous in-flight response even for same branch
+  const reqC = vmCtx.invokePop('LOC-C', 'BRANCH-C');
+  vmState.confirmGeneration = 2;
+  vmState.portPops = [];
+  popPending.get('LOC-C:BRANCH-C:2')({ status: 'ok', pops: [{ value: 'POP-C1' }] });
+  await reqC;
+  assert.equal(vmState.portPops.length, 0, 'Closed/reopened modal must ignore previous generation POP response');
+
+  assert.ok(appSource.includes("res.status === 'unknown'"), 'app.js must handle unknown result tone cleanly');
+  assert.ok(appSource.includes("res.status === 'contract_mismatch'"), 'app.js must handle contract_mismatch title cleanly');
+  assert.ok(appSource.includes('!releaseContractOk') && appSource.includes('!assignContractOk') && appSource.includes('!radiusContractOk'), 'app.js must disable writes on contract mismatch');
+
+  // 27f. RI-03 & RI-07: Native per-hop redirect policy + Android workflow checks
+  const ktPolicy = fs.readFileSync(path.join(ROOT_DIR, 'android/app/src/main/java/com/remoteinside/app/PortalRedirectPolicy.kt'), 'utf8');
+  const ktMain = fs.readFileSync(path.join(ROOT_DIR, 'android/app/src/main/java/com/remoteinside/app/MainActivity.kt'), 'utf8');
+  const ktTest = fs.readFileSync(path.join(ROOT_DIR, 'android/app/src/test/java/com/remoteinside/app/PortalRedirectPolicyTest.kt'), 'utf8');
+  const gradleKts = fs.readFileSync(path.join(ROOT_DIR, 'android/app/build.gradle.kts'), 'utf8');
+  assert.ok(ktPolicy.includes('REDIRECT_HOST_BLOCKED') && ktPolicy.includes('CROSS_ORIGIN_REDIRECT_BODY_BLOCKED'));
+  assert.ok(ktMain.includes('PortalRedirectPolicy.evaluateRedirect') && ktMain.includes('PortalRedirectPolicy.isAllowedRedirectHost'));
+  assert.ok(ktTest.includes('HttpServer') && gradleKts.includes('junit:4.13.2'));
+
+  const swiftPolicy = fs.readFileSync(path.join(ROOT_DIR, 'ios/RemoteInside/Sources/PortalPolicy.swift'), 'utf8');
+  const swiftHttp = fs.readFileSync(path.join(ROOT_DIR, 'ios/RemoteInside/Sources/PortalHttpClient.swift'), 'utf8');
+  const swiftTest = fs.readFileSync(path.join(ROOT_DIR, 'ios/RemoteInsideTests/PortalHttpClientRedirectTests.swift'), 'utf8');
+  const iosYml = fs.readFileSync(path.join(ROOT_DIR, 'ios/project.yml'), 'utf8');
+  assert.ok(swiftPolicy.includes('REDIRECT_HOST_BLOCKED') && swiftPolicy.includes('CROSS_ORIGIN_REDIRECT_BODY_BLOCKED'));
+  assert.ok(swiftHttp.includes('PortalPolicy.evaluateRedirect') && swiftHttp.includes('PortalPolicy.isAllowedRedirectHost'));
+  assert.ok(swiftTest.includes('MockRedirectURLProtocol'));
+  assert.ok(iosYml.includes(`MARKETING_VERSION: "${expectedVersion}"`) && iosYml.includes('RemoteInsideTests'));
+
+  const androidYml = fs.readFileSync(path.join(ROOT_DIR, '.github/workflows/android-apk.yml'), 'utf8');
+  assert.ok(androidYml.includes('testDebugUnitTest'));
+  assert.ok(androidYml.includes('CN=Android Debug'));
+  assert.ok(androidYml.includes('EXPECTED_CERT_SHA256'));
+  assert.ok(androidYml.includes('-debug.apk'));
+  assert.ok(androidYml.includes("if: steps.signing.outputs.signed == 'true'"));
+
+  // 27g. C01, C02/RI-05 & C03 Handoff specs + synthetic fixtures verification
+  const c01Cases = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'docs/handoff/fixtures/c01/v1/cases.json'), 'utf8'));
+  const camCases = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'docs/handoff/fixtures/camera/v1/cases.json'), 'utf8'));
+  assert.equal(c01Cases.syntheticOnly, true);
+  assert.ok(Array.isArray(c01Cases.cases) && c01Cases.cases.length >= 6);
+  assert.equal(camCases.syntheticOnly, true);
+  assert.equal(camCases.cases.length, 6);
+  assert.equal(camCases.unverifiedBackendRules.length, 3);
+  for (const fxCase of camCases.cases) {
+    const val = validateMaintenanceMaterials({
+      objId: fxCase.input.objId,
+      supId: fxCase.input.supId,
+      locationId: fxCase.input.locationId || 0,
+      logonUser: fxCase.input.logonUser || '',
+      lstUse: fxCase.input.lstUse,
+      lstReturn: fxCase.input.lstReturn,
+    });
+    assert.equal(val.valid, fxCase.expected.valid, `Camera fixture ${fxCase.id} valid mismatch`);
+    if (fxCase.expected.cloudStatusCode) {
+      const cloud = evaluateMaintenanceCameraCloud(fxCase.input.lstUse, fxCase.input.lstReturn);
+      assert.equal(cloud.statusCode, fxCase.expected.cloudStatusCode, `Camera fixture ${fxCase.id} statusCode mismatch`);
+    }
+  }
+  assert.ok(fs.existsSync(path.join(ROOT_DIR, 'docs/handoff/c01-contract-matching-v1.md')));
+  assert.ok(fs.existsSync(path.join(ROOT_DIR, 'docs/handoff/camera-contract-v1.md')));
+  assert.ok(fs.existsSync(path.join(ROOT_DIR, 'docs/handoff/c03-outcome-mapping-v1.md')));
+  console.log('   OK: QA Audit Regression Tests (RI-01..RI-07 & C01..C03) passed.');
+
+  await runTicketSafetyTests();
+  await runTicketUiSafetyTests();
   console.log('\nALL VERIFICATION CHECKS PASSED!');
 }
 

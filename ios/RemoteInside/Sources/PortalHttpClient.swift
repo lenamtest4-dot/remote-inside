@@ -24,13 +24,27 @@ final class PortalHttpClient {
 
     private let redirectDelegate = NoRedirectDelegate()
     private let session: URLSession
+    private let allowLoopbackForTest: Bool
+    private let cookieFetcher: (() async -> [HTTPCookie])?
+    private let cookiePersister: (([HTTPCookie]) async -> Void)?
 
-    init() {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpCookieStorage = nil
-        config.httpShouldSetCookies = false
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.urlCache = nil
+    init(
+        sessionConfiguration: URLSessionConfiguration? = nil,
+        allowLoopbackForTest: Bool = false,
+        cookieFetcher: (() async -> [HTTPCookie])? = nil,
+        cookiePersister: (([HTTPCookie]) async -> Void)? = nil
+    ) {
+        let config = sessionConfiguration ?? {
+            let ephemeral = URLSessionConfiguration.ephemeral
+            ephemeral.httpCookieStorage = nil
+            ephemeral.httpShouldSetCookies = false
+            ephemeral.requestCachePolicy = .reloadIgnoringLocalCacheData
+            ephemeral.urlCache = nil
+            return ephemeral
+        }()
+        self.allowLoopbackForTest = allowLoopbackForTest
+        self.cookieFetcher = cookieFetcher
+        self.cookiePersister = cookiePersister
         session = URLSession(configuration: config, delegate: redirectDelegate, delegateQueue: nil)
     }
 
@@ -57,7 +71,7 @@ final class PortalHttpClient {
         guard let initialUri = URL(string: initialUrl),
               let initialScheme = initialUri.scheme?.lowercased(),
               initialScheme == "http" || initialScheme == "https",
-              PortalPolicy.isAllowedPortalHost(initialUri.host)
+              PortalPolicy.isAllowedPortalHost(initialUri.host, allowLoopbackForTest: allowLoopbackForTest)
         else {
             return [
                 "ok": false,
@@ -70,15 +84,24 @@ final class PortalHttpClient {
         }
 
         var workingCookies = await fetchAllCookies()
+        var crossedOrigin = false
 
         do {
             var hop = 0
             while hop <= Self.maxRedirects {
                 guard let hopUrl = URL(string: currentUrl),
                       let hopScheme = hopUrl.scheme?.lowercased(),
-                      hopScheme == "http" || hopScheme == "https"
+                      hopScheme == "http" || hopScheme == "https",
+                      PortalPolicy.isAllowedRedirectHost(hopUrl.host, allowLoopbackForTest: allowLoopbackForTest)
                 else {
-                    throw NSError(domain: "PortalHttpClient", code: -1)
+                    return [
+                        "ok": false,
+                        "status": 0,
+                        "finalUrl": currentUrl,
+                        "responseText": "",
+                        "responseHeaders": "",
+                        "error": "REDIRECT_HOST_BLOCKED"
+                    ]
                 }
 
                 var req = URLRequest(
@@ -89,16 +112,12 @@ final class PortalHttpClient {
                 req.httpMethod = currentMethod
                 req.httpShouldHandleCookies = false
 
+                let safeHeaders = PortalPolicy.filterRequestHeaders(headerDict, crossOrigin: crossedOrigin)
                 var hasUserAgent = false
-                for (key, rawVal) in headerDict {
-                    let lower = key.lowercased()
-                    if lower == "cookie" || lower == "content-length" || lower == "host" {
-                        continue
-                    }
-                    if lower == "user-agent" {
+                for (key, valStr) in safeHeaders {
+                    if key.lowercased() == "user-agent" {
                         hasUserAgent = true
                     }
-                    let valStr = String(describing: rawVal)
                     req.setValue(valStr, forHTTPHeaderField: key)
                 }
 
@@ -111,7 +130,8 @@ final class PortalHttpClient {
                     req.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
                 }
 
-                if useRadiusBearer,
+                if !crossedOrigin,
+                   useRadiusBearer,
                    let hostLower = hopUrl.host?.lowercased(),
                    hostLower == "radius-apigateway.fpt.net"
                 {
@@ -160,15 +180,32 @@ final class PortalHttpClient {
                    let location = httpRes.value(forHTTPHeaderField: "Location")?
                        .trimmingCharacters(in: .whitespacesAndNewlines),
                    !location.isEmpty,
-                   hop < Self.maxRedirects,
-                   let resolved = URL(string: location, relativeTo: hopUrl)?.absoluteURL
+                   hop < Self.maxRedirects
                 {
-                    currentUrl = resolved.absoluteString
-                    if (statusCode == 301 || statusCode == 302 || statusCode == 303),
-                       currentMethod != "GET",
-                       currentMethod != "HEAD"
-                    {
-                        currentMethod = "GET"
+                    let decision = PortalPolicy.evaluateRedirect(
+                        currentUrl: hopUrl,
+                        locationHeader: location,
+                        statusCode: statusCode,
+                        currentMethod: currentMethod,
+                        hasBody: !(currentBody ?? "").isEmpty,
+                        allowLoopbackForTest: allowLoopbackForTest
+                    )
+                    if !decision.allowed {
+                        return [
+                            "ok": false,
+                            "status": 0,
+                            "finalUrl": decision.resolvedUrl.isEmpty ? currentUrl : decision.resolvedUrl,
+                            "responseText": "",
+                            "responseHeaders": "",
+                            "error": decision.errorCode.isEmpty ? "REDIRECT_BLOCKED" : decision.errorCode
+                        ]
+                    }
+                    if decision.crossOrigin {
+                        crossedOrigin = true
+                    }
+                    currentUrl = decision.resolvedUrl
+                    currentMethod = decision.nextMethod
+                    if !decision.keepBody {
                         currentBody = nil
                     }
                     hop += 1
@@ -236,8 +273,15 @@ final class PortalHttpClient {
         }
     }
 
-    @MainActor
     private func fetchAllCookies() async -> [HTTPCookie] {
+        if let cookieFetcher = cookieFetcher {
+            return await cookieFetcher()
+        }
+        return await fetchCookiesFromWebKit()
+    }
+
+    @MainActor
+    private func fetchCookiesFromWebKit() async -> [HTTPCookie] {
         let cookieStore = WKWebsiteDataStore.default().httpCookieStore
         return await withCheckedContinuation { continuation in
             cookieStore.getAllCookies { cookies in
@@ -246,8 +290,16 @@ final class PortalHttpClient {
         }
     }
 
-    @MainActor
     private func persistCookies(_ cookies: [HTTPCookie]) async {
+        if let cookiePersister = cookiePersister {
+            await cookiePersister(cookies)
+            return
+        }
+        await persistCookiesToWebKit(cookies)
+    }
+
+    @MainActor
+    private func persistCookiesToWebKit(_ cookies: [HTTPCookie]) async {
         let cookieStore = WKWebsiteDataStore.default().httpCookieStore
         for cookie in cookies {
             await withCheckedContinuation { continuation in

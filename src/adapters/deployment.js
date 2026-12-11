@@ -5,6 +5,20 @@
 
 import { normalizeContractId } from '../config/portals.js';
 import {
+  ticketSafetyBuildBlockedResult,
+  ticketSafetyBuildUnknownResult,
+  ticketSafetyClassifySelectedId,
+  ticketSafetyEvaluateReadEnvelope,
+  ticketSafetyEvaluateWriteAck,
+  ticketSafetyHandleHttpWriteFailure,
+  ticketSafetyIsPositiveSafeInt,
+  ticketSafetyNormalizeOperatingInfo,
+  ticketSafetyParseStrictInt,
+  ticketSafetyRunBeforeDispatch,
+  ticketSafetySanitizeServerMessage,
+  ticketSafetyValidateWriteContext,
+} from '../core/ticket-safety.js';
+import {
   canWarmPortalSession,
   detectIamRedirect,
   isUserscriptEnv,
@@ -35,7 +49,45 @@ export const DEPLOYMENT_ENDPOINTS = {
   getPartnerData: 'https://fox-erp.fpt.net/app/tkbt/tk/api/assignment/get-partner-data',
   reAssignEmployee: 'https://fox-erp.fpt.net/app/tkbt/tk/api/assignment/re-assign-employee',
   getAssignmentEmp: 'https://fox-erp.fpt.net/app/tkbt/tk/api/assignment/get-assignment-emp',
+  getAttributeInfo: 'https://fox-erp.fpt.net/app/tkbt/tk/api/ticket/get-attribute-info',
+  getHistoryAppointment: 'https://fox-erp.fpt.net/app/tkbt/tk/api/assignment/get-history-appointment',
+  getHistoryInOut: 'https://fox-erp.fpt.net/app/tkbt/tk/api/assignment/get-history-in-out',
+  getEquipmentHistory: 'https://fox-erp.fpt.net/app/tkbt/tk/api/equipment/get-equipment-history',
+  getEquipmentDebtMac: 'https://fox-erp.fpt.net/app/tkbt/tk/api/equipment/get-equipment-debt-mac',
+  getDebtEquipmentInfo: 'https://fox-erp.fpt.net/app/tkbt/tk/api/equipment/get-debt-equipment-info',
+  getHistoryActivity: 'https://fox-erp.fpt.net/app/tkbt/tk/api/ticket/get-history-activity',
+  getTicketDiscussion: 'https://fox-erp.fpt.net/app/tkbt/tk/api/discussion/get-ticket-discussion',
+  getHistoryReturnResult: 'https://fox-erp.fpt.net/app/tkbt/tk/api/cancel/get-history-return-result',
+  getEquipmentReimbursement: 'https://fox-erp.fpt.net/app/tkbt/tk/api/equipment/get-equipment-reimbursement',
+  getOperatingInfo: 'https://fox-erp.fpt.net/app/tkbt/tk/api/assignment/get-operating-info',
 };
+
+export const DEPLOYMENT_TICKET_STATUS = {
+  NOT_CREATED: 100,
+  UNASSIGNED: 99,
+  ASSIGNED: 98,
+  RECEIVED: 97,
+  IN_TRANSIT: 96,
+  PROCESSING: 0,
+  FOLLOWING: 5,
+  COMPLETED: 1,
+  PENDING_VERIFICATION: -1,
+  CANCELLED: -2,
+  DELETED: -3,
+};
+
+export const DEPLOYMENT_ORDER_STATUS = {
+  NORMAL: 0,
+  CANCELLED: -1,
+  PENDING_CANCEL: 2,
+};
+
+export const DEPLOYMENT_REQUEST_FROM = {
+  DEFAULT: 1,
+  INSIDE: 100,
+};
+
+export const DEPLOYMENT_HISTORY_TYPE_ID = 1;
 
 export const DEPLOYMENT_EQUIPMENT_TYPE = {
   DEPLOY: 1,
@@ -254,13 +306,16 @@ function formatDeploymentAppointment(ticketObj) {
 }
 
 export function normalizeTicketSummary(contractData, selectedSupId = 0) {
-  const src = contractData && typeof contractData === 'object' ? contractData : {};
+  const src = contractData && typeof contractData === 'object' && !Array.isArray(contractData) ? contractData : {};
   const contract = String(src.Contract || '').trim();
   const dataFilter = Array.isArray(src.DataFilter) ? src.DataFilter : [];
-  const rawTickets = Array.isArray(src.SupportInfInfo) ? src.SupportInfInfo : [];
+  const rawTickets = Array.isArray(src.SupportInfInfo)
+    ? src.SupportInfInfo.filter((t) => t && typeof t === 'object' && !Array.isArray(t))
+    : [];
 
   const tickets = rawTickets.map((t) => {
-    const supId = Number(t.SupId ?? 0);
+    const parsedSupId = ticketSafetyParseStrictInt(t && t.SupId);
+    const supId = parsedSupId !== null && parsedSupId > 0 ? parsedSupId : 0;
     const assignList = Array.isArray(t.AssignEmpInfo) ? t.AssignEmpInfo : [];
     const mainRaw = assignList.find((e) => Number(e && e.EmpStatus) === 1) || null;
     const supportRaws = assignList.filter((e) => Number(e && e.EmpStatus) === 2);
@@ -308,18 +363,62 @@ export function normalizeTicketSummary(contractData, selectedSupId = 0) {
       ordersCount: Array.isArray(t.OrdersInfo) ? t.OrdersInfo.length : 0,
       appointmentDate: formatDeploymentAppointment(t),
       depTypeDesc: String(t.CustypeDesc || t.DepTypeDesc || t.TypeDesc || '').trim(),
+      isKtc: status === DEPLOYMENT_TICKET_STATUS.NOT_CREATED,
+      createDate: String(t.CreateDate || '').trim(),
+      description: String(t.Description || '').trim(),
+      descriptionMoOmni: String(t.DescriptionMoOmni || '').trim(),
+      isConfirmDigiDocument: Boolean(t.IsConfirmDigiDocument),
+      isCitizenId: Boolean(t.IsCitizenId),
+      isUploadedCitizenId: Boolean(t.IsUploadedCitizenId),
+      isVip247: Boolean(t.IsVIP247),
+      isTicketOtherBacklogs: Boolean(t.IsTicketOtherBacklogs),
+      isFakeGroupPoints: Boolean(t.IsFakeGroupPoints),
+      isUrgentServiceRequest: Boolean(t.IsUrgentServiceRequest),
+      originGroupPoints: String(t.OrginGroupPoints || '').trim(),
+      ordersInfo: (Array.isArray(t.OrdersInfo) ? t.OrdersInfo : [])
+        .filter((o) => o && typeof o === 'object')
+        .map((o) => ({
+          orderId: Number(o.OrderId ?? 0),
+          orderCode: String(o.OrderCode || '').trim(),
+          regId: Number(o.RegId ?? 0),
+          regCode: String(o.RegCode || '').trim(),
+          orderStatus: Number(o.OrderStatus ?? 0),
+          cusTypeName: String(o.CusTypeName || '').trim(),
+          createDate: String(o.CreateDate || '').trim(),
+          createBy: String(o.CreateBy || '').trim(),
+          requestName: String(o.RequestName || '').trim(),
+          serviceInfos: (Array.isArray(o.ServiceInfos) ? o.ServiceInfos : [])
+            .filter((sv) => sv && typeof sv === 'object')
+            .map((sv) => ({
+              serviceId: Number(sv.ServiceId ?? 0),
+              serviceName: String(sv.ServiceName || sv.Name || '').trim(),
+              serviceStatus: Number(sv.ServiceStatus ?? 0),
+              typeSaleName: String(sv.TypeSaleName || '').trim(),
+              packages: (Array.isArray(sv.ServicePackageInfos) ? sv.ServicePackageInfos : [])
+                .filter((pkg) => pkg && typeof pkg === 'object')
+                .map((pkg) => ({
+                  packageName: String(pkg.PackageName || '').trim(),
+                  packageQuantity: Number(pkg.PackageQuantity ?? 0),
+                })),
+            })),
+        })),
     };
   });
 
-  const targetSupId = Number(selectedSupId || 0);
-  const ticket =
-    (targetSupId > 0 ? tickets.find((t) => t.supId === targetSupId) : null) ||
-    tickets.find((t) => t.flag === 1) ||
-    tickets[0] ||
-    null;
+  const sel = ticketSafetyClassifySelectedId(selectedSupId);
+  let ticket = null;
+  if (sel.hasSelection) {
+    if (sel.valid) {
+      const matched = tickets.filter((t) => t && t.supId === sel.value);
+      ticket = matched.length === 1 ? matched[0] : null;
+    }
+  } else {
+    ticket = tickets.find((t) => t.flag === 1) || tickets[0] || null;
+  }
 
+  const parsedObjId = ticketSafetyParseStrictInt(src.ObjId);
   return {
-    objId: Number(src.ObjId ?? 0),
+    objId: parsedObjId !== null && parsedObjId > 0 ? parsedObjId : 0,
     contract,
     locationId: Number(src.LocationId ?? 0),
     fullName: String(src.FullName || '').trim(),
@@ -339,7 +438,9 @@ export function normalizeTicketSummary(contractData, selectedSupId = 0) {
 }
 
 export function normalizeEquipmentList(rows) {
-  const list = Array.isArray(rows) ? rows : [];
+  const list = Array.isArray(rows)
+    ? rows.filter((r) => r && typeof r === 'object' && !Array.isArray(r))
+    : [];
   const mapped = list.map((r) => {
     const typeId = Number(r.TypeId ?? 0);
     const mac = String(r.Mac || '').trim();
@@ -361,6 +462,12 @@ export function normalizeEquipmentList(rows) {
       functionName: String(r.FunctionName || '').trim(),
       serviceName: String(r.ServiceName || '').trim(),
       policy: String(r.Policy || '').trim(),
+      tranId: Number(r.TranId ?? 0),
+      serviceId: Number(r.ServiceId ?? 0),
+      unitName: String(r.UnitName || '').trim(),
+      policyName: String(r.PolicyName || r.Policy || '').trim(),
+      orderCode: String(r.OrderCode || '').trim(),
+      regCode: String(r.RegCode || '').trim(),
     };
   });
 
@@ -373,6 +480,67 @@ export function normalizeEquipmentList(rows) {
   const macCount = mapped.filter((item) => !item.isRevoke && item.isMac && item.mac).length;
 
   return { importItems, revokeItems, macCount };
+}
+
+/**
+ * Tổng hợp bảng 10 cột Thông tin dịch vụ theo đúng logic OrdersInfo/ServiceInfos + EquipmentImport của FOX-ERP.
+ */
+export function buildDeploymentServiceRows(ticket, equipmentImportItems = []) {
+  if (!ticket || !Array.isArray(ticket.ordersInfo)) return [];
+  const eqList = Array.isArray(equipmentImportItems) ? equipmentImportItems : [];
+  const rows = [];
+
+  for (const order of ticket.ordersInfo) {
+    if (!order || Number(order.orderStatus ?? 0) === DEPLOYMENT_ORDER_STATUS.CANCELLED) continue;
+    const services = (Array.isArray(order.serviceInfos) ? order.serviceInfos : []).filter(
+      (sv) => sv && Number(sv.serviceStatus ?? 0) !== DEPLOYMENT_ORDER_STATUS.CANCELLED
+    );
+    if (services.length === 0) continue;
+
+    for (const sv of services) {
+      const packagesText =
+        Array.isArray(sv.packages) && sv.packages.length > 0
+          ? sv.packages
+              .map((p) => `${p.packageName || 'Gói'} (SL: ${Number(p.packageQuantity ?? 0)})`)
+              .join(', ')
+          : '—';
+
+      const eqMap = new Map();
+      for (const eq of eqList) {
+        if (
+          !eq ||
+          Number(eq.typeId) !== DEPLOYMENT_EQUIPMENT_TYPE.DEPLOY ||
+          Number(eq.tranId) !== Number(order.orderId) ||
+          Number(eq.serviceId) !== Number(sv.serviceId)
+        ) {
+          continue;
+        }
+        const eqName = String(eq.name || eq.description || '').trim() || 'Thiết bị';
+        const key = `${eq.idCode}__${eq.description || eqName}`;
+        const prev = eqMap.get(key) || { name: eqName, qty: 0 };
+        prev.qty += Number(eq.quantity ?? 1) || 1;
+        eqMap.set(key, prev);
+      }
+      const equipmentsText =
+        eqMap.size > 0
+          ? [...eqMap.values()].map((item) => `${item.name} (SL:${item.qty})`).join(', ')
+          : '—';
+
+      rows.push({
+        orderCode: order.orderCode || '—',
+        regCode: order.regCode || '—',
+        serviceName: sv.serviceName || '—',
+        packagesText,
+        equipmentsText,
+        cusTypeName: order.cusTypeName || '—',
+        typeSaleName: sv.typeSaleName || '—',
+        createDate: order.createDate || '—',
+        createBy: order.createBy || '—',
+        requestName: order.requestName || '—',
+      });
+    }
+  }
+  return rows;
 }
 
 export function validateConstructionUpdate({ outDoorReUsed, descriptionRD } = {}) {
@@ -389,17 +557,22 @@ export function validateConstructionUpdate({ outDoorReUsed, descriptionRD } = {}
     };
   }
 
-  const rawOutdoor =
-    outDoorReUsed === null || outDoorReUsed === undefined || String(outDoorReUsed).trim() === ''
-      ? 0
-      : Number(String(outDoorReUsed).trim());
-  if (!Number.isInteger(rawOutdoor) || rawOutdoor < 0 || rawOutdoor > 9999) {
-    return {
-      valid: false,
-      error: 'Số lượng cáp tận dụng Outdoor phải là số nguyên từ 0 đến 9999.',
-      outDoorReUsed: rawOutdoor,
-      descriptionRD: cleanedDesc,
-    };
+  let rawOutdoor = 0;
+  if (
+    outDoorReUsed !== null &&
+    outDoorReUsed !== undefined &&
+    (typeof outDoorReUsed !== 'string' || outDoorReUsed.trim() !== '')
+  ) {
+    const parsedOutdoor = ticketSafetyParseStrictInt(outDoorReUsed);
+    if (parsedOutdoor === null || parsedOutdoor < 0 || parsedOutdoor > 9999) {
+      return {
+        valid: false,
+        error: 'Số lượng cáp tận dụng Outdoor phải là số nguyên từ 0 đến 9999.',
+        outDoorReUsed: parsedOutdoor,
+        descriptionRD: cleanedDesc,
+      };
+    }
+    rawOutdoor = parsedOutdoor;
   }
 
   return {
@@ -625,15 +798,18 @@ export function validateAndBuildReassignPayload({
     return { valid: false, error: 'Chưa chọn Nguyên nhân phân công lại.', payload: null };
   }
 
-  const numObjId = Number(objId || 0);
-  const numSupId = Number(supId || 0);
   const cleanContract = normalizeContractId(contract);
-  if (!numObjId || !numSupId || !cleanContract) {
+  if (!ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId) || !cleanContract) {
     return {
       valid: false,
       error: 'Thiếu thông tin phiếu triển khai để phân tuyến.',
       payload: null,
     };
+  }
+  const numObjId = Number(objId);
+  const numSupId = Number(supId);
+  if (!ticketSafetyIsPositiveSafeInt(locationId)) {
+    return { valid: false, error: 'Vui lòng chọn Tỉnh thành.', payload: null };
   }
 
   const selectedPartnerVal = Number(partner.Partner ?? 0);
@@ -940,6 +1116,145 @@ const DEMO_RECORDS = [
   },
 ];
 
+/**
+ * Xác thực danh sách SupportInfInfo khớp hợp đồng/ObjId và SupId được chọn (không fallback nếu chỉ định SupId).
+ */
+function foxValidateSupportRows(rawSupportList, authContract, authObjId, selectedSupId = 0) {
+  if (!Array.isArray(rawSupportList)) {
+    return {
+      ok: false,
+      status: 'error',
+      reason: 'invalid_ticket_schema',
+      message: `Danh sách phiếu triển khai của ${authContract} không đúng cấu trúc.`,
+    };
+  }
+  const seenSupIds = new Set();
+  for (const row of rawSupportList) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: 'invalid_ticket_schema',
+        message: `Danh sách phiếu triển khai của ${authContract} chứa bản ghi không hợp lệ.`,
+      };
+    }
+    if (!ticketSafetyIsPositiveSafeInt(row.SupId)) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: 'invalid_ticket_schema',
+        message: `Bản ghi phiếu triển khai của ${authContract} thiếu SupId hợp lệ.`,
+      };
+    }
+    const rowSupId = ticketSafetyParseStrictInt(row.SupId);
+    if (seenSupIds.has(rowSupId)) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        reason: 'ambiguous_multiple_records',
+        message: `Phát hiện nhiều bản ghi trùng SupId ${rowSupId} trên hợp đồng ${authContract}.`,
+      };
+    }
+    seenSupIds.add(rowSupId);
+    if (Object.prototype.hasOwnProperty.call(row, 'Contract') && row.Contract !== null && row.Contract !== undefined) {
+      if (typeof row.Contract !== 'string') {
+        return {
+          ok: false,
+          status: 'contract_mismatch',
+          reason: 'contract_mismatch',
+          message: `Danh sách phiếu triển khai chứa bản ghi có trường hợp đồng không hợp lệ cho ${authContract}.`,
+        };
+      }
+      if (row.Contract.trim() !== '' && normalizeContractId(row.Contract) !== authContract) {
+        return {
+          ok: false,
+          status: 'contract_mismatch',
+          reason: 'contract_mismatch',
+          message: `Danh sách phiếu triển khai chứa bản ghi lệch hợp đồng ${authContract}.`,
+        };
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(row, 'ObjId')) {
+      const parsedRowObjId = ticketSafetyParseStrictInt(row.ObjId);
+      if (parsedRowObjId === null || parsedRowObjId <= 0 || parsedRowObjId !== authObjId) {
+        return {
+          ok: false,
+          status: 'contract_mismatch',
+          reason: 'ticket_objid_mismatch',
+          message: `Danh sách phiếu triển khai chứa bản ghi có ObjId không khớp ${authObjId}.`,
+        };
+      }
+    }
+  }
+
+  const sel = ticketSafetyClassifySelectedId(selectedSupId);
+  if (sel.hasSelection) {
+    if (!sel.valid) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: 'invalid_supid',
+        message: 'SupId phiếu triển khai được chọn không hợp lệ.',
+      };
+    }
+    const targetSupId = sel.value;
+    const matchedSupRows = rawSupportList.filter(
+      (row) => ticketSafetyParseStrictInt(row.SupId) === targetSupId
+    );
+    if (matchedSupRows.length === 0) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: 'ticket_not_found',
+        message: `Không tìm thấy phiếu triển khai SupId ${targetSupId} trên hợp đồng ${authContract}.`,
+      };
+    }
+    if (matchedSupRows.length > 1) {
+      return {
+        ok: false,
+        status: 'contract_mismatch',
+        reason: 'ambiguous_multiple_records',
+        message: `Phát hiện nhiều bản ghi trùng SupId ${targetSupId} trên hợp đồng ${authContract}.`,
+      };
+    }
+    return { ok: true, matchedRow: matchedSupRows[0] };
+  }
+  return { ok: true, matchedRow: null };
+}
+
+/**
+ * Tạo khóa nhận diện ổn định cho một dòng vật tư TK (EfId/IdCode + TypeId) và kiểm tra trường Mac tường minh.
+ */
+function foxGetEquipmentRowIdentity(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  const typeId = ticketSafetyParseStrictInt(row.TypeId);
+  if (typeId === null || typeId < 0) return null;
+  if (!Object.prototype.hasOwnProperty.call(row, 'Mac')) return null;
+  if (row.Mac !== null && typeof row.Mac !== 'string') return null;
+  const hasBadEf =
+    row.EfId !== undefined &&
+    row.EfId !== null &&
+    row.EfId !== 0 &&
+    !ticketSafetyIsPositiveSafeInt(row.EfId);
+  const hasBadCode =
+    row.IdCode !== undefined &&
+    row.IdCode !== null &&
+    row.IdCode !== 0 &&
+    !ticketSafetyIsPositiveSafeInt(row.IdCode);
+  if (hasBadEf || hasBadCode) return null;
+  const efId = ticketSafetyIsPositiveSafeInt(row.EfId) ? ticketSafetyParseStrictInt(row.EfId) : 0;
+  const idCode = ticketSafetyIsPositiveSafeInt(row.IdCode) ? ticketSafetyParseStrictInt(row.IdCode) : 0;
+  if (!efId && !idCode) return null;
+  return `ef:${efId}:id:${idCode}:t:${typeId}`;
+}
+
+/**
+ * Kiểm tra cấu trúc thô của một dòng vật tư TK đã xóa sạch MAC (có trường Mac hợp lệ và rỗng).
+ */
+function foxIsValidClearedEquipmentRow(row) {
+  return foxGetEquipmentRowIdentity(row) !== null && String(row.Mac ?? '').trim() === '';
+}
+
 export async function postFoxJson(
   url,
   bodyObj = null,
@@ -968,6 +1283,8 @@ export async function postFoxJson(
   if (res.error === 'NETWORK_ERROR' || res.error === 'TIMEOUT' || res.status === 0) {
     return {
       status: 'offline',
+      isTimeout: res.error === 'TIMEOUT',
+      errorCode: res.error || '',
       message: 'Không kết nối được tới FOX-ERP / Partner. Hãy kiểm tra lại VPN công ty.',
       loginUrl,
     };
@@ -982,6 +1299,7 @@ export async function postFoxJson(
   if (iamCheck.expired) {
     return {
       status: 'iam_expired',
+      httpStatus: Number(res.status || 0),
       message: iamCheck.reason || 'Phiên đăng nhập IAM chưa sẵn sàng hoặc đã hết hạn.',
       loginUrl,
     };
@@ -991,31 +1309,72 @@ export async function postFoxJson(
   if (rawText.startsWith('<')) {
     return {
       status: 'iam_expired',
+      httpStatus: Number(res.status || 0),
       message: 'Máy chủ trả về trang đăng nhập thay vì dữ liệu JSON. Vui lòng đăng nhập IAM lại.',
       loginUrl,
     };
   }
 
+  const httpStatus = Number(res.status || 0);
+  const isHttp2xx = httpStatus >= 200 && httpStatus < 300;
   let json = null;
   try {
     json = rawText ? JSON.parse(rawText) : null;
   } catch {
     json = null;
   }
+  const hasJsonObj = Boolean(json && typeof json === 'object');
 
-  if (!json || typeof json !== 'object') {
+  if (!isHttp2xx) {
+    const isContradictorySuccess =
+      hasJsonObj && !Array.isArray(json) && (json.Succeeded === true || json.succeeded === true);
+    const serverMsg =
+      !isContradictorySuccess && hasJsonObj && !Array.isArray(json)
+        ? ticketSafetySanitizeServerMessage(json.Message || json.message || json.error || '', '')
+        : '';
     return {
       status: 'error',
-      message: `Phản hồi không đúng định dạng JSON (HTTP ${res.status}).`,
-      httpStatus: res.status,
+      httpStatus,
+      json: hasJsonObj ? json : null,
+      rawText,
+      isEmptyResponse: !rawText,
+      isServerUncertain: httpStatus >= 500,
+      isContradictorySuccess,
+      message: serverMsg || `Máy chủ trả về lỗi HTTP ${httpStatus}.`,
+      loginUrl,
+    };
+  }
+
+  if (!rawText) {
+    return {
+      status: 'error',
+      httpStatus,
+      json: null,
+      rawText: '',
+      isEmptyResponse: true,
+      message: `Phản hồi rỗng từ máy chủ (HTTP ${httpStatus}).`,
+      loginUrl,
+    };
+  }
+
+  if (!hasJsonObj) {
+    return {
+      status: 'error',
+      httpStatus,
+      json: null,
+      rawText,
+      isEmptyResponse: false,
+      isNonJson2xx: true,
+      message: `Phản hồi không đúng định dạng JSON (HTTP ${httpStatus}).`,
       loginUrl,
     };
   }
 
   return {
     status: 'ok',
-    httpStatus: res.status,
+    httpStatus,
     json,
+    rawText,
     loginUrl,
   };
 }
@@ -1083,14 +1442,19 @@ export async function fetchDeploymentTicket(
         loginLabel: 'Đăng nhập Partner',
       };
     }
-    const partnerJson = partnerRes.json;
-    if (!partnerJson.Succeeded) {
+    const partnerEnv = ticketSafetyEvaluateReadEnvelope(partnerRes, {
+      requirePositiveFlag: true,
+      requireData: true,
+      fallbackMessage: `Không tra cứu được phiếu triển khai cho ${cleanContract}.`,
+    });
+    if (!partnerEnv.ok) {
       return {
-        status: 'error',
-        message: partnerJson.Message || `Không tra cứu được phiếu triển khai cho ${cleanContract}.`,
+        status: partnerEnv.status,
+        outcome: 'failed',
+        message: partnerEnv.message,
       };
     }
-    const linkInfo = extractDeploymentTicketLink(partnerJson.Data);
+    const linkInfo = extractDeploymentTicketLink(partnerEnv.data);
     if (!linkInfo.found) {
       return {
         status: 'error',
@@ -1126,15 +1490,57 @@ export async function fetchDeploymentTicket(
     };
   }
 
-  const ticketJson = ticketRes.json;
-  if (!ticketJson.Succeeded || !ticketJson.Data) {
+  const ticketEnv = ticketSafetyEvaluateReadEnvelope(ticketRes, {
+    requirePositiveFlag: true,
+    requireData: true,
+    fallbackMessage: 'Không tải được chi tiết phiếu triển khai trên FOX-ERP.',
+  });
+  if (!ticketEnv.ok || typeof ticketEnv.data !== 'object' || Array.isArray(ticketEnv.data)) {
     return {
       status: 'error',
-      message: ticketJson.Message || 'Không tải được chi tiết phiếu triển khai trên FOX-ERP.',
+      outcome: 'failed',
+      message: ticketEnv.message || 'Không tải được chi tiết phiếu triển khai trên FOX-ERP.',
     };
   }
 
-  const summary = normalizeTicketSummary(ticketJson.Data, selectedSupId);
+  const rawData = ticketEnv.data;
+  const authContract = normalizeContractId(String(rawData.Contract || ''));
+  if (!authContract) {
+    return {
+      status: 'contract_mismatch',
+      outcome: 'failed',
+      reason: 'missing_authoritative_contract',
+      message: 'Bị chặn: máy chủ không trả về mã hợp đồng xác thực cho phiếu triển khai.',
+    };
+  }
+  if (cleanContract && authContract !== cleanContract) {
+    return {
+      status: 'contract_mismatch',
+      outcome: 'failed',
+      reason: 'contract_mismatch',
+      message: `Bị chặn: phiếu trả về thuộc hợp đồng ${authContract}, không khớp ${cleanContract}.`,
+    };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(rawData.ObjId)) {
+    return {
+      status: 'error',
+      outcome: 'failed',
+      reason: 'missing_objid',
+      message: `Bị chặn: phiếu triển khai của ${authContract} thiếu ObjId hợp lệ.`,
+    };
+  }
+  const authObjId = ticketSafetyParseStrictInt(rawData.ObjId);
+  const rowsCheck = foxValidateSupportRows(rawData.SupportInfInfo, authContract, authObjId, selectedSupId);
+  if (!rowsCheck.ok) {
+    return {
+      status: rowsCheck.status,
+      outcome: 'failed',
+      reason: rowsCheck.reason,
+      message: rowsCheck.message,
+    };
+  }
+
+  const summary = normalizeTicketSummary(rawData, selectedSupId);
   const grant = summary.grant || '';
   const activeSupId = summary.ticket ? summary.ticket.supId : 0;
 
@@ -1162,43 +1568,28 @@ export async function fetchDeploymentTicket(
   ]);
 
   let dataFilter = summary.dataFilter;
-  if (
-    dataFilter.length === 0 &&
-    cfgSet.status === 'fulfilled' &&
-    cfgSet.value &&
-    cfgSet.value.status === 'ok' &&
-    cfgSet.value.json &&
-    Array.isArray(cfgSet.value.json.Data)
-  ) {
-    dataFilter = cfgSet.value.json.Data;
+  if (dataFilter.length === 0 && cfgSet.status === 'fulfilled') {
+    const cfgEnv = ticketSafetyEvaluateReadEnvelope(cfgSet.value, { requireData: true });
+    if (cfgEnv.ok && Array.isArray(cfgEnv.data)) dataFilter = cfgEnv.data;
   }
 
-  const rawEquipments =
-    eqSet.status === 'fulfilled' &&
-    eqSet.value &&
-    eqSet.value.status === 'ok' &&
-    eqSet.value.json &&
-    eqSet.value.json.Succeeded
-      ? eqSet.value.json.Data
-      : [];
+  const eqEnv =
+    eqSet.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(eqSet.value, { requirePositiveFlag: true, requireData: true })
+      : { ok: false };
+  const rawEquipments = eqEnv.ok && Array.isArray(eqEnv.data) ? eqEnv.data : [];
 
-  const modemMetrics =
-    metricsSet.status === 'fulfilled' &&
-    metricsSet.value &&
-    metricsSet.value.status === 'ok' &&
-    metricsSet.value.json &&
-    metricsSet.value.json.Succeeded
-      ? metricsSet.value.json.Data || null
-      : null;
+  const metricsEnv =
+    metricsSet.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(metricsSet.value, { requirePositiveFlag: true, requireData: true })
+      : { ok: false };
+  const modemMetrics = metricsEnv.ok ? metricsEnv.data || null : null;
 
-  const rawPayment =
-    paySet.status === 'fulfilled' &&
-    paySet.value &&
-    paySet.value.status === 'ok' &&
-    paySet.value.json &&
-    paySet.value.json.Succeeded
-      ? paySet.value.json.Data || null
-      : null;
+  const payEnv =
+    paySet.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(paySet.value, { requirePositiveFlag: true, requireData: true })
+      : { ok: false };
+  const rawPayment = payEnv.ok ? payEnv.data || null : null;
 
   return {
     status: 'ok',
@@ -1216,37 +1607,394 @@ export async function fetchDeploymentTicket(
 
 export async function fetchDeploymentEquipments({ objId, supId, grant = '', forceDemo = false } = {}) {
   if (!isUserscriptEnv() || forceDemo) {
-    return { status: 'ok', mode: 'demo', equipments: normalizeEquipmentList(DEMO_EQUIPMENTS) };
+    return {
+      status: 'ok',
+      mode: 'demo',
+      hasValidList: true,
+      raw: DEMO_EQUIPMENTS,
+      equipments: normalizeEquipmentList(DEMO_EQUIPMENTS),
+    };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+    return {
+      status: 'error',
+      hasValidList: false,
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hoặc SupId hợp lệ để tải danh sách vật tư.',
+    };
   }
   const res = await postFoxJson(
     DEPLOYMENT_ENDPOINTS.getEquipmentOnDep,
-    { ObjId: Number(objId) || 0, SupId: Number(supId) || 0 },
+    { ObjId: ticketSafetyParseStrictInt(objId), SupId: ticketSafetyParseStrictInt(supId) },
     { grant }
   );
-  if (res.status !== 'ok') return res;
-  if (!res.json.Succeeded) {
-    return { status: 'error', message: res.json.Message || 'Không tải được danh sách vật tư.' };
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag: true,
+    requireData: true,
+    fallbackMessage: 'Không tải được danh sách vật tư.',
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      hasValidList: false,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
   }
-  return { status: 'ok', mode: 'live', equipments: normalizeEquipmentList(res.json.Data) };
+  if (!Array.isArray(env.data)) {
+    return {
+      status: 'error',
+      hasValidList: false,
+      reason: 'invalid_equipment_schema',
+      message: 'Danh sách thiết bị trả về không đúng định dạng mảng.',
+    };
+  }
+  const hasValidRows = env.data.every((r) => r && typeof r === 'object' && !Array.isArray(r));
+  if (!hasValidRows) {
+    return {
+      status: 'error',
+      hasValidList: false,
+      reason: 'invalid_equipment_schema',
+      message: 'Danh sách thiết bị trả về chứa bản ghi không hợp lệ.',
+      raw: env.data,
+      equipments: normalizeEquipmentList(env.data),
+    };
+  }
+  return {
+    status: 'ok',
+    mode: 'live',
+    hasValidList: true,
+    raw: env.data,
+    equipments: normalizeEquipmentList(env.data),
+  };
 }
 
-export async function clearDeploymentTicketMac({ objId, supId, grant = '', forceDemo = false } = {}) {
+/**
+ * Đọc lại thông tin hợp đồng & phiếu triển khai xác thực từ FOX-ERP theo Contract / ObjId / SupId.
+ */
+async function foxReadAuthoritativeTicketSummary({
+  contract = '',
+  expectedObjId = 0,
+  hash = '',
+  selectedSupId = 0,
+  grant = '',
+} = {}) {
+  const cleanContract = normalizeContractId(contract);
+  if (!cleanContract) {
+    return {
+      ok: false,
+      status: 'contract_mismatch',
+      reason: 'missing_contract',
+      message: 'Thiếu mã hợp đồng xác thực của phiếu triển khai.',
+    };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(selectedSupId)) {
+    return { ok: false, status: 'error', reason: 'missing_supid', message: 'Thiếu SupId hợp lệ của phiếu.' };
+  }
+  if (
+    expectedObjId !== undefined &&
+    expectedObjId !== null &&
+    expectedObjId !== 0 &&
+    !ticketSafetyIsPositiveSafeInt(expectedObjId)
+  ) {
+    return { ok: false, status: 'error', reason: 'invalid_objid', message: 'ObjId mong đợi không hợp lệ.' };
+  }
+  let ticketHash = String(hash || '').trim();
+  if (!ticketHash) {
+    const partnerRes = await postFoxJson(
+      DEPLOYMENT_ENDPOINTS.partnerGetContract,
+      { Contract: cleanContract },
+      { grant }
+    );
+    const partnerEnv = ticketSafetyEvaluateReadEnvelope(partnerRes, {
+      requirePositiveFlag: true,
+      requireData: true,
+      fallbackMessage: 'Không tra cứu được liên kết phiếu triển khai.',
+    });
+    if (!partnerEnv.ok) {
+      return {
+        ok: false,
+        status: partnerEnv.status,
+        ...(partnerEnv.loginUrl ? { loginUrl: partnerEnv.loginUrl } : {}),
+        reason: 'partner_lookup_failed',
+        message: partnerEnv.message,
+      };
+    }
+    const linkInfo = extractDeploymentTicketLink(partnerEnv.data);
+    if (!linkInfo.found || !linkInfo.hash) {
+      return { ok: false, status: 'error', reason: 'ticket_hash_unavailable', message: linkInfo.message || '' };
+    }
+    ticketHash = linkInfo.hash;
+  }
+  if (!ticketHash) {
+    return { ok: false, status: 'error', reason: 'missing_hash', message: 'Thiếu mã truy vấn phiếu triển khai.' };
+  }
+  const ticketRes = await postFoxJson(
+    DEPLOYMENT_ENDPOINTS.getTicketInfo,
+    { Hash: ticketHash },
+    { grant }
+  );
+  const ticketEnv = ticketSafetyEvaluateReadEnvelope(ticketRes, {
+    requirePositiveFlag: true,
+    requireData: true,
+    fallbackMessage: 'Không đọc được thông tin phiếu triển khai.',
+  });
+  if (!ticketEnv.ok || typeof ticketEnv.data !== 'object' || Array.isArray(ticketEnv.data)) {
+    return {
+      ok: false,
+      status: ticketEnv.status || 'error',
+      ...(ticketEnv.loginUrl ? { loginUrl: ticketEnv.loginUrl } : {}),
+      reason: 'ticket_read_failed',
+      message: ticketEnv.message || 'Không đọc được thông tin phiếu triển khai.',
+    };
+  }
+  const raw = ticketEnv.data;
+  const authContract = typeof raw.Contract === 'string' ? normalizeContractId(raw.Contract) : '';
+  if (!authContract || (cleanContract && authContract !== cleanContract)) {
+    return {
+      ok: false,
+      status: 'contract_mismatch',
+      reason: 'readback_contract_mismatch',
+      message: `Hợp đồng trả về (${authContract || 'trống'}) không khớp ${cleanContract || 'ngữ cảnh'}.`,
+    };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(raw.ObjId)) {
+    return { ok: false, status: 'error', reason: 'missing_objid', message: 'Máy chủ thiếu ObjId hợp lệ.' };
+  }
+  const authObjId = ticketSafetyParseStrictInt(raw.ObjId);
+  if (
+    expectedObjId !== undefined &&
+    expectedObjId !== null &&
+    expectedObjId !== 0 &&
+    (!ticketSafetyIsPositiveSafeInt(expectedObjId) || authObjId !== ticketSafetyParseStrictInt(expectedObjId))
+  ) {
+    return {
+      ok: false,
+      status: 'contract_mismatch',
+      reason: 'readback_objid_mismatch',
+      message: `ObjId trên máy chủ (${authObjId}) không khớp phiếu đang chọn.`,
+    };
+  }
+  const rowsCheck = foxValidateSupportRows(raw.SupportInfInfo, authContract, authObjId, selectedSupId);
+  if (!rowsCheck.ok || !rowsCheck.matchedRow) {
+    return {
+      ok: false,
+      status: rowsCheck.status || 'error',
+      reason: rowsCheck.reason || 'ticket_not_found_on_readback',
+      message: rowsCheck.message || 'Không tìm thấy phiếu theo SupId đã chọn.',
+    };
+  }
+  const summary = normalizeTicketSummary(raw, selectedSupId);
+  if (!summary.ticket) {
+    return {
+      ok: false,
+      status: 'error',
+      reason: 'ticket_not_found_on_readback',
+      message: 'Không chuẩn hóa được phiếu khớp SupId đã chọn.',
+    };
+  }
+  return {
+    ok: true,
+    summary,
+    ticket: summary.ticket,
+    rawData: raw,
+    rawTicket: rowsCheck.matchedRow,
+  };
+}
+
+/**
+ * Đối chiếu hợp đồng/ObjId/SupId trực tiếp trên máy chủ FOX-ERP trước khi ghi.
+ */
+async function foxVerifyAuthoritativeServerTarget({
+  contract = '',
+  objId = 0,
+  supId = 0,
+  hash = '',
+  grant = '',
+  actionLabel = 'Cập nhật phiếu triển khai',
+} = {}) {
+  const preRead = await foxReadAuthoritativeTicketSummary({
+    contract,
+    expectedObjId: ticketSafetyParseStrictInt(objId),
+    hash,
+    selectedSupId: ticketSafetyParseStrictInt(supId),
+    grant,
+  });
+  if (!preRead.ok) {
+    return {
+      ...ticketSafetyBuildBlockedResult({
+        status: preRead.status || 'error',
+        reason: preRead.reason || 'preflight_failed',
+        message: preRead.message
+          ? `${actionLabel} bị chặn trước khi gửi: ${preRead.message}`
+          : `${actionLabel} bị chặn: không xác minh được hợp đồng/ObjId/SupId xác thực trên máy chủ.`,
+      }),
+      ...(preRead.loginUrl ? { loginUrl: preRead.loginUrl } : {}),
+    };
+  }
+  return { ok: true, preRead };
+}
+
+/**
+ * Kiểm tra ngữ cảnh ghi và đối chiếu hợp đồng/ObjId/SupId xác thực từ máy chủ trước khi phát lệnh ghi TK.
+ */
+async function foxPreflightAuthoritativeWrite({
+  objId,
+  supId,
+  contract = '',
+  expectedContract = '',
+  hash = '',
+  grant = '',
+  actionLabel = 'Cập nhật phiếu triển khai',
+} = {}) {
+  const guard = ticketSafetyValidateWriteContext({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel,
+  });
+  if (!guard.ok) return guard;
+
+  const srvCheck = await foxVerifyAuthoritativeServerTarget({
+    contract: guard.normContract,
+    objId,
+    supId,
+    hash,
+    grant,
+    actionLabel,
+  });
+  if (!srvCheck.ok) return srvCheck;
+
+  return { ok: true, normContract: guard.normContract, preRead: srvCheck.preRead };
+}
+
+export async function clearDeploymentTicketMac({
+  objId,
+  supId,
+  contract = '',
+  expectedContract = '',
+  hash = '',
+  grant = '',
+  beforeDispatch = null,
+  forceDemo = false,
+} = {}) {
   if (!isUserscriptEnv() || forceDemo) {
     return { status: 'ok', mode: 'demo', message: 'Đã Clear Mac thiết bị trên phiếu (mẫu mô phỏng).' };
   }
+  const preflight = await foxPreflightAuthoritativeWrite({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    hash,
+    grant,
+    actionLabel: 'Clear MAC thiết bị',
+  });
+  if (!preflight.ok) return preflight;
+
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const preEqRead = await fetchDeploymentEquipments({ objId: numObjId, supId: numSupId, grant });
+  if (
+    preEqRead.status !== 'ok' ||
+    !preEqRead.hasValidList ||
+    !Array.isArray(preEqRead.raw) ||
+    preEqRead.raw.length === 0
+  ) {
+    return {
+      ...ticketSafetyBuildBlockedResult({
+        status: preEqRead.status || 'error',
+        reason:
+          preEqRead.status === 'ok' && Array.isArray(preEqRead.raw) && preEqRead.raw.length === 0
+            ? 'empty_equipment_list'
+            : preEqRead.reason || 'preflight_equipment_failed',
+        message:
+          preEqRead.status === 'ok' && Array.isArray(preEqRead.raw) && preEqRead.raw.length === 0
+            ? 'Clear MAC bị chặn: danh sách thiết bị trên phiếu trống, không có cơ sở đối chiếu sau khi xóa.'
+            : preEqRead.message || 'Clear MAC bị chặn: không đọc được danh sách thiết bị trước khi gửi.',
+      }),
+      ...(preEqRead.loginUrl ? { loginUrl: preEqRead.loginUrl } : {}),
+    };
+  }
+  const preKeys = preEqRead.raw.map(foxGetEquipmentRowIdentity);
+  if (preKeys.some((k) => k === null) || new Set(preKeys).size !== preKeys.length) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'invalid_equipment_schema',
+      message: 'Clear MAC bị chặn: danh sách thiết bị hiện tại thiếu định danh ổn định hoặc bị trùng bản ghi.',
+    });
+  }
+
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Clear MAC thiết bị', {
+    action: 'clear_mac',
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
   const res = await postFoxJson(
     DEPLOYMENT_ENDPOINTS.clearEquipment,
-    { ObjId: Number(objId) || 0, SupId: Number(supId) || 0 },
+    { ObjId: numObjId, SupId: numSupId },
     { grant }
   );
-  if (res.status !== 'ok') return res;
-  const succeeded = Boolean(res.json.Succeeded) || Number(res.json.Data ?? 0) > 0;
+  if (res.status !== 'ok') return ticketSafetyHandleHttpWriteFailure(res, 'Clear MAC thiết bị', preflight.normContract);
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Clear MAC thiết bị',
+    'Không Clear được MAC thiết bị.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const [targetRead, eqRead] = await Promise.all([
+    foxReadAuthoritativeTicketSummary({
+      contract: preflight.normContract,
+      expectedObjId: numObjId,
+      hash,
+      selectedSupId: numSupId,
+      grant,
+    }),
+    fetchDeploymentEquipments({ objId: numObjId, supId: numSupId, grant }),
+  ]);
+  if (!targetRead.ok || eqRead.status !== 'ok' || !eqRead.hasValidList || !Array.isArray(eqRead.raw)) {
+    return ticketSafetyBuildUnknownResult(
+      'Clear MAC thiết bị',
+      'readback_failed',
+      'Máy chủ đã nhận lệnh Clear MAC, nhưng không đọc lại được ngữ cảnh phiếu và danh sách thiết bị hợp lệ để xác minh.',
+      preflight.normContract
+    );
+  }
+  if (eqRead.raw.length !== preKeys.length || !eqRead.raw.every(foxIsValidClearedEquipmentRow)) {
+    return ticketSafetyBuildUnknownResult(
+      'Clear MAC thiết bị',
+      'readback_mismatch',
+      'Máy chủ báo đã nhận lệnh Clear MAC, nhưng dữ liệu thiết bị đọc lại trống, thiếu dòng hoặc chưa xóa sạch trường MAC.',
+      preflight.normContract
+    );
+  }
+  const postKeys = eqRead.raw.map(foxGetEquipmentRowIdentity);
+  const postKeySet = new Set(postKeys);
+  if (postKeySet.size !== preKeys.length || !preKeys.every((k) => postKeySet.has(k))) {
+    return ticketSafetyBuildUnknownResult(
+      'Clear MAC thiết bị',
+      'readback_mismatch',
+      'Máy chủ báo đã nhận lệnh Clear MAC, nhưng danh sách nhận diện thiết bị đọc lại không khớp trước thao tác.',
+      preflight.normContract
+    );
+  }
+
   return {
-    status: succeeded ? 'ok' : 'error',
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
     mode: 'live',
-    message:
-      res.json.Message ||
-      (succeeded ? 'Clear Mac thiết bị trên phiếu thành công.' : 'Không Clear được MAC thiết bị.'),
+    summary: targetRead.summary,
+    equipments: eqRead.equipments,
+    message: ack.message || 'Clear Mac thiết bị trên phiếu thành công.',
   };
 }
 
@@ -1377,6 +2125,7 @@ export async function updateDeploymentCameraPhone({
   objId,
   supId,
   contract,
+  expectedContract = '',
   oldPhoneNumberToken,
   phoneNumber,
   grant = '',
@@ -1384,7 +2133,7 @@ export async function updateDeploymentCameraPhone({
 } = {}) {
   const check = validateCameraPhoneNumber(phoneNumber);
   if (!check.valid) {
-    return { status: 'error', message: check.error };
+    return { status: 'error', outcome: 'needs_info', mutationAttempted: false, message: check.error };
   }
   if (!isUserscriptEnv() || forceDemo) {
     return {
@@ -1393,75 +2142,212 @@ export async function updateDeploymentCameraPhone({
       message: `Đã cập nhật SĐT CMR sang ${check.value} (mẫu mô phỏng).`,
     };
   }
-  const res = await postFoxJson(
-    DEPLOYMENT_ENDPOINTS.updateCameraPhone,
-    {
-      ObjId: Number(objId) || 0,
-      SupId: Number(supId) || 0,
-      Contract: normalizeContractId(contract),
-      OldPhoneNumberToken: String(oldPhoneNumberToken || ''),
-      PhoneNumber: check.value,
-    },
-    { grant }
-  );
-  if (res.status !== 'ok') return res;
-  return {
-    status: res.json.Succeeded ? 'ok' : 'error',
-    mode: 'live',
+  const guard = ticketSafetyValidateWriteContext({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Cập nhật SĐT CMR',
+  });
+  if (!guard.ok) return guard;
+
+  return ticketSafetyBuildBlockedResult({
+    status: 'error',
+    reason: 'unverified_cmr_protocol',
     message:
-      res.json.Message ||
-      (res.json.Succeeded
-        ? `Cập nhật SĐT CMR thành công (${check.value}).`
-        : 'Không cập nhật được SĐT CMR.'),
-  };
+      'Tạm khóa sửa SĐT CMR trực tiếp: cần đủ điều kiện BBĐT Signed, nút sửa hiển thị thực tế và quy trình gửi 1 lần chờ đọc lại đủ chữ số trên FOX-ERP.',
+  });
 }
 
 export async function fetchDeploymentEContracts({ objId, grant = '', forceDemo = false } = {}) {
   if (!isUserscriptEnv() || forceDemo) {
-    return { status: 'ok', mode: 'demo', rows: DEMO_RECORDS };
+    return { status: 'ok', mode: 'demo', hasValidList: true, rows: DEMO_RECORDS };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(objId)) {
+    return {
+      status: 'error',
+      hasValidList: false,
+      reason: 'invalid_objid',
+      message: 'Thiếu ObjId hợp lệ để tải Biên bản điện tử.',
+    };
   }
   const res = await postFoxJson(
     DEPLOYMENT_ENDPOINTS.getEContractRecord,
-    { ObjId: Number(objId) || 0 },
+    { ObjId: ticketSafetyParseStrictInt(objId) },
     { grant }
   );
-  if (res.status !== 'ok') return res;
-  if (!res.json.Succeeded) {
-    return { status: 'error', message: res.json.Message || 'Không tải được Biên bản điện tử.' };
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag: true,
+    requireData: true,
+    fallbackMessage: 'Không tải được Biên bản điện tử.',
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      hasValidList: false,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
   }
-  return { status: 'ok', mode: 'live', rows: Array.isArray(res.json.Data) ? res.json.Data : [] };
+  if (!Array.isArray(env.data)) {
+    return {
+      status: 'error',
+      hasValidList: false,
+      reason: 'invalid_econtract_schema',
+      message: 'Danh sách Biên bản điện tử trả về không đúng định dạng mảng.',
+    };
+  }
+  return { status: 'ok', mode: 'live', hasValidList: true, rows: env.data };
 }
 
 export async function signDeploymentEContract({
   objId,
   supId,
+  contract = '',
+  expectedContract = '',
+  hash = '',
   guid,
   name,
   code,
   grant = '',
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
+  const cleanGuid = String(guid || '').trim();
   if (!isUserscriptEnv() || forceDemo) {
     return { status: 'ok', mode: 'demo', message: `Đã gửi yêu cầu ký biên bản ${code} (mẫu mô phỏng).` };
   }
+  if (!cleanGuid) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      outcome: 'needs_info',
+      reason: 'missing_guid',
+      message: 'Ký BBĐT bị chặn: thiếu mã biên bản (Guid) hợp lệ.',
+    });
+  }
+  const preflight = await foxPreflightAuthoritativeWrite({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    hash,
+    grant,
+    actionLabel: 'Ký biên bản điện tử',
+  });
+  if (!preflight.ok) return preflight;
+
+  const preRecRead = await fetchDeploymentEContracts({ objId, grant });
+  if (preRecRead.status !== 'ok' || !preRecRead.hasValidList) {
+    return {
+      ...ticketSafetyBuildBlockedResult({
+        status: preRecRead.status || 'error',
+        reason: 'preflight_econtract_failed',
+        message: preRecRead.message || 'Không kiểm tra được danh sách BBĐT trước khi ký.',
+      }),
+      ...(preRecRead.loginUrl ? { loginUrl: preRecRead.loginUrl } : {}),
+    };
+  }
+  const preMatches = preRecRead.rows.filter((r) => r && String(r.Guid || '').trim() === cleanGuid);
+  if (preMatches.length !== 1) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: preMatches.length > 1 ? 'ambiguous_econtract_guid' : 'econtract_guid_not_found',
+      message:
+        preMatches.length > 1
+          ? `Phát hiện nhiều BBĐT trùng Guid ${cleanGuid}; đã chặn để tránh ký nhầm.`
+          : `Không tìm thấy BBĐT có Guid ${cleanGuid} trên hợp đồng ${preflight.normContract}.`,
+    });
+  }
+  const preState = String(preMatches[0].State || '').trim().toLowerCase();
+  if (preState !== 'pending') {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'econtract_not_pending',
+      message: `BBĐT ${code || cleanGuid} hiện có trạng thái "${preMatches[0].State || 'trống'}", không ở trạng thái Pending để ký.`,
+    });
+  }
+
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Ký biên bản điện tử', {
+    action: 'sign_econtract',
+    contract: preflight.normContract,
+    objId: Number(objId),
+    supId: Number(supId),
+    guid: cleanGuid,
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
   const res = await postFoxJson(
     DEPLOYMENT_ENDPOINTS.signEContract,
     {
-      ObjId: Number(objId) || 0,
-      SupId: Number(supId) || 0,
-      EContractId: String(guid || ''),
+      ObjId: Number(objId),
+      SupId: Number(supId),
+      EContractId: cleanGuid,
       EContractName: String(name || ''),
       EContractCode: String(code || ''),
     },
     { grant }
   );
-  if (res.status !== 'ok') return res;
+  if (res.status !== 'ok') return ticketSafetyHandleHttpWriteFailure(res, 'Ký biên bản điện tử', code);
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Ký biên bản điện tử',
+    `Chưa ký được biên bản ${code}.`,
+    { allowPositiveData: false, targetLabel: code }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const [targetRead, recRead] = await Promise.all([
+    foxReadAuthoritativeTicketSummary({
+      contract: preflight.normContract,
+      expectedObjId: numObjId,
+      hash,
+      selectedSupId: numSupId,
+      grant,
+    }),
+    fetchDeploymentEContracts({ objId: numObjId, grant }),
+  ]);
+  if (!targetRead.ok || recRead.status !== 'ok' || !recRead.hasValidList) {
+    return ticketSafetyBuildUnknownResult(
+      'Ký biên bản điện tử',
+      'readback_failed',
+      `Máy chủ đã nhận yêu cầu ký biên bản ${code}, nhưng không đọc lại được ngữ cảnh phiếu và trạng thái BBĐT hợp lệ.`,
+      code
+    );
+  }
+  const matchedRecs = recRead.rows.filter(
+    (r) => r && String(r.Guid || '').trim() === cleanGuid
+  );
+  if (matchedRecs.length !== 1) {
+    return ticketSafetyBuildUnknownResult(
+      'Ký biên bản điện tử',
+      'readback_mismatch',
+      `Máy chủ báo đã nhận lệnh ký ${code}, nhưng không tìm thấy duy nhất bản ghi Guid khớp khi đọc lại.`,
+      code
+    );
+  }
+  const recStateRaw = String(matchedRecs[0].State || '').trim();
+  const isSignedState = recStateRaw.toLowerCase() === 'signed';
+  if (!isSignedState) {
+    return ticketSafetyBuildUnknownResult(
+      'Ký biên bản điện tử',
+      'readback_mismatch',
+      `Máy chủ báo đã nhận lệnh ký ${code}, nhưng trạng thái BBĐT đọc lại (${recStateRaw || 'chưa rõ'}) chưa chuyển sang Signed.`,
+      code
+    );
+  }
+
   return {
-    status: res.json.Succeeded ? 'ok' : 'error',
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
     mode: 'live',
-    message:
-      res.json.Message ||
-      (res.json.Succeeded ? `Ký biên bản ${code} thành công.` : `Chưa ký được biên bản ${code}.`),
+    summary: targetRead.summary,
+    rows: recRead.rows,
+    message: ack.message || `Ký biên bản ${code} thành công.`,
   };
 }
 
@@ -1469,7 +2355,10 @@ export async function syncDeploymentOnline({
   objId,
   supId,
   contract,
+  expectedContract = '',
+  hash = '',
   grant = '',
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
   if (!isUserscriptEnv() || forceDemo) {
@@ -1479,40 +2368,81 @@ export async function syncDeploymentOnline({
       message: 'Hệ thống ghi nhận đồng bộ thông tin Online thành công (mẫu mô phỏng).',
     };
   }
+  const preflight = await foxPreflightAuthoritativeWrite({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    hash,
+    grant,
+    actionLabel: 'Đồng bộ Online',
+  });
+  if (!preflight.ok) return preflight;
+
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Đồng bộ Online', {
+    action: 'sync_online',
+    contract: preflight.normContract,
+    objId: Number(objId),
+    supId: Number(supId),
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
   const res = await postFoxJson(
     DEPLOYMENT_ENDPOINTS.syncOnline,
     {
-      Contract: normalizeContractId(contract),
-      ObjId: Number(objId) || 0,
-      SupId: Number(supId) || 0,
+      Contract: preflight.normContract,
+      ObjId: Number(objId),
+      SupId: Number(supId),
     },
     { grant }
   );
-  if (res.status !== 'ok') return res;
-  return {
-    status: res.json.Succeeded ? 'ok' : 'error',
-    mode: 'live',
-    message:
-      res.json.Message ||
-      (res.json.Succeeded
-        ? 'Hệ thống ghi nhận đồng bộ dữ liệu thành công. Vui lòng đợi 1-3 phút.'
-        : 'Đồng bộ thông tin Online chưa thành công.'),
-  };
+  if (res.status !== 'ok') return ticketSafetyHandleHttpWriteFailure(res, 'Đồng bộ Online', preflight.normContract);
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Đồng bộ Online',
+    'Đồng bộ thông tin Online chưa thành công.',
+    { allowPositiveData: false, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  return ticketSafetyBuildUnknownResult(
+    'Đồng bộ Online',
+    'async_sync_recheck_required',
+    'Máy chủ đã ghi nhận lệnh đồng bộ thông tin Online (thường mất 1–3 phút nên chưa có kết quả xác minh tức thì).',
+    preflight.normContract
+  );
 }
 
 export async function updateDeploymentConstruction({
   objId,
   supId,
   contract,
+  expectedContract = '',
+  hash = '',
   outDoorReUsed = 0,
   descriptionRD = '',
   reasonDelay = 0,
   grant = '',
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
   const check = validateConstructionUpdate({ outDoorReUsed, descriptionRD });
   if (!check.valid) {
-    return { status: 'error', message: check.error };
+    return { status: 'error', outcome: 'needs_info', mutationAttempted: false, message: check.error };
+  }
+  const expectedReasonDelay =
+    reasonDelay === null ||
+    reasonDelay === undefined ||
+    (typeof reasonDelay === 'string' && reasonDelay.trim() === '')
+      ? 0
+      : ticketSafetyParseStrictInt(reasonDelay);
+  if (expectedReasonDelay === null || expectedReasonDelay < 0) {
+    return {
+      status: 'error',
+      outcome: 'needs_info',
+      mutationAttempted: false,
+      message: 'Mã nguyên nhân trễ hạn không hợp lệ.',
+    };
   }
   if (!isUserscriptEnv() || forceDemo) {
     return {
@@ -1521,31 +2451,110 @@ export async function updateDeploymentConstruction({
       message: 'Đã lưu thông tin thi công phiếu triển khai (mẫu mô phỏng).',
     };
   }
+  const preflight = await foxPreflightAuthoritativeWrite({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    hash,
+    grant,
+    actionLabel: 'Lưu thông tin thi công',
+  });
+  if (!preflight.ok) return preflight;
+
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Lưu thông tin thi công', {
+    action: 'save_construction',
+    contract: preflight.normContract,
+    objId: Number(objId),
+    supId: Number(supId),
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
   const res = await postFoxJson(
     DEPLOYMENT_ENDPOINTS.updateDeploymentInfo,
     {
-      ObjId: Number(objId) || 0,
-      SupId: Number(supId) || 0,
-      Contract: normalizeContractId(contract),
+      ObjId: Number(objId),
+      SupId: Number(supId),
+      Contract: preflight.normContract,
       DescriptionRD: check.descriptionRD,
-      ReasonDelay: Number(reasonDelay) || 0,
+      ReasonDelay: expectedReasonDelay,
       OutDoorReUsed: check.outDoorReUsed,
     },
     { grant }
   );
-  if (res.status !== 'ok') return res;
+  if (res.status !== 'ok') return ticketSafetyHandleHttpWriteFailure(res, 'Lưu thông tin thi công', preflight.normContract);
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Lưu thông tin thi công',
+    'Cập nhật thông tin thi công thất bại.',
+    { allowPositiveData: false, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const readRes = await foxReadAuthoritativeTicketSummary({
+    contract: preflight.normContract,
+    expectedObjId: Number(objId),
+    hash,
+    selectedSupId: supId,
+    grant,
+  });
+  if (!readRes.ok || !readRes.rawTicket || !readRes.ticket) {
+    return ticketSafetyBuildUnknownResult(
+      'Lưu thông tin thi công',
+      'readback_failed',
+      'Máy chủ đã nhận lệnh lưu thông tin thi công, nhưng không đọc lại được phiếu hợp lệ để xác minh.',
+      preflight.normContract
+    );
+  }
+  const rawTicket = readRes.rawTicket;
+  const rawConstruc =
+    rawTicket.ConstrucInfo && typeof rawTicket.ConstrucInfo === 'object' ? rawTicket.ConstrucInfo : null;
+  const hasOutdoorField =
+    Boolean(rawConstruc) && Object.prototype.hasOwnProperty.call(rawConstruc, 'OutDoorReUsed');
+  const parsedOutdoor = hasOutdoorField ? ticketSafetyParseStrictInt(rawConstruc.OutDoorReUsed) : null;
+  const hasReasonDelayField = Object.prototype.hasOwnProperty.call(rawTicket, 'ReasonDelay');
+  const parsedReasonDelay = hasReasonDelayField
+    ? ticketSafetyParseStrictInt(rawTicket.ReasonDelay)
+    : null;
+  const hasDescField = Object.prototype.hasOwnProperty.call(rawTicket, 'DescriptionRd');
+  const descMatched =
+    hasDescField &&
+    (rawTicket.DescriptionRd === null
+      ? check.descriptionRD === ''
+      : typeof rawTicket.DescriptionRd === 'string' &&
+        rawTicket.DescriptionRd.replace(/\s+/g, ' ').trim() === check.descriptionRD);
+  const matched =
+    parsedOutdoor !== null &&
+    parsedOutdoor === check.outDoorReUsed &&
+    parsedReasonDelay !== null &&
+    parsedReasonDelay === expectedReasonDelay &&
+    descMatched;
+  if (!matched) {
+    return ticketSafetyBuildUnknownResult(
+      'Lưu thông tin thi công',
+      'readback_mismatch',
+      'Máy chủ báo đã lưu thông tin thi công, nhưng dữ liệu thô đọc lại thiếu hoặc chưa khớp giá trị vừa gửi.',
+      preflight.normContract
+    );
+  }
+
   return {
-    status: res.json.Succeeded ? 'ok' : 'error',
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
     mode: 'live',
-    message:
-      res.json.Message ||
-      (res.json.Succeeded ? 'Cập nhật thông tin thi công thành công.' : 'Cập nhật thông tin thi công thất bại.'),
+    summary: readRes.summary,
+    message: ack.message || 'Cập nhật thông tin thi công thành công.',
   };
 }
 
 export async function completeDeploymentTicket({
   objId,
   supId,
+  contract = '',
+  expectedContract = '',
+  hash = '',
   outDoorReUsed = 0,
   descriptionRD = '',
   reasonDelay = 0,
@@ -1557,7 +2566,7 @@ export async function completeDeploymentTicket({
 } = {}) {
   const check = validateConstructionUpdate({ outDoorReUsed, descriptionRD });
   if (!check.valid) {
-    return { status: 'error', message: check.error };
+    return { status: 'error', outcome: 'needs_info', mutationAttempted: false, message: check.error };
   }
   const payload = buildCompletedPayload({
     objId,
@@ -1579,15 +2588,21 @@ export async function completeDeploymentTicket({
     };
   }
 
-  const res = await postFoxJson(DEPLOYMENT_ENDPOINTS.statusCompleted, payload, { grant });
-  if (res.status !== 'ok') return res;
-  return {
-    status: res.json.Succeeded ? 'ok' : 'error',
-    mode: 'live',
+  const guard = ticketSafetyValidateWriteContext({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Hoàn tất phiếu triển khai',
+  });
+  if (!guard.ok) return guard;
+
+  return ticketSafetyBuildBlockedResult({
+    status: 'error',
+    reason: 'unverified_complete_protocol',
     message:
-      res.json.Message ||
-      (res.json.Succeeded ? 'Hoàn tất phiếu triển khai thành công.' : 'Không hoàn tất được phiếu.'),
-  };
+      'Tạm khóa Hoàn tất phiếu triển khai trực tiếp: chưa xác minh quy trình chuyển trạng thái hợp lệ theo từng trạng thái hiện tại trên FOX-ERP.',
+  });
 }
 
 function normalizePartnerDataPayload(raw) {
@@ -1697,6 +2712,8 @@ export async function reassignDeploymentEmployee({
   objId,
   supId,
   contract,
+  expectedContract = '',
+  hash = '',
   locationId,
   partnerData,
   partner,
@@ -1704,8 +2721,21 @@ export async function reassignDeploymentEmployee({
   employee,
   reason,
   grant = '',
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
+  let preGuard = null;
+  if (isUserscriptEnv() && !forceDemo) {
+    preGuard = ticketSafetyValidateWriteContext({
+      objId,
+      supId,
+      contract,
+      expectedContract,
+      actionLabel: 'Phân tuyến lại',
+    });
+    if (!preGuard.ok) return preGuard;
+  }
+
   const check = validateAndBuildReassignPayload({
     objId,
     supId,
@@ -1718,7 +2748,7 @@ export async function reassignDeploymentEmployee({
     reason,
   });
   if (!check.valid) {
-    return { status: 'error', message: check.error };
+    return { status: 'error', outcome: 'needs_info', mutationAttempted: false, message: check.error };
   }
 
   const blockName = String((block && block.SubName) || '').trim();
@@ -1735,22 +2765,86 @@ export async function reassignDeploymentEmployee({
     };
   }
 
+  const srvCheck = await foxVerifyAuthoritativeServerTarget({
+    contract: preGuard.normContract,
+    objId,
+    supId,
+    hash,
+    grant,
+    actionLabel: 'Phân tuyến lại',
+  });
+  if (!srvCheck.ok) return srvCheck;
+
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Phân tuyến lại', {
+    action: 'reassign_emp',
+    contract: check.payload.Contract,
+    objId: numObjId,
+    supId: numSupId,
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
   const res = await postFoxJson(DEPLOYMENT_ENDPOINTS.reAssignEmployee, check.payload, { grant });
-  if (res.status !== 'ok') return res;
-  if (!res.json.Succeeded) {
-    return {
-      status: 'error',
-      mode: 'live',
-      message: res.json.Message || 'Phân tuyến không thành công.',
-    };
+  if (res.status !== 'ok') return ticketSafetyHandleHttpWriteFailure(res, 'Phân tuyến lại', check.payload.Contract);
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Phân tuyến lại',
+    'Phân tuyến không thành công.',
+    { allowPositiveData: false, targetLabel: check.payload.Contract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const [targetRead, empRead] = await Promise.all([
+    foxReadAuthoritativeTicketSummary({
+      contract: check.payload.Contract,
+      expectedObjId: numObjId,
+      hash,
+      selectedSupId: numSupId,
+      grant,
+    }),
+    fetchDeploymentAssignedEmps({ supId: numSupId, objId: numObjId, grant }),
+  ]);
+  if (
+    !targetRead.ok ||
+    empRead.status !== 'ok' ||
+    !empRead.hasValidList ||
+    empRead.mainCount !== 1 ||
+    !empRead.mainEmp
+  ) {
+    return ticketSafetyBuildUnknownResult(
+      'Phân tuyến lại',
+      !targetRead.ok || empRead.status !== 'ok' ? 'readback_failed' : 'readback_mismatch',
+      'Máy chủ đã nhận lệnh phân tuyến, nhưng không đọc lại được ngữ cảnh phiếu và duy nhất nhân sự chính trên phiếu để xác minh.',
+      check.payload.Contract
+    );
   }
+  const srvAcc = String(empRead.mainEmp.account || '').trim().toLowerCase();
+  const srvCode = String(empRead.mainEmp.code || '').trim().toLowerCase();
+  const expAcc = check.payload.EmpAccount.toLowerCase();
+  const expCode = check.payload.EmpCode.toLowerCase();
+  if (!srvAcc || !srvCode || srvAcc !== expAcc || srvCode !== expCode) {
+    return ticketSafetyBuildUnknownResult(
+      'Phân tuyến lại',
+      'readback_mismatch',
+      `Máy chủ báo đã phân tuyến, nhưng nhân sự đọc lại chưa khớp ${check.payload.EmpAccount} (${check.payload.EmpCode}).`,
+      check.payload.Contract
+    );
+  }
+
   return {
     status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
     mode: 'live',
     message:
-      res.json.Message || `Phân tuyến thành công cho ${check.payload.EmpAccount}!`,
-    empCode: check.payload.EmpCode,
-    empAccount: check.payload.EmpAccount,
+      ack.message || `Phân tuyến thành công cho ${check.payload.EmpAccount}!`,
+    empCode: empRead.mainEmp.code,
+    empAccount: empRead.mainEmp.account,
+    mainEmp: empRead.mainEmp,
+    supportEmps: empRead.supportEmps || [],
+    summary: targetRead.summary,
     blockName,
     payload: check.payload,
   };
@@ -1778,41 +2872,695 @@ export async function fetchDeploymentAssignedEmps({
     return {
       status: 'ok',
       mode: 'demo',
+      hasValidList: true,
+      mainCount: 1,
       mainEmp: mapAssignedEmployee(demoRaw[0]),
       supportEmps: [],
       raw: demoRaw,
     };
   }
 
-  const numSupId = Number(supId || 0);
-  const numObjId = Number(objId || 0);
-  if (!numSupId || !numObjId) {
+  if (!ticketSafetyIsPositiveSafeInt(supId) || !ticketSafetyIsPositiveSafeInt(objId)) {
     return {
       status: 'error',
-      message: 'Thiếu ObjId hoặc SupId để tải lại nhân viên phân công.',
+      hasValidList: false,
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hoặc SupId hợp lệ để tải lại nhân viên phân công.',
     };
   }
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const numObjId = ticketSafetyParseStrictInt(objId);
 
   const res = await postFoxJson(
     DEPLOYMENT_ENDPOINTS.getAssignmentEmp,
     { DeploymentId: numSupId, ContractId: numObjId },
     { grant }
   );
-  if (res.status !== 'ok') return res;
-  if (!res.json.Succeeded) {
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag: true,
+    requireData: true,
+    fallbackMessage: 'Không tải lại được nhân viên phân công của phiếu.',
+  });
+  if (!env.ok) {
     return {
-      status: 'error',
-      message: res.json.Message || 'Không tải lại được nhân viên phân công của phiếu.',
+      status: env.status,
+      hasValidList: false,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
     };
   }
-  const rows = Array.isArray(res.json.Data) ? res.json.Data : [];
-  const mainRaw = rows.find((e) => Number(e && e.EmpStatus) === 1) || null;
-  const supportRaws = rows.filter((e) => Number(e && e.EmpStatus) === 2);
+  if (!Array.isArray(env.data)) {
+    return {
+      status: 'error',
+      hasValidList: false,
+      reason: 'invalid_emp_schema',
+      message: 'Danh sách nhân viên phân công trả về không đúng định dạng mảng.',
+    };
+  }
+  const rows = env.data;
+  const mainRaws = rows.filter((e) => e && ticketSafetyParseStrictInt(e.EmpStatus) === 1);
+  const supportRaws = rows.filter((e) => e && ticketSafetyParseStrictInt(e.EmpStatus) === 2);
   return {
     status: 'ok',
     mode: 'live',
-    mainEmp: mapAssignedEmployee(mainRaw),
+    hasValidList: true,
+    mainCount: mainRaws.length,
+    mainEmp: mapAssignedEmployee(mainRaws[0] || null),
     supportEmps: supportRaws.map(mapAssignedEmployee).filter(Boolean),
     raw: rows,
+  };
+}
+
+/**
+ * Helper dùng chung đọc dữ liệu chỉ đọc TK FOX-ERP với kiểm tra hợp đồng/ID và phong bì fail-closed.
+ */
+async function foxReadDeploymentLookup({
+  endpoint,
+  body,
+  objId,
+  supId,
+  contract = '',
+  requireContract = false,
+  requirePositiveFlag = true,
+  requireData = false,
+  grant = '',
+  fallbackErr,
+  demoData,
+  mapData,
+}) {
+  if (requireContract && !normalizeContractId(contract || '')) {
+    return {
+      status: 'error',
+      reason: 'invalid_contract',
+      message: 'Thiếu mã hợp đồng hợp lệ để tra cứu dữ liệu phiếu triển khai.',
+    };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hoặc SupId hợp lệ của phiếu triển khai.',
+    };
+  }
+  if (!isUserscriptEnv()) {
+    return {
+      status: 'ok',
+      mode: 'demo',
+      data: mapData(demoData),
+    };
+  }
+  const res = await postFoxJson(endpoint, body, { grant });
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag,
+    requireData,
+    fallbackMessage: fallbackErr,
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
+  }
+  return {
+    status: 'ok',
+    mode: 'live',
+    data: mapData(env.data),
+  };
+}
+
+/**
+ * Đọc thuộc tính phiếu triển khai (VIP 24/7, tồn phiếu khác, tập điểm ảo, yêu cầu gấp).
+ */
+export async function fetchDeploymentAttributeInfo({ objId, supId, grant = '' } = {}) {
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return foxReadDeploymentLookup({
+    endpoint: DEPLOYMENT_ENDPOINTS.getAttributeInfo,
+    body: { ObjId: numObjId, SupId: numSupId },
+    objId: numObjId,
+    supId: numSupId,
+    grant,
+    fallbackErr: 'Không tải được thuộc tính phiếu triển khai.',
+    demoData: {
+      IsFakeGroupPoints: false,
+      IsTicketOtherBacklogs: false,
+      IsUrgentServiceRequest: false,
+      IsVIP247: false,
+      OrginGroupPoints: 'DEMO-GP-01',
+      ServiceRequestTicketPriority: null,
+    },
+    mapData: (raw) => {
+      const d = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+      return {
+        isFakeGroupPoints: Boolean(d.IsFakeGroupPoints),
+        isTicketOtherBacklogs: Boolean(d.IsTicketOtherBacklogs),
+        isUrgentServiceRequest: Boolean(d.IsUrgentServiceRequest),
+        isVip247: Boolean(d.IsVIP247),
+        originGroupPoints: String(d.OrginGroupPoints || '').trim(),
+        serviceRequestTicketPriority: d.ServiceRequestTicketPriority ?? null,
+      };
+    },
+  });
+}
+
+/**
+ * Đọc danh sách ghi chú triển khai trên phiếu TK.
+ */
+export async function fetchDeploymentTicketDiscussion({ objId, supId, grant = '' } = {}) {
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return foxReadDeploymentLookup({
+    endpoint: DEPLOYMENT_ENDPOINTS.getTicketDiscussion,
+    body: { ContractId: numObjId, DeploymentId: numSupId },
+    objId: numObjId,
+    supId: numSupId,
+    grant,
+    fallbackErr: 'Không tải được ghi chú triển khai.',
+    demoData: {
+      DeploymentNote: [
+        {
+          Code: 'TK',
+          ChatContent: 'Kỹ thuật ghi nhận lịch triển khai (mô phỏng).',
+          ChatLevel: 1,
+          CreateAt: '2026-12-11 08:30:00',
+          CreateBy: 'ktv.demo',
+          Deparment: 'Đối tác TK',
+          ObjId: 1001,
+          SupId: 2001,
+        },
+      ],
+    },
+    mapData: (raw) => {
+      const list = Array.isArray(raw)
+        ? raw
+        : raw && Array.isArray(raw.DeploymentNote)
+        ? raw.DeploymentNote
+        : [];
+      return list
+        .filter((it) => it && typeof it === 'object')
+        .map((it) => ({
+          chatContent: String(it.ChatContent || '').trim(),
+          chatLevel: Number(it.ChatLevel ?? 0),
+          code: String(it.Code || '').trim(),
+          createAt: String(it.CreateAt || '').trim(),
+          createBy: String(it.CreateBy || '').trim(),
+          department: String(it.Deparment || it.Department || '').trim(),
+        }));
+    },
+  });
+}
+
+/**
+ * Đọc lịch sử hẹn triển khai (10 cột).
+ */
+export async function fetchDeploymentHistoryAppointment({ contract = '', objId, supId, grant = '' } = {}) {
+  const cleanContract = normalizeContractId(contract || '');
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return foxReadDeploymentLookup({
+    endpoint: DEPLOYMENT_ENDPOINTS.getHistoryAppointment,
+    body: {
+      Contract: cleanContract,
+      ObjId: numObjId,
+      SupId: numSupId,
+      RequestFrom: DEPLOYMENT_REQUEST_FROM.DEFAULT,
+    },
+    objId: numObjId,
+    supId: numSupId,
+    contract: cleanContract,
+    requireContract: true,
+    grant,
+    fallbackErr: 'Không tải được lịch sử hẹn triển khai.',
+    demoData: [
+      {
+        Contract: cleanContract || 'DEMO000123',
+        APPOINTMENTTIMES: 1,
+        CreateDate: '2026-12-11 08:00',
+        AppointmentDateBlue: '2026-12-11',
+        TimeZoneBlue: '09:00-11:00',
+        AccountBlue: 'cs.demo',
+        AppointmentDateRed: '',
+        TimeZoneRed: '',
+        AccountRed: '',
+        CauseName: 'Hẹn triển khai lần 1',
+        Depart: 'Đối tác KV1',
+        Notifications: 'Đã thông báo KH',
+      },
+    ],
+    mapData: (raw) =>
+      (Array.isArray(raw) ? raw : [])
+        .filter((it) => it && typeof it === 'object')
+        .map((it) => ({
+          contract: String(it.Contract || '').trim(),
+          appointmentTimes: Number(it.APPOINTMENTTIMES ?? 0),
+          createDate: String(it.CreateDate || '').trim(),
+          appointmentDateBlue: [it.TimeZoneBlue, it.AppointmentDateBlue].filter(Boolean).join(' • '),
+          accountBlue: String(it.AccountBlue || '').trim(),
+          appointmentDateRed: [it.TimeZoneRed, it.AppointmentDateRed].filter(Boolean).join(' • '),
+          accountRed: String(it.AccountRed || '').trim(),
+          causeName: String(it.CauseName || '').trim(),
+          depart: String(it.Depart || it.DepartmentBlue || '').trim(),
+          notifications: String(it.Notifications || '').trim(),
+        })),
+  });
+}
+
+/**
+ * Đọc lịch sử nhận tuyến / nhả tuyến / check-in của phiếu triển khai (10 cột).
+ */
+export async function fetchDeploymentHistoryInOut({
+  contract = '',
+  objId,
+  supId,
+  status = 0,
+  grant = '',
+} = {}) {
+  const cleanContract = normalizeContractId(contract || '');
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return foxReadDeploymentLookup({
+    endpoint: DEPLOYMENT_ENDPOINTS.getHistoryInOut,
+    body: {
+      RequestFrom: DEPLOYMENT_REQUEST_FROM.DEFAULT,
+      Contract: cleanContract,
+      ObjId: numObjId,
+      SupId: numSupId,
+      TypeId: DEPLOYMENT_HISTORY_TYPE_ID,
+      Status: Number(status ?? 0),
+    },
+    objId: numObjId,
+    supId: numSupId,
+    contract: cleanContract,
+    requireContract: true,
+    grant,
+    fallbackErr: 'Không tải được lịch sử phân công / nhận nhả tuyến.',
+    demoData: [
+      {
+        Contract: cleanContract || 'DEMO000123',
+        AssignDate: '2026-12-11 08:15',
+        ReleaseInDate: '2026-12-11 08:20',
+        ReleaseInDateNo: '',
+        ReleaseOutDate: '',
+        CheckInDateReal: '2026-12-11 08:45',
+        CauseCheckInName: '',
+        ReleaseOutCause: '',
+        AccountEMP: 'ktv.demo',
+        EmpPhone: '0900000001',
+      },
+    ],
+    mapData: (raw) =>
+      (Array.isArray(raw) ? raw : [])
+        .filter((it) => it && typeof it === 'object')
+        .map((it) => ({
+          contract: String(it.Contract || '').trim(),
+          assignDate: String(it.AssignDate || '').trim(),
+          releaseInDate: String(it.ReleaseInDate || '').trim(),
+          releaseInDateNo: String(it.ReleaseInDateNo || '').trim(),
+          releaseOutDate: String(it.ReleaseOutDate || '').trim(),
+          checkInDateReal: String(it.CheckInDateReal || '').trim(),
+          causeCheckInName: String(it.CauseCheckInName || '').trim(),
+          releaseOutCause: String(it.ReleaseOutCause || '').trim(),
+          accountEmp: String(it.AccountEMP || '').trim(),
+          empPhone: String(it.EmpPhone || '').trim(),
+        })),
+  });
+}
+
+/**
+ * Đọc lịch sử thao tác trên phiếu thi công (6 cột).
+ */
+export async function fetchDeploymentHistoryActivity({ objId, supId, grant = '' } = {}) {
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return foxReadDeploymentLookup({
+    endpoint: DEPLOYMENT_ENDPOINTS.getHistoryActivity,
+    body: { ContractId: numObjId, DeploymentId: numSupId },
+    objId: numObjId,
+    supId: numSupId,
+    grant,
+    fallbackErr: 'Không tải được lịch sử thao tác trên phiếu.',
+    demoData: [
+      {
+        CreateDate: '2026-12-11 08:25:00',
+        Description: 'Nhận tuyến phiếu triển khai',
+        RequestFromName: 'MobiSale / FOX-ERP',
+        CreateBy: 'ktv.demo',
+        ActivityStatus: 'Thành công',
+        ActivityReasonUnsuccess: '',
+        Status: 97,
+        OldStatus: 98,
+      },
+    ],
+    mapData: (raw) =>
+      (Array.isArray(raw) ? raw : [])
+        .filter((it) => it && typeof it === 'object')
+        .map((it) => ({
+          createDate: String(it.CreateDate || '').trim(),
+          description: String(it.Description || '').trim(),
+          requestFromName: String(it.RequestFromName || '').trim(),
+          createBy: String(it.CreateBy || '').trim(),
+          activityStatus: String(it.ActivityStatus || '').trim(),
+          activityReasonUnsuccess: String(it.ActivityReasonUnsuccess || '').trim(),
+        })),
+  });
+}
+
+/**
+ * Đọc lịch sử chuyển chờ xác minh / chuyển thi công / hủy thi công (hỗ trợ Data: null và chính tả Tranfer của backend).
+ */
+export async function fetchDeploymentHistoryReturnResult({ objId, supId, grant = '' } = {}) {
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return foxReadDeploymentLookup({
+    endpoint: DEPLOYMENT_ENDPOINTS.getHistoryReturnResult,
+    body: { ObjId: numObjId, SupId: numSupId },
+    objId: numObjId,
+    supId: numSupId,
+    grant,
+    fallbackErr: 'Không tải được lịch sử chuyển chờ xác minh.',
+    demoData: null,
+    mapData: (raw) =>
+      (Array.isArray(raw) ? raw : [])
+        .filter((it) => it && typeof it === 'object')
+        .map((it) => ({
+          accountNotOk: String(it.AccountNotOk || '').trim(),
+          returnDate: String(it.ReturnDate || '').trim(),
+          departmentName: String(it.DepartmentName || '').trim(),
+          returnCause: String(it.ReturnCause || '').trim(),
+          causeDescription: String(it.CauseDescription || '').trim(),
+          accountTransfer: String(it.AccountTranfer || '').trim(),
+          transferDate: String(it.TranferDate || '').trim(),
+          transferReason: it.AccountTranfer ? String(it.ReasonCancel || '—').trim() : '—',
+          accountCancel: String(it.AccountCancel || '').trim(),
+          cancelDate: String(it.CancelDate || '').trim(),
+          cancelReason: it.AccountCancel ? String(it.ReasonCancel || '—').trim() : '—',
+        })),
+  });
+}
+
+/**
+ * Đọc lịch sử vật tư theo đơn hàng / dịch vụ trên phiếu triển khai (7 cột).
+ */
+export async function fetchDeploymentEquipmentHistory({ objId, supId, grant = '' } = {}) {
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return foxReadDeploymentLookup({
+    endpoint: DEPLOYMENT_ENDPOINTS.getEquipmentHistory,
+    body: { ObjId: numObjId, SupId: numSupId },
+    objId: numObjId,
+    supId: numSupId,
+    grant,
+    fallbackErr: 'Không tải được lịch sử vật tư.',
+    demoData: [
+      {
+        OrderCode: 'ORD-DEMO-01',
+        RegCode: 'REG-DEMO-01',
+        ServiceName: 'Internet',
+        Packages: 'Giga',
+        Equipments: [
+          {
+            EquipmentName: 'ONT Wi-Fi 6 Demo',
+            Quantity: 1,
+            ReasonDesc: 'Đẩy vật tư triển khai',
+            HandOverStatus: 'Đã giao',
+            FromSource: 'Kho đối tác',
+            CreateDate: '2026-12-11 08:10',
+            CreateBy: 'system',
+            CreateEmail: 'demo@example.invalid',
+            Mac: 'AA:BB:CC:00:00:01',
+            UnitName: 'Cái',
+          },
+        ],
+      },
+    ],
+    mapData: (raw) =>
+      (Array.isArray(raw) ? raw : [])
+        .filter((grp) => grp && typeof grp === 'object')
+        .map((grp) => ({
+          orderCode: String(grp.OrderCode || '').trim(),
+          regCode: String(grp.RegCode || '').trim(),
+          serviceName: String(grp.ServiceName || '').trim(),
+          packages: String(grp.Packages || '').trim(),
+          equipments: (Array.isArray(grp.Equipments) ? grp.Equipments : [])
+            .filter((eq) => eq && typeof eq === 'object')
+            .map((eq) => ({
+              equipmentName: String(eq.EquipmentName || '').trim(),
+              quantity: Number(eq.Quantity ?? 0),
+              unitName: String(eq.UnitName || '').trim(),
+              statusText: String(eq.ReasonDesc || eq.HandOverStatus || '').trim(),
+              fromSource: String(eq.FromSource || '').trim(),
+              createDate: String(eq.CreateDate || '').trim(),
+              createBy: String(eq.CreateBy || '').trim(),
+              createEmail: String(eq.CreateEmail || '').trim(),
+              mac: String(eq.Mac || '').trim(),
+            })),
+        })),
+  });
+}
+
+/**
+ * Đọc danh sách MAC tạm ứng (chỉ đọc).
+ */
+export async function fetchDeploymentEquipmentDebtMac({
+  accountEmp = '',
+  locationId = 0,
+  objId,
+  supId,
+  grant = '',
+} = {}) {
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return foxReadDeploymentLookup({
+    endpoint: DEPLOYMENT_ENDPOINTS.getEquipmentDebtMac,
+    body: {
+      AccountEmp: String(accountEmp || '').trim(),
+      LocationId: Number(locationId || 0),
+      ObjId: numObjId,
+      SupId: numSupId,
+      RequestFrom: DEPLOYMENT_REQUEST_FROM.INSIDE,
+    },
+    objId: numObjId,
+    supId: numSupId,
+    grant,
+    fallbackErr: 'Không tải được danh sách MAC tạm ứng.',
+    demoData: {
+      MacPartners: [
+        {
+          EquipmentName: 'ONT Demo MAC',
+          Mac: '00:11:22:33:44:55',
+          DeviceStatus: 1,
+          AccountEmp: 'ktv.demo',
+        },
+      ],
+      MacUseds: [],
+    },
+    mapData: (raw) => {
+      const d = raw && typeof raw === 'object' ? raw : {};
+      const mapRow = (r) => ({
+        mac: String((r && r.Mac) || '').trim(),
+        equipmentName: String((r && r.EquipmentName) || '').trim(),
+        deviceStatus: Number((r && r.DeviceStatus) ?? 0),
+        accountEmp: String((r && r.AccountEmp) || '').trim(),
+      });
+      return {
+        macPartners: (Array.isArray(d.MacPartners) ? d.MacPartners : []).map(mapRow),
+        macUseds: (Array.isArray(d.MacUseds) ? d.MacUseds : []).map(mapRow),
+      };
+    },
+  });
+}
+
+/**
+ * Đọc danh sách vật tư nợ / tạm ứng của KTV trên phiếu triển khai (3 cột).
+ */
+export async function fetchDeploymentDebtEquipmentInfo({
+  objId,
+  supId,
+  insideAccount = '',
+  grant = '',
+} = {}) {
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return foxReadDeploymentLookup({
+    endpoint: DEPLOYMENT_ENDPOINTS.getDebtEquipmentInfo,
+    body: {
+      ObjId: numObjId,
+      SupId: numSupId,
+      InsideAccount: String(insideAccount || '').trim(),
+    },
+    objId: numObjId,
+    supId: numSupId,
+    grant,
+    fallbackErr: 'Không tải được danh sách vật tư nợ.',
+    demoData: {
+      Equipments: [
+        { EquipmentName: 'Dây LAN Cat5e (Demo)', UnitName: 'Mét', Quantity: 20, IsMAC: 0 },
+      ],
+      EquipmentMacs: [],
+    },
+    mapData: (raw) => {
+      const d = raw && typeof raw === 'object' ? raw : {};
+      const mapEq = (r) => ({
+        equipmentName: String((r && r.EquipmentName) || '').trim(),
+        unitName: String((r && r.UnitName) || '').trim(),
+        quantity: Number((r && r.Quantity) ?? 0),
+        statusEq: String((r && r.StatusEQ) ?? '').trim(),
+        isMac: Number((r && r.IsMAC) ?? 0) === 1,
+      });
+      return {
+        equipments: (Array.isArray(d.Equipments) ? d.Equipments : []).map(mapEq),
+        equipmentMacs: (Array.isArray(d.EquipmentMacs) ? d.EquipmentMacs : []).map(mapEq),
+      };
+    },
+  });
+}
+
+/**
+ * Đọc thông tin hoàn ứng vật tư & hoàn ứng bù (xử lý Data: null sạch).
+ */
+export async function fetchDeploymentEquipmentReimbursement({ objId, supId, grant = '' } = {}) {
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  return foxReadDeploymentLookup({
+    endpoint: DEPLOYMENT_ENDPOINTS.getEquipmentReimbursement,
+    body: { ObjId: numObjId, SupId: numSupId },
+    objId: numObjId,
+    supId: numSupId,
+    grant,
+    fallbackErr: 'Không tải được thông tin hoàn ứng vật tư.',
+    demoData: null,
+    mapData: (raw) => {
+      const d = raw && typeof raw === 'object' ? raw : {};
+      const infoRaw = Array.isArray(d.ReimbursementInfo)
+        ? d.ReimbursementInfo
+        : d.ReimbursementInfo && typeof d.ReimbursementInfo === 'object'
+        ? [d.ReimbursementInfo]
+        : [];
+      const implRaw = Array.isArray(d.ReimbursementImplementInfo)
+        ? d.ReimbursementImplementInfo
+        : [];
+      return {
+        reimbursementInfo: infoRaw.filter(Boolean).map((it) => ({
+          importId: String(it.ImportId || '').trim(),
+          statusImp: Number(it.StatusIMP ?? 0),
+          statusImpDesc: String(it.StatusImpDesc || '').trim(),
+          infDivname: String(it.InfDivname || '').trim(),
+          accImport: String(it.AccImport || '').trim(),
+          dateImport: String(it.DateImport || '').trim(),
+          accAcceptance: String(it.AccAcceptance || '-').trim(),
+          dateAcceptance: String(it.DateAcceptance || '-').trim(),
+        })),
+        reimbursementImplementInfo: implRaw.filter(Boolean).map((it) => ({
+          importId: String(it.ImportId || '').trim(),
+          exceptType: Number(it.ExceptType ?? 0),
+          exceptName:
+            Number(it.ExceptType) === 1
+              ? 'Tăng VT hoàn ứng - Giảm nợ'
+              : 'Giảm VT hoàn ứng - Tăng nợ',
+          accImport: String(it.AccImport || '').trim(),
+          dateImport: String(it.DateImport || '').trim(),
+          infDivname: String(it.InfDivname || '').trim(),
+          listEquipment: (Array.isArray(it.ListEquipment) ? it.ListEquipment : [])
+            .filter((eq) => eq && typeof eq === 'object')
+            .map((eq) => ({
+              name: String(eq.Name || '').trim(),
+              quantity: Number(eq.Quantity ?? 0),
+            })),
+        })),
+      };
+    },
+  });
+}
+
+/**
+ * Đọc thông tin Đội trưởng / Điều hành của phiếu triển khai (chỉ đọc, Data là object).
+ */
+export async function fetchDeploymentOperatingInfo({
+  contract = '',
+  objId,
+  supId,
+  status,
+  grant = '',
+} = {}) {
+  const cleanContract = normalizeContractId(contract || '');
+  if (!cleanContract) {
+    return {
+      status: 'error',
+      reason: 'invalid_contract',
+      message: 'Thiếu mã hợp đồng hợp lệ để tra cứu Đội trưởng.',
+    };
+  }
+  if (!ticketSafetyIsPositiveSafeInt(objId) || !ticketSafetyIsPositiveSafeInt(supId)) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu ObjId hoặc SupId hợp lệ để tra cứu Đội trưởng.',
+    };
+  }
+  const numStatus = ticketSafetyParseStrictInt(status);
+  if (numStatus === null) {
+    return {
+      status: 'error',
+      reason: 'invalid_ticket_status',
+      message: 'Thiếu trạng thái phiếu hợp lệ để tra cứu Đội trưởng.',
+    };
+  }
+  if (!isUserscriptEnv()) {
+    return {
+      status: 'ok',
+      mode: 'demo',
+      data: [
+        {
+          name: 'Đội trưởng TK (Mẫu)',
+          insideAccount: 'dt.tk.demo',
+          insideEmail: 'dt.tk.demo@fpt.com',
+          empPhone: '0900000010',
+        },
+      ],
+    };
+  }
+
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const res = await postFoxJson(
+    DEPLOYMENT_ENDPOINTS.getOperatingInfo,
+    {
+      RequestFrom: DEPLOYMENT_REQUEST_FROM.DEFAULT,
+      Contract: cleanContract,
+      ObjId: numObjId,
+      SupId: numSupId,
+      TypeId: DEPLOYMENT_HISTORY_TYPE_ID,
+      Status: numStatus,
+    },
+    { grant }
+  );
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag: true,
+    requireData: true,
+    fallbackMessage: 'Không tải được thông tin Đội trưởng triển khai.',
+  });
+  if (!env.ok || !env.json || env.json.Succeeded !== true) {
+    return {
+      status: env.ok ? 'error' : env.status,
+      reason: env.ok ? 'missing_succeeded_flag' : env.reason,
+      message: env.ok ? 'Không tải được thông tin Đội trưởng triển khai.' : env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
+  }
+  const check = ticketSafetyNormalizeOperatingInfo(env.data, 'Đội trưởng triển khai');
+  if (!check.ok) {
+    return {
+      status: 'error',
+      reason: check.reason,
+      message: check.message,
+    };
+  }
+  return {
+    status: 'ok',
+    mode: 'live',
+    data: check.rows,
   };
 }

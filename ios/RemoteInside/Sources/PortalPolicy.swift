@@ -17,18 +17,211 @@ enum PortalPolicy {
         "iam.fpt.net",
         "login.microsoftonline.com",
         "login.microsoft.com",
-        "login.live.com"
+        "login.live.com",
+        "sts.windows.net"
     ]
+    private static let sensitiveHeaderNames: Set<String> = [
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "cookie2",
+        "x-resource-grant",
+        "x-csrf-token",
+        "x-xsrf-token",
+        "x-auth-token",
+        "x-api-key",
+        "api-key",
+        "x-amz-security-token",
+        "x-session-token"
+    ]
+    private static let alwaysSkippedHeaderNames: Set<String> = [
+        "cookie",
+        "cookie2",
+        "content-length",
+        "host"
+    ]
+    private static let ipv4Regex = try! NSRegularExpression(
+        pattern: "^\\d{1,3}(?:\\.\\d{1,3}){3}$",
+        options: []
+    )
 
-    static func isAllowedPortalHost(_ rawHost: String?) -> Bool {
-        let host = (rawHost ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
+    struct RedirectDecision {
+        let allowed: Bool
+        let resolvedUrl: String
+        let nextMethod: String
+        let keepBody: Bool
+        let crossOrigin: Bool
+        let errorCode: String
+    }
+
+    static func normalizeHost(_ rawHost: String?) -> String {
+        var host = (rawHost ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        while host.hasSuffix(".") {
+            host.removeLast()
+        }
+        return host.lowercased()
+    }
+
+    private static func isDisallowedIpOrInternalHost(_ host: String) -> Bool {
+        guard !host.isEmpty else { return true }
+        guard host.contains(".") else { return true }
+        if host.hasSuffix(".local") || host.hasSuffix(".internal") || host.hasSuffix(".localhost") {
+            return true
+        }
+        if host.hasPrefix("[") || host.contains(":") { return true }
+        let range = NSRange(host.startIndex..<host.endIndex, in: host)
+        if ipv4Regex.firstMatch(in: host, options: [], range: range) != nil {
+            return true
+        }
+        return false
+    }
+
+    static func isAllowedPortalHost(_ rawHost: String?, allowLoopbackForTest: Bool = false) -> Bool {
+        let host = normalizeHost(rawHost)
         guard !host.isEmpty else { return false }
+        if allowLoopbackForTest && (host == "127.0.0.1" || host == "localhost" || host == "::1") {
+            return true
+        }
+        guard !isDisallowedIpOrInternalHost(host) else { return false }
         return host == "fpt.net" ||
             host.hasSuffix(".fpt.net") ||
             host == "fcam.vn" ||
             host.hasSuffix(".fcam.vn")
+    }
+
+    static func isAllowedRedirectHost(_ rawHost: String?, allowLoopbackForTest: Bool = false) -> Bool {
+        let host = normalizeHost(rawHost)
+        if isAllowedPortalHost(host, allowLoopbackForTest: allowLoopbackForTest) {
+            return true
+        }
+        guard !host.isEmpty, !isDisallowedIpOrInternalHost(host) else { return false }
+        return explicitAuthHosts.contains(host) ||
+            host.hasSuffix(".iam.fpt.net") ||
+            host.hasSuffix(".microsoftonline.com")
+    }
+
+    private static func effectivePort(for url: URL) -> Int {
+        if let port = url.port { return port }
+        switch url.scheme?.lowercased() {
+        case "https": return 443
+        case "http": return 80
+        default: return -1
+        }
+    }
+
+    static func isSameOrigin(from fromUrl: URL, to toUrl: URL) -> Bool {
+        let schemeA = (fromUrl.scheme ?? "").lowercased()
+        let schemeB = (toUrl.scheme ?? "").lowercased()
+        let hostA = normalizeHost(fromUrl.host)
+        let hostB = normalizeHost(toUrl.host)
+        return !schemeA.isEmpty &&
+            schemeA == schemeB &&
+            !hostA.isEmpty &&
+            hostA == hostB &&
+            effectivePort(for: fromUrl) == effectivePort(for: toUrl)
+    }
+
+    static func filterRequestHeaders(_ rawHeaders: [String: Any], crossOrigin: Bool) -> [String: String] {
+        var out: [String: String] = [:]
+        for (k, rawVal) in rawHeaders {
+            let lower = k.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if lower.isEmpty || alwaysSkippedHeaderNames.contains(lower) {
+                continue
+            }
+            if crossOrigin && sensitiveHeaderNames.contains(lower) {
+                continue
+            }
+            out[k] = String(describing: rawVal)
+        }
+        return out
+    }
+
+    static func evaluateRedirect(
+        currentUrl: URL,
+        locationHeader: String?,
+        statusCode: Int,
+        currentMethod: String,
+        hasBody: Bool,
+        allowLoopbackForTest: Bool = false
+    ) -> RedirectDecision {
+        let loc = (locationHeader ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !loc.isEmpty,
+              let resolved = URL(string: loc, relativeTo: currentUrl)?.absoluteURL
+        else {
+            return RedirectDecision(
+                allowed: false,
+                resolvedUrl: "",
+                nextMethod: "GET",
+                keepBody: false,
+                crossOrigin: false,
+                errorCode: "INVALID_REDIRECT_LOCATION"
+            )
+        }
+
+        let scheme = (resolved.scheme ?? "").lowercased()
+        guard scheme == "http" || scheme == "https" else {
+            return RedirectDecision(
+                allowed: false,
+                resolvedUrl: "",
+                nextMethod: "GET",
+                keepBody: false,
+                crossOrigin: false,
+                errorCode: "UNSUPPORTED_REDIRECT_SCHEME"
+            )
+        }
+
+        if let user = resolved.user, !user.isEmpty {
+            return RedirectDecision(
+                allowed: false,
+                resolvedUrl: "",
+                nextMethod: "GET",
+                keepBody: false,
+                crossOrigin: false,
+                errorCode: "REDIRECT_USERINFO_BLOCKED"
+            )
+        }
+
+        let resolvedHost = normalizeHost(resolved.host)
+        guard isAllowedRedirectHost(resolvedHost, allowLoopbackForTest: allowLoopbackForTest) else {
+            return RedirectDecision(
+                allowed: false,
+                resolvedUrl: resolved.absoluteString,
+                nextMethod: "GET",
+                keepBody: false,
+                crossOrigin: true,
+                errorCode: "REDIRECT_HOST_BLOCKED"
+            )
+        }
+
+        let crossOrigin = !isSameOrigin(from: currentUrl, to: resolved)
+        let trimmedMethod = currentMethod.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let upperMethod = trimmedMethod.isEmpty ? "GET" : trimmedMethod
+
+        if (statusCode == 307 || statusCode == 308) && crossOrigin &&
+            hasBody && (upperMethod == "POST" || upperMethod == "PUT" || upperMethod == "PATCH")
+        {
+            return RedirectDecision(
+                allowed: false,
+                resolvedUrl: resolved.absoluteString,
+                nextMethod: upperMethod,
+                keepBody: false,
+                crossOrigin: true,
+                errorCode: "CROSS_ORIGIN_REDIRECT_BODY_BLOCKED"
+            )
+        }
+
+        let downgradeToGet = (statusCode == 301 || statusCode == 302 || statusCode == 303) &&
+            upperMethod != "GET" &&
+            upperMethod != "HEAD"
+
+        return RedirectDecision(
+            allowed: true,
+            resolvedUrl: resolved.absoluteString,
+            nextMethod: downgradeToGet ? "GET" : upperMethod,
+            keepBody: !downgradeToGet && !crossOrigin,
+            crossOrigin: crossOrigin,
+            errorCode: ""
+        )
     }
 
     static func isAuthHost(_ rawHost: String?) -> Bool {

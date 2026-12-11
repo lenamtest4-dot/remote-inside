@@ -1,16 +1,57 @@
 package com.remoteinside.app
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.net.HttpURLConnection
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.URL
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class PortalRedirectPolicyTest {
+
+    private fun startSingleShotHttpServer(
+        buildResponse: (method: String, headers: Map<String, String>) -> String
+    ): ServerSocket {
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) {
+            try {
+                server.accept().use { socket ->
+                    socket.soTimeout = 5000
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+                    val requestLine = reader.readLine().orEmpty()
+                    val method = requestLine.substringBefore(' ', "").trim()
+                    val headers = LinkedHashMap<String, String>()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        val colonIdx = line.indexOf(':')
+                        if (colonIdx > 0) {
+                            val name = line.substring(0, colonIdx).trim().lowercase(Locale.US)
+                            val value = line.substring(colonIdx + 1).trim()
+                            headers[name] = value
+                        }
+                    }
+                    val rawResponse = buildResponse(method, headers)
+                    socket.getOutputStream().apply {
+                        write(rawResponse.toByteArray(Charsets.UTF_8))
+                        flush()
+                    }
+                }
+            } catch (_: Exception) {
+                // Socket closed during teardown.
+            }
+        }
+        return server
+    }
 
     @Test
     fun allowedHostsOnlyMatchFirstPartyAndExplicitIdpDomains() {
@@ -96,28 +137,22 @@ class PortalRedirectPolicyTest {
         var hop2AuthHeader: String? = null
         var hop2GrantHeader: String? = null
         var hop2Method: String? = null
+        val hop2Handled = CountDownLatch(1)
 
-        val server2 = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server2.createContext("/target") { exchange ->
-            hop2Method = exchange.requestMethod
-            hop2AuthHeader = exchange.requestHeaders.getFirst("Authorization")
-            hop2GrantHeader = exchange.requestHeaders.getFirst("x-resource-grant")
-            val okBytes = "ok".toByteArray(Charsets.UTF_8)
-            exchange.sendResponseHeaders(200, okBytes.size.toLong())
-            exchange.responseBody.use { it.write(okBytes) }
+        val server2 = startSingleShotHttpServer { method, headers ->
+            hop2Method = method
+            hop2AuthHeader = headers["authorization"]
+            hop2GrantHeader = headers["x-resource-grant"]
+            hop2Handled.countDown()
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
         }
-        server2.start()
 
-        val server1 = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server1.createContext("/start") { exchange ->
-            exchange.responseHeaders.add("Location", "http://127.0.0.1:${server2.address.port}/target")
-            exchange.sendResponseHeaders(302, -1)
-            exchange.close()
+        val server1 = startSingleShotHttpServer { _, _ ->
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:${server2.localPort}/target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         }
-        server1.start()
 
         try {
-            val startUrl = "http://127.0.0.1:${server1.address.port}/start"
+            val startUrl = "http://127.0.0.1:${server1.localPort}/start"
             val initialHeaders = mapOf(
                 "Authorization" to "Bearer SECRET_TOKEN",
                 "x-resource-grant" to "SECRET_GRANT",
@@ -156,12 +191,13 @@ class PortalRedirectPolicyTest {
             assertEquals(200, conn2.responseCode)
             conn2.disconnect()
 
+            assertTrue(hop2Handled.await(5, TimeUnit.SECONDS))
             assertEquals("GET", hop2Method)
             assertNull(hop2AuthHeader)
             assertNull(hop2GrantHeader)
         } finally {
-            server1.stop(0)
-            server2.stop(0)
+            runCatching { server1.close() }
+            runCatching { server2.close() }
         }
     }
 }

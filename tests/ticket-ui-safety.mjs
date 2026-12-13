@@ -245,6 +245,12 @@ function createTicketUiHarness(overrides = {}) {
     handleMaintOpenBbntView,
     handleMaintPreviewUrgentReply,
     handleMaintSendUrgentReplyBlocked,
+    handleMaintPreviewDemarcation,
+    handleMaintSendDemarcationBlocked,
+    handleMaintPreviewAppointment,
+    handleMaintSendAppointmentBlocked,
+    handleMaintPreviewPriority,
+    handleMaintSendPriorityBlocked,
     handleMaintSaveMaterials,
     handleMaintSaveRep,
     handleMaintSaveErrors,
@@ -257,6 +263,7 @@ function createTicketUiHarness(overrides = {}) {
     triggerAction,
     resetConfirmState,
     renderConfirmSheet,
+    renderScanner,
     render,
     uiTicketIsExactEContractSigned,
     uiTicketIsExactEContractPending,
@@ -277,6 +284,9 @@ function createTicketUiHarness(overrides = {}) {
       },
     },
   };
+  if (overrides.remoteInsideNative !== undefined) {
+    fakeWindow.RemoteInsideNative = overrides.remoteInsideNative;
+  }
 
   const ctxObj = {
     console,
@@ -1988,6 +1998,646 @@ export async function runTicketUiSafetyTests() {
       assert.equal(api.state[tc.loadingKey], false, `${tc.name}: A(new) settles loading`);
       assert.ok(tc.verifyNew(api.state[tc.dataKey][tc.kindA]), `${tc.name}: A(new) must commit exact new data`);
     }
+  }
+
+  // T2.26: Stage 3B BT Phân tuyến (read-only catalog + cascading UI + local preview + locked send + stale/race/reset)
+  {
+    const demarcCombo = [
+      {
+        ParentName: 'MaintenanceReasonAssignManual',
+        Datas: [
+          { Value: 1, Tittle: 'Điều phối KTV bảo trì' },
+          { Value: 2, Tittle: 'KTV bận / chuyển ca hỗ trợ' },
+        ],
+      },
+    ];
+    let ccoMode = 'ok';
+    let deferredMode = false;
+    let pendingDefs = [];
+    let catalogCallCount = 0;
+
+    const buildMockCatalog = (supporter) => {
+      if (!String(supporter || '').trim()) {
+        return {
+          status: 'ok',
+          mode: 'live',
+          data: {
+            canLoad: false,
+            blockedReason: 'missing_partner',
+            composerError:
+              'Phiếu chưa có thông tin đối tác (Partner), vui lòng dùng chức năng "Chuyển đối tác" trước khi phân tuyến!',
+            locationId: 79,
+            supporter: '',
+            partners: [],
+            blocks: [],
+            employees: [],
+            reasonOptions: [{ value: 1, title: 'Điều phối KTV bảo trì' }, { value: 2, title: 'KTV bận / chuyển ca hỗ trợ' }],
+            composerReason: '',
+          },
+        };
+      }
+      if (ccoMode === 'malformed') {
+        return {
+          status: 'ok',
+          mode: 'live',
+          data: {
+            canLoad: true,
+            blockedReason: '',
+            locationId: 79,
+            supporter: String(supporter),
+            partners: [{ partnerId: '22', title: 'TIN-HCM' }],
+            blocks: [{ id: '55', partnerId: '22', title: 'Block 55' }],
+            employees: [{ codeEmployee: 'EMP900', insideAccount: 'ktv.a', partnerId: '22', blockId: '55' }],
+            reasonOptions: [{ value: 1, title: 'Điều phối KTV bảo trì' }],
+            composerError: 'Danh mục phân tuyến chứa bản ghi sai cấu trúc; tạm khóa soạn xem trước.',
+            composerReason: 'invalid_assign_catalog_schema',
+          },
+        };
+      }
+      return {
+        status: 'ok',
+        mode: 'live',
+        data: {
+          canLoad: true,
+          blockedReason: '',
+          locationId: 79,
+          supporter: String(supporter),
+          partners: [
+            { partnerId: '11', title: 'FPT-B' },
+            { partnerId: '22', title: 'TIN-HCM' },
+          ],
+          blocks: [
+            { id: '60', partnerId: '11', title: 'Block FPT-B' },
+            { id: '55', partnerId: '22', title: 'Block 55' },
+            { id: '56', partnerId: '22', title: 'Block 56' },
+          ],
+          employees: [
+            { codeEmployee: 'EMP999', insideAccount: 'ktv.fpt', partnerId: '11', blockId: '60' },
+            { codeEmployee: 'EMP900', insideAccount: 'ktv.a', partnerId: '22', blockId: '55' },
+            { codeEmployee: 'EMP901', insideAccount: 'ktv.b', partnerId: '22', blockId: '56' },
+          ],
+          reasonOptions: [
+            { value: 1, title: 'Điều phối KTV bảo trì' },
+            { value: 2, title: 'KTV bận / chuyển ca hỗ trợ' },
+          ],
+          composerError: '',
+          composerReason: '',
+        },
+      };
+    };
+
+    let netCalls = 0;
+    const hadGm = Object.prototype.hasOwnProperty.call(globalThis, 'GM_xmlhttpRequest');
+    const prevGm = globalThis.GM_xmlhttpRequest;
+    globalThis.GM_xmlhttpRequest = () => {
+      netCalls += 1;
+      throw new Error('Unexpected network call during demarcation preview/locked send');
+    };
+
+    try {
+      const api = createTicketUiHarness({
+        adapters: {
+          fetchMaintenanceTicketDetail: async () => ({
+            status: 'ok',
+            materials: [],
+            initAndErrors: [],
+            discussions: [],
+            reimbursementStatus: 0,
+            bbntRecords: [],
+          }),
+          fetchMaintenanceAppointmentHistory: async () => ({ status: 'ok', data: [{ appointStt: 1 }] }),
+          fetchMaintenanceDemarcationCatalog: async ({ supporter }) => {
+            catalogCallCount += 1;
+            if (deferredMode) {
+              const def = createDeferred();
+              pendingDefs.push(def);
+              return def.promise;
+            }
+            return buildMockCatalog(supporter);
+          },
+        },
+      });
+
+      const fx = seedOpenMaint(api, { contract: 'HNIAA9001', objId: 9001, supId: 9101 });
+      fx.maintContract.locationId = 79;
+      fx.maintTicket.locationId = 79;
+      fx.maintTicket.supporter = 'TIN-HCM';
+      fx.maintTicket.partnerId = 22;
+      fx.maintTicket.mainEmp = { account: 'ktv.a', code: 'EMP900', blockId: 55, blockName: 'Block 55' };
+      const secondTicket = {
+        ...fx.maintTicket,
+        supId: 9102,
+        no: 'BT.HNIAA9001.2',
+        supporter: 'TIN-HCM',
+        partnerId: 11,
+        mainEmp: { account: 'ktv.fpt', code: 'EMP999', blockId: 60, blockName: 'Block FPT-B' },
+      };
+      const noPartnerTicket = {
+        ...fx.maintTicket,
+        supId: 9103,
+        no: 'BT.HNIAA9001.3',
+        supporter: '',
+        partnerId: 0,
+        mainEmp: { account: '', code: '', blockId: 0, blockName: '' },
+      };
+      api.state.maintTickets = [fx.maintTicket, secondTicket, noPartnerTicket];
+      api.state.maintComboConfig = demarcCombo;
+      api.state.maintTab = 'lookup';
+      api.state.isOpen = true;
+
+      // 1. Load demarcation section -> prefill partner 22 / block 55 / emp EMP900, cascading UI & disabled send
+      await api.loadMaintLookupSection('demarcation');
+      api.render();
+      assert.equal(api.state.maintDemarcationDraft.partnerId, '22');
+      assert.equal(api.state.maintDemarcationDraft.blockId, '55');
+      assert.equal(api.state.maintDemarcationDraft.employeeCode, 'EMP900');
+
+      let tree = api.confirmLayer;
+      assert.equal(findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Phân tuyến').length, 1);
+      const sendBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && /Gửi lên FOX-ERP/.test(n.textContent || ''))[0];
+      assert.ok(sendBtn && sendBtn.disabled === true, 'Demarcation send button MUST remain disabled');
+
+      // 2. Cascading select: switch partner 22 -> 11 clears block & emp and filters block options
+      const oldPartnerSel = findNodes(tree, (n) => n.id === 'ri-maint-demarc-partner')[0];
+      const oldPreviewBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước (không gửi)')[0];
+      oldPartnerSel.value = '11';
+      oldPartnerSel.dispatchEvent('change');
+      assert.equal(api.state.maintDemarcationDraft.partnerId, '11');
+      assert.equal(api.state.maintDemarcationDraft.blockId, '');
+      assert.equal(api.state.maintDemarcationDraft.employeeCode, '');
+
+      const blockSelAfterPartner = findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-demarc-block')[0];
+      const empSelAfterPartner = findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-demarc-emp')[0];
+      assert.equal(blockSelAfterPartner.disabled, false);
+      assert.equal(empSelAfterPartner.disabled, true, 'Employee select disabled until block chosen');
+      const blockValues = blockSelAfterPartner.childNodes.map((o) => o.attributes.value).filter(Boolean);
+      assert.deepEqual(blockValues, ['60'], 'Only blocks for partner 11 rendered');
+
+      // Select block 60 -> enables employee select and filters to EMP999
+      blockSelAfterPartner.value = '60';
+      blockSelAfterPartner.dispatchEvent('change');
+      const empSelAfterBlock = findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-demarc-emp')[0];
+      assert.equal(empSelAfterBlock.disabled, false);
+      const empValues = empSelAfterBlock.childNodes.map((o) => o.attributes.value).filter(Boolean);
+      assert.deepEqual(empValues, ['EMP999'], 'Only employees for partner 11 + block 60 rendered');
+
+      // Pick employee EMP999 and cause 2, preview in live mode -> zero network calls & zero opRegistry mutations
+      empSelAfterBlock.value = 'EMP999';
+      empSelAfterBlock.dispatchEvent('change');
+      const causeSel = findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-demarc-cause')[0];
+      causeSel.value = '2';
+      causeSel.dispatchEvent('change');
+      const noteEl = findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-demarc-note')[0];
+      noteEl.value = '  Chuyển   tuyến mẫu ';
+      noteEl.dispatchEvent('input');
+
+      api.setUserscriptMode(true);
+      const previewBtn = findNodes(api.confirmLayer, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước (không gửi)')[0];
+      previewBtn.dispatchEvent('click');
+      const previewRes = api.state.maintDemarcationPreview;
+      assert.ok(previewRes && previewRes.status === 'ok');
+      assert.equal(previewRes.mode, 'preview');
+      assert.equal(previewRes.mutationAttempted, false);
+      assert.equal(previewRes.gateReason, 'unverified_maint_reassign_write');
+      assert.deepEqual(previewRes.payload, {
+        RequestId: 9101,
+        TypeId: 2,
+        EmployeeCode: 'EMP999',
+        CauseId: 2,
+        CauseDes: 'KTV bận / chuyển ca hỗ trợ',
+        LoginUser: 'ktv.test',
+        RequestFrom: 3,
+      });
+      assert.equal(netCalls, 0);
+      assert.equal(api.ticketOpRegistry.size, 0);
+
+      // Blocked send handler returns unverified_maint_reassign_write without network/opRegistry mutation
+      sendBtn.dispatchEvent('click');
+      const blkRes = api.handleMaintSendDemarcationBlocked();
+      assert.equal(blkRes.status, 'error');
+      assert.equal(blkRes.reason, 'unverified_maint_reassign_write');
+      assert.equal(blkRes.mutationAttempted, false);
+      assert.equal(netCalls, 0);
+      assert.equal(api.ticketOpRegistry.size, 0);
+
+      // 3. Stale detached callbacks after rerender cannot hijack draft or preview
+      oldPartnerSel.value = '22';
+      oldPartnerSel.dispatchEvent('change');
+      oldPreviewBtn.dispatchEvent('click');
+      assert.equal(api.state.maintDemarcationDraft.partnerId, '11');
+
+      // 4. Raw main-input edit clears demarcation preview & feedback DOM WITHOUT redrawing mainInput
+      api.handleMaintPreviewDemarcation();
+      assert.equal(api.state.maintDemarcationPreview.status, 'ok');
+      const mainInput = findNodes(api.rootContainer, (n) => n.id === 'ri-contract-field')[0];
+      assert.ok(mainInput && mainInput.value === 'HNIAA9001');
+      assert.equal(findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-demarc-feedback')[0].childNodes.length, 1);
+      mainInput.value = 'OTHER999';
+      mainInput.dispatchEvent('input');
+      assert.equal(findNodes(api.rootContainer, (n) => n.id === 'ri-contract-field')[0], mainInput);
+      assert.equal(api.state.maintDemarcationPreview, null);
+      assert.equal(findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-demarc-feedback')[0].childNodes.length, 0);
+
+      // Restore contractInput, re-preview, and edit note -> clears preview & feedback DOM
+      api.state.contractInput = 'HNIAA9001';
+      assert.equal(api.handleMaintPreviewDemarcation().status, 'ok');
+      const feedbackBox = findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-demarc-feedback')[0];
+      assert.equal(feedbackBox.childNodes.length, 1);
+      const liveNote = findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-demarc-note')[0];
+      liveNote.value = 'Sửa ghi chú';
+      liveNote.dispatchEvent('input');
+      assert.equal(api.state.maintDemarcationPreview, null);
+      assert.equal(feedbackBox.childNodes.length, 0);
+
+      // 5. Off-tab / wrong kind / loading / write-busy block direct preview & clear stale preview
+      assert.equal(api.handleMaintPreviewDemarcation().status, 'ok');
+      api.state.maintTab = 'overview';
+      assert.equal(api.handleMaintPreviewDemarcation().reason, 'demarcation_preview_not_active');
+      assert.equal(api.state.maintDemarcationPreview, null);
+      api.state.maintTab = 'lookup';
+      api.state.maintLookupKind = 'appointment';
+      assert.equal(api.handleMaintPreviewDemarcation().reason, 'demarcation_preview_not_active');
+      api.state.maintLookupKind = 'demarcation';
+      api.state.maintLookupLoading = true;
+      assert.equal(api.handleMaintPreviewDemarcation().reason, 'demarcation_lookup_loading');
+      api.state.maintLookupLoading = false;
+      api.handleMaintPreviewDemarcation();
+      assert.equal(api.state.maintDemarcationPreview.status, 'ok');
+      api.state.maintBusyKey = 'saving';
+      const busyRes = api.handleMaintPreviewDemarcation();
+      assert.equal(busyRes.reason, 'write_in_flight');
+      assert.equal(busyRes.mutationAttempted, false);
+      assert.equal(api.state.maintDemarcationPreview, null);
+      api.state.maintBusyKey = '';
+
+      // 6. Malformed catalog blocks composer; missing Partner blocks catalog & composer cleanly
+      ccoMode = 'malformed';
+      await api.loadMaintLookupSection('demarcation', { forceReload: true });
+      assert.equal(api.handleMaintPreviewDemarcation().reason, 'invalid_assign_catalog_schema');
+      ccoMode = 'ok';
+
+      api.state.maintTab = 'overview';
+      await api.switchMaintTicketSupId(9103);
+      api.state.maintTab = 'lookup';
+      await api.loadMaintLookupSection('demarcation');
+      assert.equal(api.state.maintLookupData.demarcation.canLoad, false);
+      assert.equal(api.state.maintDemarcationDraft, null);
+      assert.equal(api.handleMaintPreviewDemarcation().reason, 'missing_partner');
+      assert.equal(findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-demarc-partner').length, 0);
+
+      // 7. Race / stale response on demarcation loader: forceReload discards older in-flight catalog response
+      api.state.maintTab = 'overview';
+      await api.switchMaintTicketSupId(9101);
+      api.state.maintTab = 'lookup';
+      deferredMode = true;
+      const pOldCat = api.loadMaintLookupSection('demarcation', { forceReload: true });
+      const defOld = pendingDefs[0];
+      assert.equal(api.state.maintLookupLoading, true);
+      const pNewCat = api.loadMaintLookupSection('demarcation', { forceReload: true });
+      const defNew = pendingDefs[1];
+      assert.equal(catalogCallCount > 0, true);
+      defOld.resolve(buildMockCatalog('STALE-PARTNER'));
+      await pOldCat;
+      assert.equal(api.state.maintLookupData.demarcation, undefined, 'Stale demarcation catalog must be discarded');
+      assert.equal(api.state.maintLookupLoading, true, 'Stale resolve must not clear loading for newer load');
+      defNew.resolve(buildMockCatalog('TIN-HCM'));
+      await pNewCat;
+      assert.equal(api.state.maintLookupLoading, false);
+      assert.equal(api.state.maintLookupData.demarcation.supporter, 'TIN-HCM');
+      deferredMode = false;
+
+      // 8. invalidatePendingTicketLoaders('bt') removes ONLY demarcation cache (keeps appointment), clears draft, & render NEVER revives draft
+      await api.loadMaintLookupSection('appointment');
+      await api.loadMaintLookupSection('demarcation');
+      api.invalidatePendingTicketLoaders('bt');
+      assert.equal(api.state.maintLookupData.demarcation, undefined);
+      assert.equal(api.state.maintLookupData.appointment[0].appointStt, 1);
+      assert.equal(api.state.maintDemarcationDraft, null);
+      api.renderConfirmSheet();
+      assert.equal(api.state.maintDemarcationDraft, null);
+
+      // 9. switchMaintTicketSupId & resetConfirmState clear demarcation state & cache
+      await api.loadMaintLookupSection('demarcation', { forceReload: true });
+      api.handleMaintPreviewDemarcation();
+      api.state.maintTab = 'overview';
+      await api.switchMaintTicketSupId(9102);
+      assert.equal(api.state.maintTicket.supId, 9102);
+      assert.equal(api.state.maintLookupData.demarcation, undefined);
+      assert.equal(api.state.maintDemarcationDraft, null);
+      assert.equal(api.state.maintDemarcationPreview, null);
+
+      api.state.maintTab = 'lookup';
+      await api.loadMaintLookupSection('demarcation', { forceReload: true });
+      api.handleMaintPreviewDemarcation();
+      api.resetConfirmState();
+      assert.equal(api.state.maintDemarcationDraft, null);
+      assert.equal(api.state.maintDemarcationPreview, null);
+      assert.equal(api.state.maintLookupData.demarcation, undefined);
+    } finally {
+      if (hadGm) globalThis.GM_xmlhttpRequest = prevGm;
+      else delete globalThis.GM_xmlhttpRequest;
+    }
+  }
+
+  // T2.27: BT Tích hẹn (múi 1 ngày + khóa múi đỏ/khóa + xem trước cục bộ) & Ưu tiên (đọc quota + chỉ phiếu tồn + chống race/stale)
+  {
+    const hadGm = Object.prototype.hasOwnProperty.call(globalThis, 'GM_xmlhttpRequest');
+    const prevGm = globalThis.GM_xmlhttpRequest;
+    let netCalls = 0;
+    let deferredApptMode = false;
+    const pendingApptDefs = [];
+    let apptCallCount = 0;
+
+    const buildMockApptRes = (dateStr, labelPrefix = '') => ({
+      Succeeded: true,
+      Data: [
+        {
+          Timezone: `${labelPrefix}08:00 - 10:00`,
+          TimeCount: 1,
+          TimezoneAbility: 4,
+          AbilityDesc: 1,
+          ColorCode: '#16a34a',
+          Reason: '',
+          BlueDescCoreAI: 2,
+          IsShow: true,
+        },
+        {
+          Timezone: `${labelPrefix}13:30 - 15:30`,
+          TimeCount: 4,
+          TimezoneAbility: 4,
+          AbilityDesc: 0,
+          ColorCode: '#dc2626',
+          Reason: 'Múi đỏ',
+          BlueDescCoreAI: 0,
+          IsShow: true,
+        },
+        {
+          Timezone: `${labelPrefix}21:30 - 23:30`,
+          TimeCount: 0,
+          TimezoneAbility: 0,
+          AbilityDesc: -1,
+          ColorCode: '#9ca3af',
+          Reason: `Khóa (${dateStr})`,
+          BlueDescCoreAI: 0,
+          IsShow: true,
+        },
+      ],
+    });
+
+    globalThis.GM_xmlhttpRequest = (opts) => {
+      netCalls += 1;
+      const body = opts.data ? JSON.parse(opts.data) : {};
+      if (opts.url.includes('optimal-assign-get-sub-teamId-main')) {
+        opts.onload({
+          status: 200,
+          finalUrl: opts.url,
+          responseText: JSON.stringify({
+            Succeeded: true,
+            Data: {
+              BlockID: 101,
+              BlockName: 'Block Demo 1',
+              DeptID: 10,
+              InfDivname: 'TIN-HCM',
+              LocationIDBlock: 79,
+              OwnerType: 1,
+              Partner: 22,
+              PlotsId: 501,
+              PlotsName: 'Tổ 1',
+              PlotsFullName: 'Tổ 1 - Demo',
+              Subid: 'SUB1',
+              Supporter: 'TIN-HCM',
+            },
+          }),
+          responseHeaders: 'Content-Type: application/json\r\n',
+        });
+        return;
+      }
+      if (opts.url.includes('get-time-zone-abillity-list-gwAsync')) {
+        apptCallCount += 1;
+        if (deferredApptMode) {
+          const def = createDeferred();
+          pendingApptDefs.push(def);
+          def.promise.then((res) => {
+            opts.onload({
+              status: 200,
+              finalUrl: opts.url,
+              responseText: JSON.stringify(res),
+              responseHeaders: 'Content-Type: application/json\r\n',
+            });
+          });
+          return;
+        }
+        opts.onload({
+          status: 200,
+          finalUrl: opts.url,
+          responseText: JSON.stringify(buildMockApptRes(String(body.appointmentDate || ''))),
+          responseHeaders: 'Content-Type: application/json\r\n',
+        });
+        return;
+      }
+      if (opts.url.includes('get-priority-assigns-gw')) {
+        opts.onload({
+          status: 200,
+          finalUrl: opts.url,
+          responseText: JSON.stringify({
+            Succeeded: true,
+            Data: [
+              {
+                deptId: 10,
+                partner: 22,
+                infDivName: 'TIN-HCM',
+                quotaPriorityUsed: 2,
+                QuotaPriorityTotal: 5,
+                quotaHandleAssignUsed: 3,
+                quotaHandleAssignUsedTotal: 10,
+              },
+            ],
+          }),
+          responseHeaders: 'Content-Type: application/json\r\n',
+        });
+        return;
+      }
+      opts.onload({
+        status: 500,
+        finalUrl: opts.url,
+        responseText: JSON.stringify({ Message: `Unexpected network write/call: ${opts.url}` }),
+        responseHeaders: 'Content-Type: application/json\r\n',
+      });
+    };
+
+    try {
+      const apptAndPrioCombo = [
+        {
+          ParentName: 'MaintenanceServices',
+          Datas: [{ Code: '1', Tittle: 'Internet', Position: 1 }],
+        },
+        {
+          ParentName: 'MaintenanceReasonTransferAppointment',
+          Datas: [{ Value: 1, Tittle: 'KH bận đột xuất', Position: 1 }],
+        },
+      ];
+      const api = createTicketUiHarness({
+        adapters: {
+          fetchMaintenanceTicketDetail: async () => ({
+            status: 'ok',
+            materials: [],
+            initAndErrors: [],
+            discussions: [],
+            reimbursementStatus: 0,
+            bbntRecords: [],
+          }),
+          fetchMaintenanceAppointmentHistory: async () => ({ status: 'ok', data: [{ appointStt: 1 }] }),
+        },
+      });
+
+      const fx = seedOpenMaint(api, { contract: 'HNIAA9002', objId: 9002, supId: 9201 });
+      fx.maintContract.locationId = 79;
+      fx.maintTicket.locationId = 79;
+      fx.maintTicket.deptId = 10;
+      fx.maintTicket.statusBucket = 'backlog';
+      fx.maintTicket.finalStatus = 10;
+      const doneTicket = {
+        ...fx.maintTicket,
+        supId: 9202,
+        no: 'BT.HNIAA9002.2',
+        statusBucket: 'complete',
+        finalStatus: 1,
+      };
+      api.state.maintTickets = [fx.maintTicket, doneTicket];
+      api.state.maintComboConfig = apptAndPrioCombo;
+      api.state.maintTicketStatusCfg = { Backlogs: [2, 0, 6, 7, 10, 5] };
+      api.state.maintTab = 'lookup';
+      api.state.isOpen = true;
+      api.setUserscriptMode(true);
+
+      // Live appointment lookup is blocked before any request.
+      const beforeAppt = netCalls;
+      await api.loadMaintLookupSection('appointment_tick', { appointmentDate: '2026-12-12' });
+      assert.equal(netCalls, beforeAppt);
+      assert.equal(api.state.maintLookupData.appointment_tick, undefined);
+      assert.equal(api.handleMaintSendAppointmentBlocked().mutationAttempted, false);
+      assert.equal(netCalls, beforeAppt);
+
+      // 2. Load Ưu tiên -> preview on backlog succeeds (0 net calls), non-backlog ticket blocked cleanly
+      await api.loadMaintLookupSection('priority');
+      api.render();
+      const prioSendBtn = findNodes(api.confirmLayer, (n) => n.tagName === 'BUTTON' && /Gửi lên FOX-ERP/.test(n.textContent || ''))[0];
+      assert.ok(prioSendBtn && prioSendBtn.disabled === true, 'Priority send button MUST remain disabled');
+      const callsBeforePrioPreview = netCalls;
+      const prioPreview = api.handleMaintPreviewPriority();
+      assert.equal(prioPreview.status, 'ok');
+      assert.equal(prioPreview.gateReason, 'unverified_maint_priority_write');
+      assert.equal(prioPreview.payload.RequestForm, 9);
+      assert.equal(netCalls, callsBeforePrioPreview);
+
+      const blkPrio = api.handleMaintSendPriorityBlocked();
+      assert.equal(blkPrio.reason, 'unverified_maint_priority_write');
+      assert.equal(blkPrio.mutationAttempted, false);
+
+      // Off-tab / write-busy blocks direct preview calls & clears preview
+      api.state.maintBusyKey = 'saving';
+      assert.equal(api.handleMaintPreviewPriority().reason, 'write_in_flight');
+      assert.equal(api.state.maintPriorityPreview, null);
+      api.state.maintBusyKey = '';
+
+      // Raw contractInput edit clears priority preview too WITHOUT redrawing mainInput
+      api.handleMaintPreviewPriority();
+      const prioMainInput = findNodes(api.rootContainer, (n) => n.id === 'ri-contract-field')[0];
+      assert.equal(findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-priority-feedback')[0].childNodes.length, 1);
+      prioMainInput.value = 'OTHER777';
+      prioMainInput.dispatchEvent('input');
+      assert.equal(findNodes(api.rootContainer, (n) => n.id === 'ri-contract-field')[0], prioMainInput);
+      assert.equal(api.state.maintPriorityPreview, null);
+      assert.equal(findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-priority-feedback')[0].childNodes.length, 0);
+      api.state.contractInput = 'HNIAA9002';
+
+      // Switch to completed ticket -> Priority preview blocked (`not_backlog_ticket`)
+      api.state.maintTab = 'overview';
+      await api.switchMaintTicketSupId(9202);
+      api.state.maintTab = 'lookup';
+      await api.loadMaintLookupSection('priority');
+      assert.equal(api.handleMaintPreviewPriority().reason, 'not_backlog_ticket');
+
+      // 4. invalidatePendingTicketLoaders('bt') preserves Lịch sử hẹn ('appointment'), clears 'appointment_tick' & 'priority'
+      await api.loadMaintLookupSection('appointment');
+      await api.loadMaintLookupSection('priority');
+      api.invalidatePendingTicketLoaders('bt');
+      assert.equal(api.state.maintLookupData.appointment[0].appointStt, 1);
+      assert.equal(api.state.maintLookupData.appointment_tick, undefined);
+      assert.equal(api.state.maintLookupData.priority, undefined);
+      assert.equal(api.state.maintAppointmentDraft, null);
+      assert.equal(api.state.maintAppointmentPreview, null);
+      assert.equal(api.state.maintPriorityPreview, null);
+      api.renderConfirmSheet();
+      assert.equal(api.state.maintAppointmentDraft, null);
+
+      // 5. resetConfirmState clears appointment_tick & priority caches/drafts/previews
+      await api.loadMaintLookupSection('appointment_tick', { forceReload: true, appointmentDate: '2026-12-12' });
+      api.resetConfirmState();
+      assert.equal(api.state.maintAppointmentDraft, null);
+      assert.equal(api.state.maintAppointmentPreview, null);
+      assert.equal(api.state.maintPriorityPreview, null);
+      assert.equal(api.state.maintLookupData.appointment_tick, undefined);
+      assert.equal(api.state.maintLookupData.priority, undefined);
+    } finally {
+      if (hadGm) globalThis.GM_xmlhttpRequest = prevGm;
+      else delete globalThis.GM_xmlhttpRequest;
+    }
+  }
+
+  // Case 10: Native Android in-app update button vs iOS & legacy Android fallback
+  {
+    const runAppUpdateButtonTest = ({ isIos, hasCheckFn }) => {
+      let checkCalls = 0;
+      const openedUrls = [];
+      const fakeBridge = {
+        openExternalBrowser(url) {
+          openedUrls.push(String(url || ''));
+        },
+      };
+      if (hasCheckFn) {
+        fakeBridge.checkForAppUpdate = (...args) => {
+          assert.equal(args.length, 0, 'checkForAppUpdate must not accept arbitrary URL args');
+          checkCalls += 1;
+        };
+      }
+      const api = createTicketUiHarness({
+        remoteInsideNative: fakeBridge,
+        adapters: {
+          isAndroidAppEnv: () => true,
+          isIosAppEnv: () => Boolean(isIos),
+        },
+      });
+      api.state.isOpen = true;
+      api.state.appMenuOpen = true;
+      api.renderScanner();
+      const expectedLabel = isIos
+        ? 'Kiểm tra / Tải bản mới (.ipa)'
+        : 'Kiểm tra / Tải bản mới (.apk)';
+      const btn = findNodes(
+        api.rootContainer,
+        (n) => n.tagName === 'BUTTON' && (n.textContent || '').trim() === expectedLabel
+      )[0];
+      assert.ok(btn, `Update button "${expectedLabel}" must render in native app menu`);
+      btn.dispatchEvent('click');
+      return { checkCalls, openedUrls };
+    };
+
+    const androidNew = runAppUpdateButtonTest({ isIos: false, hasCheckFn: true });
+    assert.equal(androidNew.checkCalls, 1);
+    assert.deepEqual(androidNew.openedUrls, []);
+
+    const androidLegacy = runAppUpdateButtonTest({ isIos: false, hasCheckFn: false });
+    assert.equal(androidLegacy.checkCalls, 0);
+    assert.deepEqual(androidLegacy.openedUrls, [
+      'https://github.com/lenamtest4-dot/remote-inside/releases',
+    ]);
+
+    const iosApp = runAppUpdateButtonTest({ isIos: true, hasCheckFn: true });
+    assert.equal(iosApp.checkCalls, 0);
+    assert.deepEqual(iosApp.openedUrls, [
+      'https://github.com/lenamtest4-dot/remote-inside/releases',
+    ]);
   }
 
   console.log('   OK: UI Ticket Lifecycle & Concurrency Tests (T2) passed.');

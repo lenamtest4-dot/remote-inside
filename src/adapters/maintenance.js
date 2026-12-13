@@ -11,6 +11,7 @@ import {
   ticketSafetyEvaluateReadEnvelope,
   ticketSafetyEvaluateWriteAck,
   ticketSafetyHandleHttpWriteFailure,
+  ticketSafetyIsExplicitNegativeText,
   ticketSafetyIsPositiveSafeInt,
   ticketSafetyNormalizeOperatingInfo,
   ticketSafetyParseStrictInt,
@@ -89,8 +90,14 @@ export const MAINT_ENDPOINTS = {
   getActiveHiFptV2: 'https://fox-erp.fpt.net/app/tkbt/bt/api/contracts/get-active-hiFpt-v2',
   getInfoEmployee: 'https://fox-erp.fpt.net/app/tkbt/bt/api/assignments/get-info-employee',
   getOperatingInfo: 'https://fox-erp.fpt.net/app/tkbt/bt/api/assignments/get-operating-info',
+  getInfoAssignCco: 'https://fox-erp.fpt.net/app/tkbt/bt/api/assignments/get-info-assign-cco',
+  getPriorityAssignsGw: 'https://fox-erp.fpt.net/app/tkbt/bt/api/assignments/get-priority-assigns-gw',
   getCustomerUrgentDetail:
     'https://fox-erp.fpt.net/app/tkbt/bt/api/assignments/get-customer-urgent-detail',
+  optimalAssignGetSubTeamIdMain:
+    'https://fox-erp.fpt.net/app/tkbt/bt/api/origins/optimal-assign-get-sub-teamId-main',
+  getTimeZoneAbillityListGwAsync:
+    'https://fox-erp.fpt.net/app/tkbt/bt/api/origins/get-time-zone-abillity-list-gwAsync',
   bbntPage: 'https://fox-erp.fpt.net/app/tkbt/bt/bbnt',
 };
 
@@ -120,7 +127,13 @@ export const MAINT_CATALOG_KEYS = {
   SERVICES: 'MaintenanceServices',
   WEB_NAVIGATE: 'MaintenanceWebNavigate',
   URGENT_PROGRESS_STATUS: 'TicketUrgentProgressStatus',
+  REASON_ASSIGN_MANUAL: 'MaintenanceReasonAssignManual',
+  REASON_TRANSFER_APPOINTMENT: 'MaintenanceReasonTransferAppointment',
 };
+
+export const MAINT_DEMARCATION_LOCK_REASON = 'unverified_maint_reassign_write';
+export const MAINT_APPOINTMENT_LOCK_REASON = 'unverified_maint_appointment_write';
+export const MAINT_PRIORITY_LOCK_REASON = 'unverified_maint_priority_write';
 
 export const MAINT_DISCUSSION_CODES = {
   TICKET_NOTE: 'TICKET_NOTE',
@@ -430,11 +443,14 @@ export function normalizeMaintenanceContract(contractData, queryInfo = {}) {
     accessName: String(row.name || '').trim(),
     firstAccess: String(row.firstaccess || '').trim(),
     locationId: Number(row.locationid ?? 0),
+    locationDistrict: String(row.locationdistrict || '').trim(),
+    locationWard: String(row.locationward || '').trim(),
     branchCode: Number(row.branchcode ?? 0),
     groupPoints: String(row.grouppoints || '').trim(),
     odcCableType: String(row.odccabletype || '').trim(),
     macAddress: String(row.macaddress || '').trim(),
     isVip: Number(row.isvip ?? row.typeVip ?? 0),
+    typeVip: Number(row.typeVip ?? row.isvip ?? 0),
     idclength: Number(row.idclength ?? 0),
     odclength: Number(row.odclength ?? 0),
   };
@@ -498,9 +514,13 @@ export function normalizeMaintenanceTicketList(
       finishDate: String(t.finishdate || '').trim(),
       createBy: String(t.createby || '').trim(),
       addressUse: String(t.supportlocation || '').trim(),
+      supportWard: String(t.supportward || '').trim(),
+      supportDistrict: String(t.supportdistrict || '').trim(),
+      clSource: Number(t.requestfrom ?? 0),
       locationId: Number(det.locationid ?? 0),
       deptId: Number(t.deptid ?? 0),
       partnerId: Number(det.partnerid ?? 0),
+      supporter: String(t.supporter || '').trim(),
       description: String(t.description || '').trim(),
       initDesc: String(t.initdesc || '').trim(),
       initStatus: Number(t.initstatus ?? 0),
@@ -527,9 +547,10 @@ export function normalizeMaintenanceTicketList(
       backlogHours: maintCalcBacklogHours(appt.appointmentdateblue || t.createdate),
       mainEmp: {
         account: String(mainAssign.accountemp || '').trim(),
-        code: String(mainAssign.codeemp || '').trim(),
+        code: String(mainAssign.codeemployee ?? mainAssign.codeemp ?? '').trim(),
         phone: String(mainAssign.empphone || '').trim(),
         email: String(mainAssign.empemail || '').trim(),
+        blockId: Number(mainAssign.blockidemp ?? 0),
         blockName: String(mainAssign.blocknameemp || det.blockname || '').trim(),
         partnerName: String(mainAssign.partnername || '').trim(),
         plotsName: String(mainAssign.plotsname || det.plotsname || '').trim(),
@@ -538,7 +559,7 @@ export function normalizeMaintenanceTicketList(
       },
       extraEmps: extraAssigns.map((e) => ({
         account: String(e.accountemp || '').trim(),
-        code: String(e.codeemp || '').trim(),
+        code: String(e.codeemployee ?? e.codeemp ?? '').trim(),
         phone: String(e.empphone || '').trim(),
       })),
       appointmentSummary: maintFormatAppointmentSummary(appt),
@@ -556,9 +577,20 @@ export function normalizeMaintenanceTicketList(
         Link1: t.link1 ?? '',
         Link2: t.link2 ?? '',
         SupportListLengthLink: Number(t.lengthlink ?? 0),
+        Partner: String(t.supporter || '').trim(),
+        PartnerId: Number(det.partnerid ?? 0),
         AssignmentMainDeptId: Number(mainAssign.deptid ?? t.deptid ?? 0),
         AssignmentAccountEmp: String(mainAssign.accountemp || '').trim(),
+        AssignmentBlockIdEmp: Number(mainAssign.blockidemp ?? 0),
+        AssignmentCodeEmp: String(mainAssign.codeemployee ?? mainAssign.codeemp ?? '').trim(),
         SpListLocationId: Number(det.locationid ?? 0),
+        DeptId: Number(t.deptid ?? 0),
+        InitStatus: Number(t.initstatus ?? 0),
+        CLSource: Number(t.requestfrom ?? 0),
+        SupportWard: String(t.supportward || '').trim(),
+        SupportDistrict: String(t.supportdistrict || '').trim(),
+        SupportListSupportLocation: String(t.supportlocation || '').trim(),
+        PopCode: String(t.popcode || '').trim(),
       },
     };
   });
@@ -972,6 +1004,7 @@ const DEMO_MAINT_USER_INFO = {
         IsUpdateTicket: 1,
         IsReturnStatus: 1,
         IsUpdateCompleteAndFollowing: true,
+        IsTINPNC: false,
       },
     },
   },
@@ -1046,6 +1079,20 @@ const DEMO_MAINT_COMBO_CONFIG = [
     Datas: [
       { Value: 2, Tittle: 'Đang xử lý', Position: 1 },
       { Value: 1, Tittle: 'Đã xử lý', Position: 2 },
+    ],
+  },
+  {
+    ParentName: MAINT_CATALOG_KEYS.REASON_ASSIGN_MANUAL,
+    Datas: [
+      { Value: 1, Tittle: 'Điều phối KTV xử lý bảo trì (Mẫu)', Position: 1 },
+      { Value: 2, Tittle: 'KTV bận / chuyển ca hỗ trợ (Mẫu)', Position: 2 },
+    ],
+  },
+  {
+    ParentName: MAINT_CATALOG_KEYS.REASON_TRANSFER_APPOINTMENT,
+    Datas: [
+      { Value: 1, Tittle: 'Khách hàng bận đột xuất (Mẫu)', Position: 1 },
+      { Value: 2, Tittle: 'Chuyển ca xử lý theo yêu cầu KH (Mẫu)', Position: 2 },
     ],
   },
 ];
@@ -1225,6 +1272,7 @@ function buildDemoMaintenanceState(contractId = 'SGN123456', selectedSupId = 0) 
         link1: '',
         link2: '',
         lengthlink: 0,
+        supporter: 'TIN (Mẫu)',
       },
     ],
     splistdetail: [
@@ -1272,8 +1320,11 @@ function buildDemoMaintenanceState(contractId = 'SGN123456', selectedSupId = 0) 
         empstatus: 1,
         accountemp: 'demo.ktv',
         codeemp: 'KTV002',
+        codeemployee: 'KTV002',
         empphone: '0900000002',
+        blockidemp: 101,
         blocknameemp: 'Block Demo 1',
+        partnername: 'TIN (Mẫu)',
         deptid: 10,
       },
     ],
@@ -1660,10 +1711,42 @@ export async function fetchMaintenanceTicketDetail({
 /**
  * Giải quyết cặp Hợp đồng <-> ObjId xác thực từ Micro và chỉ fallback Core khi Micro thành công hợp lệ nhưng không có bản ghi.
  */
+const MAINT_MICRO_GENERIC_ERROR_MSG = 'có lỗi phát sinh, vui lòng liên hệ isc-osu04 để được hỗ trợ';
+
+function maintIsObservedGenericMicroError(microRes) {
+  if (!microRes || microRes.status !== 'ok') return false;
+  if (microRes.httpStatus !== undefined && microRes.httpStatus !== null) {
+    const code = ticketSafetyParseStrictInt(microRes.httpStatus);
+    if (code === null || code < 200 || code >= 300) return false;
+  }
+  const j = microRes.json;
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return false;
+  if (j.error === true || (Array.isArray(j.errors) && j.errors.length > 0)) return false;
+  if (j.Succeeded !== false || j.Data !== null) return false;
+  if (typeof j.Message !== 'string') return false;
+  const cleanMsg = j.Message.replace(/\s+/g, ' ').trim().replace(/\.+$/, '').toLowerCase();
+  if (!cleanMsg || ticketSafetyIsExplicitNegativeText(cleanMsg)) return false;
+  return cleanMsg === MAINT_MICRO_GENERIC_ERROR_MSG;
+}
+
+function maintParseDecryptedObjId(rawObjId) {
+  if (typeof rawObjId === 'string' && rawObjId.trim().startsWith('-')) {
+    return { ok: false, isZero: false, value: null };
+  }
+  const parsedInt = ticketSafetyParseStrictInt(rawObjId);
+  if (parsedInt === null || parsedInt < 0 || Object.is(parsedInt, -0)) {
+    return { ok: false, isZero: false, value: null };
+  }
+  if (parsedInt === 0) {
+    return { ok: true, isZero: true, value: 0 };
+  }
+  return { ok: true, isZero: false, value: parsedInt };
+}
+
 async function maintResolveContractFromMicroOrCore(
   cleanContract,
   expectedObjId = 0,
-  { allowWarmup = false } = {}
+  { allowWarmup = false, allowCoreFallbackOnGenericMicroError = false } = {}
 ) {
   const microRes = allowWarmup
     ? await maintWarmupAndRetryJson(
@@ -1676,37 +1759,41 @@ async function maintResolveContractFromMicroOrCore(
         query: maintBuildContractMicroQuery(cleanContract),
       });
 
-  const microEnv = ticketSafetyEvaluateReadEnvelope(microRes, {
-    fallbackMessage: `Không đọc được thông tin hợp đồng Micro cho ${cleanContract}.`,
-  });
-  if (!microEnv.ok) {
-    return {
-      ok: false,
-      status: microEnv.status,
-      reason: microEnv.reason || 'contract_lookup_failed',
-      message: microEnv.message,
-      ...(microEnv.loginUrl ? { loginUrl: microEnv.loginUrl } : {}),
-    };
-  }
+  const genericMicroErr =
+    allowCoreFallbackOnGenericMicroError && maintIsObservedGenericMicroError(microRes);
 
-  const microData =
-    microEnv.data && typeof microEnv.data === 'object' && !Array.isArray(microEnv.data)
-      ? microEnv.data
-      : null;
-  const microRows =
-    microData && Object.prototype.hasOwnProperty.call(microData, 'maintenancecontract')
-      ? microData.maintenancecontract
-      : null;
-  if (!Array.isArray(microRows)) {
-    return {
-      ok: false,
-      status: 'error',
-      reason: 'invalid_micro_schema',
-      message: `Dữ liệu Micro maintenancecontract cho ${cleanContract} thiếu hoặc không đúng định dạng mảng.`,
-    };
-  }
+  if (!genericMicroErr) {
+    const microEnv = ticketSafetyEvaluateReadEnvelope(microRes, {
+      fallbackMessage: `Không đọc được thông tin hợp đồng Micro cho ${cleanContract}.`,
+    });
+    if (!microEnv.ok) {
+      return {
+        ok: false,
+        status: microEnv.status,
+        reason: microEnv.reason || 'contract_lookup_failed',
+        message: microEnv.message,
+        ...(microEnv.loginUrl ? { loginUrl: microEnv.loginUrl } : {}),
+      };
+    }
 
-  if (microRows.length > 0) {
+    const microData =
+      microEnv.data && typeof microEnv.data === 'object' && !Array.isArray(microEnv.data)
+        ? microEnv.data
+        : null;
+    const microRows =
+      microData && Object.prototype.hasOwnProperty.call(microData, 'maintenancecontract')
+        ? microData.maintenancecontract
+        : null;
+    if (!Array.isArray(microRows)) {
+      return {
+        ok: false,
+        status: 'error',
+        reason: 'invalid_micro_schema',
+        message: `Dữ liệu Micro maintenancecontract cho ${cleanContract} thiếu hoặc không đúng định dạng mảng.`,
+      };
+    }
+
+    if (microRows.length > 0) {
     if (microRows.some((r) => !r || typeof r !== 'object' || Array.isArray(r))) {
       return {
         ok: false,
@@ -1768,6 +1855,7 @@ async function maintResolveContractFromMicroOrCore(
         { Contract: cleanContract, ObjId: authObjId }
       ),
     };
+    }
   }
 
   const coreRes = await maintRequestJson(MAINT_ENDPOINTS.getContractInfo, {
@@ -2090,9 +2178,16 @@ export async function fetchMaintenanceTicket(
 
   let hash = '';
   let resolvedContract = cleanContract;
-  let objId = ticketSafetyIsPositiveSafeInt(cachedObjId)
-    ? ticketSafetyParseStrictInt(cachedObjId)
-    : 0;
+  const cachedObjCheck = ticketSafetyClassifySelectedId(cachedObjId);
+  if (!cachedObjCheck.valid) {
+    return {
+      status: 'error',
+      outcome: 'failed',
+      reason: 'invalid_objid',
+      message: `Bị chặn: ObjId lưu tạm không hợp lệ cho hợp đồng ${cleanContract || 'đang mở'}.`,
+    };
+  }
+  let objId = cachedObjCheck.value || 0;
   let contract = null;
 
   if (!cleanContract) {
@@ -2122,8 +2217,11 @@ export async function fetchMaintenanceTicket(
       };
     }
     const parsed = maintSafeJsonParse(decEnv.data);
-    const parsedContract = normalizeContractId(String((parsed && parsed.Contract) || ''));
-    if (!parsed || !parsedContract || !ticketSafetyIsPositiveSafeInt(parsed.ObjId)) {
+    const isPlainObj = Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
+    const parsedContract =
+      isPlainObj && typeof parsed.Contract === 'string' ? normalizeContractId(parsed.Contract) : '';
+    const decObjCheck = isPlainObj ? maintParseDecryptedObjId(parsed.ObjId) : { ok: false };
+    if (!isPlainObj || !parsedContract || !decObjCheck.ok) {
       return {
         status: 'error',
         outcome: 'failed',
@@ -2131,7 +2229,17 @@ export async function fetchMaintenanceTicket(
       };
     }
     resolvedContract = parsedContract;
-    objId = ticketSafetyParseStrictInt(parsed.ObjId);
+    if (!decObjCheck.isZero) {
+      if (objId > 0 && decObjCheck.value !== objId) {
+        return {
+          status: 'contract_mismatch',
+          outcome: 'failed',
+          reason: 'objid_mismatch',
+          message: `Bị chặn: ObjId giải mã (${decObjCheck.value}) không khớp ObjId lưu tạm (${objId}).`,
+        };
+      }
+      objId = decObjCheck.value;
+    }
   } else {
     const partnerRes = await maintWarmupAndRetryJson(
       MAINT_ENDPOINTS.partnerGetContract,
@@ -2170,17 +2278,31 @@ export async function fetchMaintenanceTicket(
         };
       }
       const parsed = maintSafeJsonParse(decEnv.data);
-      const parsedContract = normalizeContractId(String((parsed && parsed.Contract) || ''));
-      if (parsedContract && parsedContract !== cleanContract) {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return {
+          status: 'error',
+          outcome: 'failed',
+          reason: 'invalid_decrypt_payload',
+          message: 'Không giải mã được liên kết phiếu bảo trì trên FOX-ERP.',
+        };
+      }
+      const hasDecContract =
+        maintHasRawField(parsed, 'Contract') && parsed.Contract !== null && parsed.Contract !== undefined;
+      const parsedContract =
+        typeof parsed.Contract === 'string' ? normalizeContractId(parsed.Contract) : '';
+      if (hasDecContract && (!parsedContract || parsedContract !== cleanContract)) {
         return {
           status: 'contract_mismatch',
           outcome: 'failed',
           reason: 'contract_mismatch',
-          message: `Bị chặn: liên kết phiếu giải mã ra hợp đồng ${parsedContract}, không khớp ${cleanContract}.`,
+          message: parsedContract
+            ? `Bị chặn: liên kết phiếu giải mã ra hợp đồng ${parsedContract}, không khớp ${cleanContract}.`
+            : `Bị chặn: liên kết phiếu giải mã có hợp đồng không hợp lệ cho ${cleanContract}.`,
         };
       }
-      if (parsed && parsed.ObjId !== undefined && parsed.ObjId !== null) {
-        if (!ticketSafetyIsPositiveSafeInt(parsed.ObjId)) {
+      if (maintHasRawField(parsed, 'ObjId')) {
+        const decObjCheck = maintParseDecryptedObjId(parsed.ObjId);
+        if (!decObjCheck.ok) {
           return {
             status: 'error',
             outcome: 'failed',
@@ -2188,13 +2310,33 @@ export async function fetchMaintenanceTicket(
             message: `Bị chặn: ObjId giải mã không hợp lệ cho hợp đồng ${cleanContract}.`,
           };
         }
-        objId = ticketSafetyParseStrictInt(parsed.ObjId);
+        if (decObjCheck.isZero) {
+          if (!parsedContract || parsedContract !== cleanContract) {
+            return {
+              status: 'contract_mismatch',
+              outcome: 'failed',
+              reason: 'contract_mismatch',
+              message: `Bị chặn: liên kết phiếu có ObjId = 0 nhưng thiếu hợp đồng khớp ${cleanContract}.`,
+            };
+          }
+        } else {
+          if (objId > 0 && decObjCheck.value !== objId) {
+            return {
+              status: 'contract_mismatch',
+              outcome: 'failed',
+              reason: 'objid_mismatch',
+              message: `Bị chặn: ObjId giải mã (${decObjCheck.value}) không khớp ObjId lưu tạm (${objId}) cho ${cleanContract}.`,
+            };
+          }
+          objId = decObjCheck.value;
+        }
       }
     }
   }
 
   const contractCheck = await maintResolveContractFromMicroOrCore(resolvedContract, objId, {
     allowWarmup: true,
+    allowCoreFallbackOnGenericMicroError: true,
   });
   if (!contractCheck.ok) {
     return {
@@ -4315,61 +4457,114 @@ function maintStripHtmlToPlain(raw) {
 }
 
 /**
- * Tạo phản hồi lỗi chuẩn cho bộ dựng xem trước giục tiến độ (luôn chưa ghi).
+ * Tạo phản hồi lỗi chuẩn cho bộ dựng xem trước cục bộ (luôn chưa ghi).
  */
-function maintBuildUrgentPreviewFail(reason, message, status = 'error', outcome = 'failed') {
+function maintBuildPreviewFail(reason, message, status = 'error', outcome = 'failed') {
   return { status, reason, outcome, mutationAttempted: false, message };
+}
+
+/**
+ * Kiểm tra chuỗi nhập liệu thuần (không chứa thẻ HTML) cho các bộ xem trước cục bộ.
+ */
+function maintValidatePlainPreviewText(rawText, { required = false, fieldLabel = 'Nội dung', emptyReason = 'empty_text', invalidReason = 'invalid_text' } = {}) {
+  if (typeof rawText !== 'string') {
+    return {
+      ok: false,
+      response: maintBuildPreviewFail(invalidReason, `${fieldLabel} phải là văn bản.`, 'validation_error', 'needs_info'),
+    };
+  }
+  if (/<\/?[a-z!][^>]*>|<!--[\s\S]*?-->/i.test(rawText)) {
+    return {
+      ok: false,
+      response: maintBuildPreviewFail(
+        'html_markup_not_allowed',
+        `${fieldLabel} phải là văn bản thuần, không chứa thẻ HTML.`,
+        'validation_error',
+        'needs_info'
+      ),
+    };
+  }
+  const clean = rawText.replace(/\s+/g, ' ').trim();
+  if (required && !clean) {
+    return {
+      ok: false,
+      response: maintBuildPreviewFail(emptyReason, `Vui lòng nhập ${fieldLabel.toLowerCase()}.`, 'validation_error', 'needs_info'),
+    };
+  }
+  return { ok: true, value: clean };
+}
+
+/**
+ * Phân tích nghiêm ngặt một danh mục Value/Tittle từ load-combo-config (giữ nguyên thứ tự Datas).
+ */
+function maintParseStrictComboCatalog(
+  comboConfig = [],
+  { parentName, reasonPrefix = 'catalog', markUrgentDone = false } = {}
+) {
+  const missingCode = `missing_${reasonPrefix}`;
+  const ambiguousCode = `ambiguous_${reasonPrefix}`;
+  const invalidCode = `invalid_${reasonPrefix}`;
+  const fail = (reason, message) => ({ ok: false, reason, message, options: [] });
+  if (!Array.isArray(comboConfig)) {
+    return fail(missingCode, `Thiếu danh mục ${parentName} từ load-combo-config.`);
+  }
+  const groups = comboConfig.filter(
+    (g) => g && typeof g === 'object' && !Array.isArray(g) && g.ParentName === parentName
+  );
+  if (groups.length === 0) {
+    return fail(missingCode, `Chưa có danh mục ${parentName} trong load-combo-config.`);
+  }
+  if (groups.length > 1) {
+    return fail(ambiguousCode, `Danh mục ${parentName} bị trùng nhóm nên không xác định được lựa chọn.`);
+  }
+  const datas = groups[0].Datas;
+  if (!Array.isArray(datas) || datas.length === 0) {
+    return fail(missingCode, `Danh mục ${parentName} đang rỗng hoặc sai định dạng.`);
+  }
+  const seen = new Set();
+  const options = [];
+  for (const item of datas) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return fail(invalidCode, `Danh mục ${parentName} chứa dòng không hợp lệ.`);
+    }
+    const val = ticketSafetyParseStrictInt(item.Value);
+    const title = typeof item.Tittle === 'string' ? item.Tittle.trim() : '';
+    if (val === null || !title) {
+      return fail(invalidCode, `Danh mục ${parentName} thiếu Value số nguyên hoặc Tittle hợp lệ.`);
+    }
+    if (seen.has(val)) {
+      return fail(ambiguousCode, `Danh mục ${parentName} bị trùng giá trị ${val}.`);
+    }
+    seen.add(val);
+    const opt = { value: val, title };
+    if (markUrgentDone) {
+      opt.isDone = title.toLowerCase() === 'đã xử lý';
+    }
+    options.push(opt);
+  }
+  return { ok: true, reason: '', message: '', options };
 }
 
 /**
  * Phân tích nghiêm ngặt danh mục TicketUrgentProgressStatus từ load-combo-config (giữ nguyên thứ tự Datas).
  */
 function maintParseUrgentCatalog(comboConfig = []) {
-  const fail = (reason, message) => ({ ok: false, reason, message, options: [] });
-  if (!Array.isArray(comboConfig)) {
-    return fail('missing_urgent_catalog', 'Thiếu danh mục TicketUrgentProgressStatus từ load-combo-config.');
-  }
-  const groups = comboConfig.filter(
-    (g) => g && typeof g === 'object' && !Array.isArray(g) && g.ParentName === MAINT_CATALOG_KEYS.URGENT_PROGRESS_STATUS
-  );
-  if (groups.length === 0) {
-    return fail('missing_urgent_catalog', 'Chưa có danh mục TicketUrgentProgressStatus trong load-combo-config.');
-  }
-  if (groups.length > 1) {
-    return fail(
-      'ambiguous_urgent_catalog',
-      'Danh mục TicketUrgentProgressStatus bị trùng nhóm nên không xác định được lựa chọn.'
-    );
-  }
-  const datas = groups[0].Datas;
-  if (!Array.isArray(datas) || datas.length === 0) {
-    return fail('missing_urgent_catalog', 'Danh mục TicketUrgentProgressStatus đang rỗng hoặc sai định dạng.');
-  }
-  const seen = new Set();
-  const options = [];
-  for (const item of datas) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      return fail('invalid_urgent_catalog', 'Danh mục TicketUrgentProgressStatus chứa dòng không hợp lệ.');
-    }
-    const val = ticketSafetyParseStrictInt(item.Value);
-    const title = typeof item.Tittle === 'string' ? item.Tittle.trim() : '';
-    if (val === null || !title) {
-      return fail(
-        'invalid_urgent_catalog',
-        'Danh mục TicketUrgentProgressStatus thiếu Value số nguyên hoặc Tittle hợp lệ.'
-      );
-    }
-    if (seen.has(val)) {
-      return fail('ambiguous_urgent_catalog', `Danh mục TicketUrgentProgressStatus bị trùng giá trị ${val}.`);
-    }
-    seen.add(val);
-    options.push({
-      value: val,
-      title,
-      isDone: title.toLowerCase() === 'đã xử lý',
-    });
-  }
-  return { ok: true, reason: '', message: '', options };
+  return maintParseStrictComboCatalog(comboConfig, {
+    parentName: MAINT_CATALOG_KEYS.URGENT_PROGRESS_STATUS,
+    reasonPrefix: 'urgent_catalog',
+    markUrgentDone: true,
+  });
+}
+
+/**
+ * Phân tích nghiêm ngặt danh mục MaintenanceReasonAssignManual từ load-combo-config.
+ */
+function maintParseAssignManualCatalog(comboConfig = []) {
+  return maintParseStrictComboCatalog(comboConfig, {
+    parentName: MAINT_CATALOG_KEYS.REASON_ASSIGN_MANUAL,
+    reasonPrefix: 'assign_reason_catalog',
+    markUrgentDone: false,
+  });
 }
 
 /**
@@ -4841,13 +5036,13 @@ export function buildMaintenanceUrgentReplyPreview({
   const numSupId = ticketSafetyParseStrictInt(supId);
 
   if (!Array.isArray(backlogs) || backlogs.length === 0) {
-    return maintBuildUrgentPreviewFail(
+    return maintBuildPreviewFail(
       'missing_backlog_config',
       'Thiếu danh sách trạng thái Backlog từ get-ticket-status nên không thể xác nhận quyền soạn phản hồi.'
     );
   }
   if (!maintIsFinalStatusInBacklogs(finalStatus, backlogs)) {
-    return maintBuildUrgentPreviewFail(
+    return maintBuildPreviewFail(
       'ticket_not_backlog',
       'Phiếu không nằm trong danh sách Backlog hợp lệ để cập nhật giục tiến độ.'
     );
@@ -4855,30 +5050,30 @@ export function buildMaintenanceUrgentReplyPreview({
 
   const cleanTicketCode = typeof ticketCode === 'string' ? ticketCode.trim() : '';
   if (!cleanTicketCode) {
-    return maintBuildUrgentPreviewFail('missing_srcode', 'Phiếu thiếu mã SrCode từ splistdetail để dựng payload giục tiến độ.');
+    return maintBuildPreviewFail('missing_srcode', 'Phiếu thiếu mã SrCode từ splistdetail để dựng payload giục tiến độ.');
   }
   const cleanAccount = typeof account === 'string' ? account.trim() : '';
   if (!cleanAccount) {
-    return maintBuildUrgentPreviewFail('missing_account', 'Thiếu tài khoản nhân viên (UserName) để dựng payload giục tiến độ.');
+    return maintBuildPreviewFail('missing_account', 'Thiếu tài khoản nhân viên (UserName) để dựng payload giục tiến độ.');
   }
 
   if (!Array.isArray(urgentItems) || urgentItems.length === 0) {
-    return maintBuildUrgentPreviewFail('missing_latest_urgent', 'Thiếu danh sách giục tiến độ chuẩn để xác định lần giục mới nhất.');
+    return maintBuildPreviewFail('missing_latest_urgent', 'Thiếu danh sách giục tiến độ chuẩn để xác định lần giục mới nhất.');
   }
   const seenItemIds = new Set();
   const validCandidates = [];
   for (const it of urgentItems) {
     if (!it || typeof it !== 'object' || Array.isArray(it)) {
-      return maintBuildUrgentPreviewFail('invalid_urgent_detail_schema', 'Danh sách giục tiến độ chứa bản ghi không hợp lệ.');
+      return maintBuildPreviewFail('invalid_urgent_detail_schema', 'Danh sách giục tiến độ chứa bản ghi không hợp lệ.');
     }
     const itId = ticketSafetyParseStrictInt(it.id);
     const itNum = ticketSafetyParseStrictInt(it.urgentNumber);
     const itStatus = ticketSafetyParseStrictInt(it.status);
     if (itId === null || itId <= 0 || itNum === null || itNum <= 0 || itStatus === null) {
-      return maintBuildUrgentPreviewFail('invalid_urgent_detail_schema', 'Bản ghi giục tiến độ thiếu id, urgentNumber hoặc status hợp lệ.');
+      return maintBuildPreviewFail('invalid_urgent_detail_schema', 'Bản ghi giục tiến độ thiếu id, urgentNumber hoặc status hợp lệ.');
     }
     if (seenItemIds.has(itId)) {
-      return maintBuildUrgentPreviewFail('ambiguous_latest_urgent', `Phát hiện bản ghi giục tiến độ trùng Id ${itId}.`);
+      return maintBuildPreviewFail('ambiguous_latest_urgent', `Phát hiện bản ghi giục tiến độ trùng Id ${itId}.`);
     }
     seenItemIds.add(itId);
     validCandidates.push({ it, itId, itNum, itStatus });
@@ -4886,26 +5081,26 @@ export function buildMaintenanceUrgentReplyPreview({
   const maxNum = validCandidates.reduce((mx, c) => (c.itNum > mx ? c.itNum : mx), 0);
   const topCandidates = validCandidates.filter((c) => c.itNum === maxNum);
   if (topCandidates.length !== 1) {
-    return maintBuildUrgentPreviewFail(
+    return maintBuildPreviewFail(
       'ambiguous_latest_urgent',
       `Không xác định được duy nhất lần giục có UrgentNumber cao nhất (${maxNum}).`
     );
   }
   const top = topCandidates[0];
   if (!latest || typeof latest !== 'object' || Array.isArray(latest)) {
-    return maintBuildUrgentPreviewFail('missing_latest_urgent', 'Chưa xác định được bản ghi giục tiến độ mới nhất duy nhất.');
+    return maintBuildPreviewFail('missing_latest_urgent', 'Chưa xác định được bản ghi giục tiến độ mới nhất duy nhất.');
   }
   const parentId = ticketSafetyParseStrictInt(latest.id);
   const chatLevel = ticketSafetyParseStrictInt(latest.urgentNumber);
   const latestStatus = ticketSafetyParseStrictInt(latest.status);
   if (parentId !== top.itId || chatLevel !== top.itNum || latestStatus !== top.itStatus) {
-    return maintBuildUrgentPreviewFail(
+    return maintBuildPreviewFail(
       'ambiguous_latest_urgent',
       'Bản ghi giục tiến độ mới nhất không khớp lần giục cao nhất trong danh sách.'
     );
   }
   if (top.it.replyValid !== true || latest.replyValid !== true) {
-    return maintBuildUrgentPreviewFail(
+    return maintBuildPreviewFail(
       'invalid_reply_infos',
       latest.replyError || 'Thiếu xác nhận ReplyInfos hợp lệ trên lần giục mới nhất.'
     );
@@ -4913,23 +5108,23 @@ export function buildMaintenanceUrgentReplyPreview({
 
   const catalogResult = maintParseUrgentCatalog(comboConfig);
   if (!catalogResult.ok) {
-    return maintBuildUrgentPreviewFail(catalogResult.reason, catalogResult.message);
+    return maintBuildPreviewFail(catalogResult.reason, catalogResult.message);
   }
   const currentOpt = catalogResult.options.find((o) => o.value === latestStatus) || null;
   if (!currentOpt) {
-    return maintBuildUrgentPreviewFail(
+    return maintBuildPreviewFail(
       'unknown_urgent_status',
       `Trạng thái hiện tại (${latestStatus}) không có trong danh mục TicketUrgentProgressStatus.`
     );
   }
   if (currentOpt.isDone) {
-    return maintBuildUrgentPreviewFail('urgent_already_done', 'Lần giục tiến độ mới nhất đã ở trạng thái "Đã xử lý".');
+    return maintBuildPreviewFail('urgent_already_done', 'Lần giục tiến độ mới nhất đã ở trạng thái "Đã xử lý".');
   }
 
   const pickedStatus = ticketSafetyParseStrictInt(status);
   const pickedOpt = pickedStatus !== null ? catalogResult.options.find((o) => o.value === pickedStatus) || null : null;
   if (!pickedOpt) {
-    return maintBuildUrgentPreviewFail(
+    return maintBuildPreviewFail(
       'invalid_urgent_status',
       'Vui lòng chọn kết quả xử lý hợp lệ trong danh mục TicketUrgentProgressStatus.',
       'validation_error',
@@ -4937,31 +5132,16 @@ export function buildMaintenanceUrgentReplyPreview({
     );
   }
 
-  if (typeof notes !== 'string') {
-    return maintBuildUrgentPreviewFail(
-      'invalid_urgent_notes',
-      'Nội dung xử lý giục tiến độ phải là văn bản.',
-      'validation_error',
-      'needs_info'
-    );
+  const noteCheck = maintValidatePlainPreviewText(notes, {
+    required: true,
+    fieldLabel: 'Nội dung xử lý giục tiến độ',
+    emptyReason: 'empty_urgent_notes',
+    invalidReason: 'invalid_urgent_notes',
+  });
+  if (!noteCheck.ok) {
+    return noteCheck.response;
   }
-  if (/<\/?[a-z!][^>]*>|<!--[\s\S]*?-->/i.test(notes)) {
-    return maintBuildUrgentPreviewFail(
-      'html_markup_not_allowed',
-      'Nội dung xử lý phải là văn bản thuần, không chứa thẻ HTML.',
-      'validation_error',
-      'needs_info'
-    );
-  }
-  const cleanNotes = notes.replace(/\s+/g, ' ').trim();
-  if (!cleanNotes) {
-    return maintBuildUrgentPreviewFail(
-      'empty_urgent_notes',
-      'Vui lòng nhập nội dung xử lý giục tiến độ.',
-      'validation_error',
-      'needs_info'
-    );
-  }
+  const cleanNotes = noteCheck.value;
 
   return {
     status: 'ok',
@@ -4984,6 +5164,1308 @@ export function buildMaintenanceUrgentReplyPreview({
       Notes: cleanNotes,
       Request: 'Inside',
       Status: pickedOpt.value,
+    },
+  };
+}
+
+function maintCompareVi(a, b) {
+  return String(a ?? '').localeCompare(String(b ?? ''), 'vi', {
+    numeric: true,
+    sensitivity: 'base',
+  });
+}
+
+function maintReadAssignKey(raw) {
+  if (raw === null || raw === undefined) return '';
+  if (typeof raw !== 'string' && typeof raw !== 'number') return '';
+  return String(raw).trim();
+}
+
+/**
+ * Chuẩn hóa danh mục Đối tác / Block / Nhân sự từ /api/assignments/get-info-assign-cco (chỉ đọc).
+ */
+function maintNormalizeAssignCcoData(rawData) {
+  if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) {
+    return {
+      ok: false,
+      reason: 'invalid_assign_catalog_schema',
+      message: 'Dữ liệu danh mục phân tuyến bảo trì không đúng cấu trúc đối tượng.',
+    };
+  }
+  const keys = ['Partners', 'Blocks', 'Employees'];
+  let hasAnyArray = false;
+  for (const key of keys) {
+    if (rawData[key] !== undefined && rawData[key] !== null) {
+      if (!Array.isArray(rawData[key])) {
+        return {
+          ok: false,
+          reason: 'invalid_assign_catalog_schema',
+          message: `Trường ${key} trong danh mục phân tuyến không đúng cấu trúc mảng.`,
+        };
+      }
+      hasAnyArray = true;
+    }
+  }
+  if (!hasAnyArray) {
+    return {
+      ok: false,
+      reason: 'invalid_assign_catalog_schema',
+      message: 'Danh mục phân tuyến thiếu dữ liệu Partners / Blocks / Employees.',
+    };
+  }
+
+  let hasMalformedRow = false;
+  let hasDuplicateId = false;
+  const partners = [];
+  const seenPartners = new Set();
+  for (const item of rawData.Partners || []) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      hasMalformedRow = true;
+      continue;
+    }
+    const ownerType = ticketSafetyParseStrictInt(item.OwnerType);
+    if (ownerType === null) {
+      hasMalformedRow = true;
+      continue;
+    }
+    if (ownerType !== 1) continue;
+    const partnerId = maintReadAssignKey(item.Partner);
+    const title = typeof item.InfdivName === 'string' ? item.InfdivName.trim() : '';
+    if (!partnerId || !title) {
+      hasMalformedRow = true;
+      continue;
+    }
+    if (seenPartners.has(partnerId)) {
+      hasDuplicateId = true;
+      continue;
+    }
+    seenPartners.add(partnerId);
+    partners.push({
+      partnerId,
+      title,
+      code: maintReadAssignKey(item.Code),
+      supporter: typeof item.Supporter === 'string' ? item.Supporter.trim() : '',
+    });
+  }
+  partners.sort((a, b) => maintCompareVi(a.title, b.title));
+
+  const blocks = [];
+  const seenBlocks = new Set();
+  for (const item of rawData.Blocks || []) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      hasMalformedRow = true;
+      continue;
+    }
+    const id = maintReadAssignKey(item.Id);
+    const partnerId = maintReadAssignKey(item.PartnerId);
+    const title = typeof item.SubName === 'string' ? item.SubName.trim() : '';
+    if (!id || !partnerId || !title) {
+      hasMalformedRow = true;
+      continue;
+    }
+    const blockKey = JSON.stringify([partnerId, id]);
+    if (seenBlocks.has(blockKey)) {
+      hasDuplicateId = true;
+      continue;
+    }
+    seenBlocks.add(blockKey);
+    blocks.push({ id, partnerId, title });
+  }
+  blocks.sort((a, b) => maintCompareVi(a.title, b.title));
+
+  const employees = [];
+  const seenEmployees = new Set();
+  for (const item of rawData.Employees || []) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      hasMalformedRow = true;
+      continue;
+    }
+    const codeEmployee = maintReadAssignKey(item.CodeEmployee);
+    const insideAccount = typeof item.InsideAccount === 'string' ? item.InsideAccount.trim() : '';
+    const partnerId = maintReadAssignKey(item.PartnerId);
+    const blockId = maintReadAssignKey(item.BlockId);
+    if (!codeEmployee || !insideAccount || !partnerId || !blockId) {
+      hasMalformedRow = true;
+      continue;
+    }
+    const empKey = JSON.stringify([partnerId, blockId, codeEmployee]);
+    if (seenEmployees.has(empKey)) {
+      hasDuplicateId = true;
+      continue;
+    }
+    seenEmployees.add(empKey);
+    employees.push({
+      codeEmployee,
+      insideAccount,
+      partnerId,
+      blockId,
+    });
+  }
+  employees.sort((a, b) => maintCompareVi(a.insideAccount, b.insideAccount));
+
+  let composerError = '';
+  let composerReason = '';
+  if (hasMalformedRow) {
+    composerReason = 'invalid_assign_catalog_schema';
+    composerError = 'Danh mục phân tuyến chứa bản ghi sai cấu trúc; tạm khóa soạn xem trước.';
+  } else if (hasDuplicateId) {
+    composerReason = 'ambiguous_assign_catalog';
+    composerError = 'Danh mục phân tuyến bị trùng mã Đối tác/Block/Nhân sự; tạm khóa soạn xem trước.';
+  }
+
+  return {
+    ok: true,
+    data: {
+      partners,
+      blocks,
+      employees,
+      composerError,
+      composerReason,
+    },
+  };
+}
+
+/**
+ * Tải danh mục Phân tuyến phiếu bảo trì (chỉ đọc get-info-assign-cco với IsSO = false, khóa ghi live).
+ */
+export async function fetchMaintenanceDemarcationCatalog({
+  locationId = 0,
+  ticketLocationId = 0,
+  contractLocationId = 0,
+  supporter = '',
+  comboConfig = [],
+} = {}) {
+  const cleanSupporter = typeof supporter === 'string' ? supporter.trim() : '';
+  const tLoc = ticketSafetyParseStrictInt(ticketLocationId);
+  const cLoc = ticketSafetyParseStrictInt(contractLocationId);
+  const fLoc = ticketSafetyParseStrictInt(locationId);
+  const effectiveLocationId =
+    tLoc !== null && tLoc > 0
+      ? tLoc
+      : cLoc !== null && cLoc > 0
+      ? cLoc
+      : fLoc !== null && fLoc > 0
+      ? fLoc
+      : 0;
+  const reasonCatalog = maintParseAssignManualCatalog(comboConfig);
+
+  if (!cleanSupporter) {
+    return {
+      status: 'ok',
+      mode: isUserscriptEnv() ? 'live' : 'demo',
+      data: {
+        canLoad: false,
+        blockedReason: 'missing_partner',
+        composerError:
+          'Phiếu chưa có thông tin đối tác (Partner), vui lòng dùng chức năng "Chuyển đối tác" trước khi phân tuyến!',
+        locationId: effectiveLocationId,
+        supporter: '',
+        partners: [],
+        blocks: [],
+        employees: [],
+        reasonOptions: reasonCatalog.options,
+        catalogReason: reasonCatalog.ok ? '' : reasonCatalog.reason,
+      },
+    };
+  }
+
+  if (effectiveLocationId <= 0) {
+    return {
+      status: 'error',
+      reason: 'invalid_location_id',
+      message: 'Thiếu mã khu vực (LocationId) hợp lệ để tải danh mục Phân tuyến bảo trì.',
+    };
+  }
+
+  let normalized;
+  let mode = 'live';
+  if (!isUserscriptEnv()) {
+    mode = 'demo';
+    normalized = maintNormalizeAssignCcoData({
+      Partners: [{ Partner: 10, InfdivName: 'TIN (Mẫu)', OwnerType: 1, Code: 10, Supporter: 'TIN' }],
+      Blocks: [
+        { Id: 101, PartnerId: 10, SubName: 'Block Demo 1' },
+        { Id: 102, PartnerId: 10, SubName: 'Block Demo 2' },
+      ],
+      Employees: [
+        { PartnerId: 10, BlockId: 101, CodeEmployee: 'KTV002', InsideAccount: 'demo.ktv' },
+        { PartnerId: 10, BlockId: 101, CodeEmployee: 'KTV003', InsideAccount: 'demo.ktv3' },
+        { PartnerId: 10, BlockId: 102, CodeEmployee: 'KTV004', InsideAccount: 'demo.ktv4' },
+      ],
+    });
+  } else {
+    const res = await maintRequestJson(
+      MAINT_ENDPOINTS.getInfoAssignCco,
+      { LocationId: effectiveLocationId, IsSO: false },
+      { method: 'POST' }
+    );
+    const env = ticketSafetyEvaluateReadEnvelope(res, {
+      requirePositiveFlag: false,
+      requireData: true,
+      fallbackMessage: 'Không tải được danh mục Phân tuyến bảo trì.',
+    });
+    if (!env.ok) {
+      return {
+        status: env.status,
+        reason: env.reason,
+        message: env.message,
+        ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+      };
+    }
+    normalized = maintNormalizeAssignCcoData(env.data);
+  }
+
+  if (!normalized.ok) {
+    return {
+      status: 'error',
+      reason: normalized.reason,
+      message: normalized.message,
+    };
+  }
+
+  let composerError = normalized.data.composerError || '';
+  let composerReason = normalized.data.composerReason || '';
+  if (!composerError && !reasonCatalog.ok) {
+    composerError = reasonCatalog.message;
+    composerReason = reasonCatalog.reason;
+  }
+
+  return {
+    status: 'ok',
+    mode,
+    data: {
+      canLoad: true,
+      blockedReason: '',
+      locationId: effectiveLocationId,
+      supporter: cleanSupporter,
+      partners: normalized.data.partners,
+      blocks: normalized.data.blocks,
+      employees: normalized.data.employees,
+      reasonOptions: reasonCatalog.options,
+      composerError,
+      composerReason,
+      catalogReason: reasonCatalog.ok ? '' : reasonCatalog.reason,
+    },
+  };
+}
+
+/**
+ * Tạo bản xem trước cục bộ cho Phân tuyến bảo trì (chỉ kiểm tra và dựng JSON, tuyệt đối không gửi mạng).
+ */
+export function buildMaintenanceDemarcationPreview({
+  contract = '',
+  expectedContract = '',
+  objId = 0,
+  supId = 0,
+  supporter = '',
+  account = '',
+  partnerId = '',
+  blockId = '',
+  employeeCode = '',
+  causeId = '',
+  note = '',
+  catalogData = null,
+  comboConfig = [],
+} = {}) {
+  const ctxCheck = ticketSafetyValidateWriteContext({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Xem trước phân tuyến bảo trì',
+  });
+  if (!ctxCheck.ok) {
+    return { ...ctxCheck, mutationAttempted: false };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+
+  const cleanSupporter = typeof supporter === 'string' ? supporter.trim() : '';
+  if (!cleanSupporter) {
+    return maintBuildPreviewFail(
+      'missing_partner',
+      'Phiếu chưa có thông tin đối tác (Partner), cần dùng "Chuyển đối tác" trước khi phân tuyến.'
+    );
+  }
+  const cleanAccount = typeof account === 'string' ? account.trim() : '';
+  if (!cleanAccount) {
+    return maintBuildPreviewFail(
+      'missing_account',
+      'Thiếu tài khoản nhân viên (UserName) để dựng payload phân tuyến bảo trì.'
+    );
+  }
+
+  if (!catalogData || typeof catalogData !== 'object' || Array.isArray(catalogData)) {
+    return maintBuildPreviewFail('missing_assign_catalog', 'Chưa tải được danh mục Đối tác / Block / Nhân sự phân tuyến.');
+  }
+  if (catalogData.canLoad === false) {
+    return maintBuildPreviewFail(
+      catalogData.blockedReason || 'missing_partner',
+      catalogData.composerError || 'Không đủ điều kiện tải danh mục phân tuyến bảo trì.'
+    );
+  }
+  if (catalogData.composerError) {
+    return maintBuildPreviewFail(
+      catalogData.composerReason || 'invalid_assign_catalog_schema',
+      catalogData.composerError
+    );
+  }
+  const partners = Array.isArray(catalogData.partners) ? catalogData.partners : [];
+  const blocks = Array.isArray(catalogData.blocks) ? catalogData.blocks : [];
+  const employees = Array.isArray(catalogData.employees) ? catalogData.employees : [];
+
+  const cleanPartnerId = maintReadAssignKey(partnerId);
+  const cleanBlockId = maintReadAssignKey(blockId);
+  const cleanEmployeeCode = maintReadAssignKey(employeeCode);
+
+  const partnerMatches = cleanPartnerId
+    ? partners.filter((p) => p && p.partnerId === cleanPartnerId)
+    : [];
+  const pickedPartner = partnerMatches.length === 1 ? partnerMatches[0] : null;
+  const partnerTitle = pickedPartner && typeof pickedPartner.title === 'string' ? pickedPartner.title.trim() : '';
+  const partnerOwnerOk =
+    pickedPartner &&
+    (pickedPartner.ownerType === undefined || ticketSafetyParseStrictInt(pickedPartner.ownerType) === 1);
+  if (!pickedPartner || !partnerTitle || !partnerOwnerOk) {
+    return maintBuildPreviewFail(
+      'invalid_demarcation_partner',
+      'Vui lòng chọn Đối tác hợp lệ trong danh mục phân tuyến.',
+      'validation_error',
+      'needs_info'
+    );
+  }
+
+  const blockMatches = cleanBlockId
+    ? blocks.filter((b) => b && b.partnerId === pickedPartner.partnerId && b.id === cleanBlockId)
+    : [];
+  const pickedBlock = blockMatches.length === 1 ? blockMatches[0] : null;
+  const blockTitle = pickedBlock && typeof pickedBlock.title === 'string' ? pickedBlock.title.trim() : '';
+  if (!pickedBlock || !blockTitle) {
+    return maintBuildPreviewFail(
+      'invalid_demarcation_block',
+      'Vui lòng chọn Block thuộc đúng Đối tác đã chọn.',
+      'validation_error',
+      'needs_info'
+    );
+  }
+
+  const empMatches = cleanEmployeeCode
+    ? employees.filter(
+        (e) =>
+          e &&
+          e.partnerId === pickedPartner.partnerId &&
+          e.blockId === pickedBlock.id &&
+          e.codeEmployee === cleanEmployeeCode
+      )
+    : [];
+  const pickedEmployee = empMatches.length === 1 ? empMatches[0] : null;
+  const empAccount =
+    pickedEmployee && typeof pickedEmployee.insideAccount === 'string'
+      ? pickedEmployee.insideAccount.trim()
+      : '';
+  if (!pickedEmployee || !empAccount) {
+    return maintBuildPreviewFail(
+      'invalid_demarcation_employee',
+      'Vui lòng chọn Nhân sự thuộc đúng Đối tác và Block đã chọn.',
+      'validation_error',
+      'needs_info'
+    );
+  }
+
+  const reasonCatalog = maintParseAssignManualCatalog(comboConfig);
+  if (!reasonCatalog.ok) {
+    return maintBuildPreviewFail(reasonCatalog.reason, reasonCatalog.message);
+  }
+  const pickedCauseId = ticketSafetyParseStrictInt(causeId);
+  const pickedReason =
+    pickedCauseId !== null
+      ? reasonCatalog.options.find((o) => o.value === pickedCauseId) || null
+      : null;
+  if (!pickedReason) {
+    return maintBuildPreviewFail(
+      'invalid_demarcation_cause',
+      'Vui lòng chọn Nguyên nhân phân công lại hợp lệ.',
+      'validation_error',
+      'needs_info'
+    );
+  }
+
+  const noteCheck = maintValidatePlainPreviewText(note, {
+    required: false,
+    fieldLabel: 'Ghi chú phân tuyến',
+    invalidReason: 'invalid_demarcation_note',
+  });
+  if (!noteCheck.ok) {
+    return noteCheck.response;
+  }
+
+  return {
+    status: 'ok',
+    mode: 'preview',
+    mutationAttempted: false,
+    gateReason: MAINT_DEMARCATION_LOCK_REASON,
+    contract: ctxCheck.normContract,
+    objId: numObjId,
+    supId: numSupId,
+    partnerId: pickedPartner.partnerId,
+    partnerName: partnerTitle,
+    blockId: pickedBlock.id,
+    blockName: blockTitle,
+    employeeCode: pickedEmployee.codeEmployee,
+    employeeAccount: empAccount,
+    causeId: pickedReason.value,
+    causeTitle: pickedReason.title,
+    notePreview: noteCheck.value,
+    message: 'Chỉ xem trước — chưa gửi FOX-ERP',
+    payload: {
+      RequestId: numSupId,
+      TypeId: MAINT_HISTORY_RELEASE_TYPE_ID,
+      EmployeeCode: pickedEmployee.codeEmployee,
+      CauseId: pickedReason.value,
+      CauseDes: pickedReason.title,
+      LoginUser: cleanAccount,
+      RequestFrom: 3,
+    },
+  };
+}
+
+function maintParseStrictDateYmd(raw = '') {
+  let clean = '';
+  if (!raw) {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    clean = `${y}-${m}-${d}`;
+  } else if (typeof raw === 'string') {
+    clean = raw.trim();
+  } else {
+    return null;
+  }
+  const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() !== month - 1 ||
+    dt.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return {
+    ymd: clean,
+    dmyHyphen: `${m[3]}-${m[2]}-${m[1]}`,
+    dmySlashZero: `${m[3]}/${m[2]}/${m[1]} 00:00:00`,
+    dmyHyphenZero: `${m[3]}-${m[2]}-${m[1]} 00:00:00`,
+  };
+}
+
+function maintParseAppointmentReasonCatalog(comboConfig = []) {
+  const res = maintParseStrictComboCatalog(comboConfig, {
+    parentName: MAINT_CATALOG_KEYS.REASON_TRANSFER_APPOINTMENT,
+    reasonPrefix: 'appointment_reason_catalog',
+    markUrgentDone: false,
+  });
+  return { ...res, missingCatalog: !res.ok && res.reason === 'missing_appointment_reason_catalog' };
+}
+
+function maintBuildAppointmentServicesMaintain({
+  initAndErrors = [],
+  comboConfig = [],
+  catalogInit = null,
+  ticket = null,
+  contract = null,
+} = {}) {
+  const rows = Array.isArray(initAndErrors) ? initAndErrors : [];
+  if (rows.length === 0) return [];
+  const svcOpts = parseMaintenanceComboOptions(comboConfig, MAINT_CATALOG_KEYS.SERVICES);
+  const initInfos =
+    catalogInit && catalogInit.InitStatus && Array.isArray(catalogInit.InitStatus.Infos)
+      ? catalogInit.InitStatus.Infos
+      : [];
+  const tRaw = (ticket && ticket.raw) || {};
+  const tLoc = ticketSafetyParseStrictInt(ticket && ticket.locationId) || ticketSafetyParseStrictInt(tRaw.SpListLocationId) || 0;
+  const cLoc = ticketSafetyParseStrictInt(contract && contract.locationId) || 0;
+  const addrLocId = tLoc > 0 ? tLoc : cLoc > 0 ? cLoc : 0;
+  const locationText = String((ticket && ticket.addressUse) || tRaw.SupportListSupportLocation || '').trim();
+  const wardName = String((ticket && ticket.supportWard) || tRaw.SupportWard || '').trim();
+  const districtName = String((ticket && ticket.supportDistrict) || tRaw.SupportDistrict || '').trim();
+
+  return rows
+    .filter((r) => r && typeof r === 'object' && !Array.isArray(r) && String(r.ServiceCode ?? '').trim())
+    .map((r) => {
+      const serviceCode = String(r.ServiceCode).trim();
+      const rawInitCode = String(r.InitStatusCode ?? '').trim();
+      const parsedInitCode = ticketSafetyParseStrictInt(r.InitStatusCode);
+      const svcMatch = svcOpts.find((o) => String(o.code) === serviceCode);
+      const initMatch = initInfos.find((inf) => inf && String(inf.Code ?? '') === rawInitCode);
+      return {
+        ServiceCode: serviceCode,
+        ServiceName: svcMatch ? svcMatch.title : '',
+        InitStatusCode: parsedInitCode !== null ? parsedInitCode : 0,
+        InitStatusDesc: String(r.InitStatusDesc || (initMatch && initMatch.Desc) || '').trim(),
+        Address: {
+          LocationId: addrLocId,
+          Location: locationText,
+          WardId: 0,
+          WardName: wardName,
+          DistrictId: 0,
+          DistrictName: districtName,
+        },
+      };
+    });
+}
+
+function maintNormalizeAppointmentSubTeam(rawData) {
+  if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) {
+    return {
+      ok: false,
+      reason: 'invalid_subteam_schema',
+      message: 'Dữ liệu đội phụ trách tối ưu (Subteam) không đúng cấu trúc đối tượng.',
+    };
+  }
+  const blockId = ticketSafetyParseStrictInt(rawData.BlockID ?? 0);
+  const partner = ticketSafetyParseStrictInt(rawData.Partner ?? 0);
+  const deptId = ticketSafetyParseStrictInt(rawData.DeptID ?? 0);
+  const ownerType = ticketSafetyParseStrictInt(rawData.OwnerType ?? 0);
+  const locationIdBlock = ticketSafetyParseStrictInt(rawData.LocationIDBlock ?? 0);
+  const plotsId = ticketSafetyParseStrictInt(rawData.PlotsId ?? 0);
+  if (
+    blockId === null ||
+    partner === null ||
+    deptId === null ||
+    ownerType === null ||
+    locationIdBlock === null ||
+    plotsId === null
+  ) {
+    return {
+      ok: false,
+      reason: 'invalid_subteam_schema',
+      message: 'Dữ liệu Subteam trả về có mã số BlockID / Partner / DeptID không hợp lệ.',
+    };
+  }
+  return {
+    ok: true,
+    data: {
+      blockId,
+      blockName: typeof rawData.BlockName === 'string' ? rawData.BlockName.trim() : '',
+      deptId,
+      infDivname: typeof rawData.InfDivname === 'string' ? rawData.InfDivname.trim() : '',
+      locationIdBlock,
+      ownerType,
+      partner,
+      plotsId,
+      plotsName: typeof rawData.PlotsName === 'string' ? rawData.PlotsName.trim() : '',
+      plotsFullName: typeof rawData.PlotsFullName === 'string' ? rawData.PlotsFullName.trim() : '',
+      subid: typeof rawData.Subid === 'string' ? rawData.Subid.trim() : '',
+      supporter: typeof rawData.Supporter === 'string' ? rawData.Supporter.trim() : '',
+    },
+  };
+}
+
+function maintNormalizeAppointmentSlotList(rawData) {
+  if (!Array.isArray(rawData)) {
+    return {
+      ok: false,
+      reason: 'invalid_appointment_slots_schema',
+      message: 'Dữ liệu danh sách múi hẹn bảo trì không đúng cấu trúc mảng.',
+    };
+  }
+  let hasMalformedRow = false;
+  let hasDuplicateTimezone = false;
+  const slots = [];
+  const seenTimezones = new Set();
+
+  for (const item of rawData) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      hasMalformedRow = true;
+      continue;
+    }
+    const timezone = typeof item.Timezone === 'string' ? item.Timezone.trim() : '';
+    const abilityDesc = ticketSafetyParseStrictInt(item.AbilityDesc);
+    const timeCount =
+      item.TimeCount === undefined || item.TimeCount === null
+        ? 0
+        : ticketSafetyParseStrictInt(item.TimeCount);
+    const timezoneAbility =
+      item.TimezoneAbility === undefined || item.TimezoneAbility === null
+        ? 0
+        : ticketSafetyParseStrictInt(item.TimezoneAbility);
+    const blueDescCoreAI =
+      item.BlueDescCoreAI === undefined || item.BlueDescCoreAI === null
+        ? 0
+        : Number(item.BlueDescCoreAI);
+    const colorCodeValid =
+      item.ColorCode === undefined || item.ColorCode === null || typeof item.ColorCode === 'string';
+    const reasonValid =
+      item.Reason === undefined || item.Reason === null || typeof item.Reason === 'string';
+    if (
+      !timezone ||
+      abilityDesc === null ||
+      ![-1, 0, 1].includes(abilityDesc) ||
+      timeCount === null ||
+      timezoneAbility === null ||
+      !Number.isFinite(blueDescCoreAI) ||
+      !colorCodeValid ||
+      !reasonValid
+    ) {
+      hasMalformedRow = true;
+      continue;
+    }
+    if (seenTimezones.has(timezone)) {
+      hasDuplicateTimezone = true;
+      continue;
+    }
+    seenTimezones.add(timezone);
+    slots.push({
+      timezone,
+      abilityDesc,
+      timeCount,
+      timezoneAbility,
+      colorCode: typeof item.ColorCode === 'string' ? item.ColorCode.trim() : '',
+      reason: typeof item.Reason === 'string' ? item.Reason.trim() : '',
+      blueDescCoreAI,
+      isShow: item.IsShow !== false,
+    });
+  }
+
+  let composerError = '';
+  let composerReason = '';
+  if (hasMalformedRow) {
+    composerReason = 'invalid_appointment_slots_schema';
+    composerError = 'Danh sách múi hẹn chứa bản ghi sai cấu trúc; tạm khóa chọn xem trước.';
+  } else if (hasDuplicateTimezone) {
+    composerReason = 'ambiguous_appointment_slots';
+    composerError = 'Danh sách múi hẹn bị trùng khung giờ; tạm khóa chọn xem trước.';
+  }
+
+  return {
+    ok: true,
+    slots,
+    composerError,
+    composerReason,
+  };
+}
+
+/**
+ * Tải thông tin Subteam và bảng múi hẹn 1 ngày bảo trì (chỉ đọc, không gọi API 4 ngày hay ghi).
+ */
+export async function fetchMaintenanceAppointmentSlots({
+  contract = null,
+  ticket = null,
+  initAndErrors = [],
+  catalogInit = null,
+  comboConfig = [],
+  permissions = null,
+  userLogin = '',
+  appointmentDate = '',
+  forceDemo = false,
+} = {}) {
+  const parsedDate = maintParseStrictDateYmd(appointmentDate);
+  if (!parsedDate) {
+    return {
+      status: 'error',
+      reason: 'invalid_appointment_date',
+      message: 'Ngày hẹn không đúng định dạng YYYY-MM-DD hợp lệ.',
+    };
+  }
+
+  const reasonCatalog = maintParseAppointmentReasonCatalog(comboConfig);
+  const cleanUser = typeof userLogin === 'string' ? userLogin.trim() : '';
+  if (!cleanUser) {
+    return {
+      status: 'error',
+      reason: 'missing_user_login',
+      message: 'Thiếu tài khoản nhân viên (UserName) để tải thông tin Tích hẹn bảo trì.',
+    };
+  }
+
+  const cleanContract = normalizeContractId((contract && contract.contract) || '');
+  const objId = ticketSafetyParseStrictInt(contract && contract.objId);
+  const supId = ticketSafetyParseStrictInt(ticket && ticket.supId);
+  const ticketObjId = ticketSafetyParseStrictInt(ticket && ticket.objId);
+  if (
+    !cleanContract ||
+    !ticketSafetyIsPositiveSafeInt(objId) ||
+    !ticketSafetyIsPositiveSafeInt(supId) ||
+    (ticketObjId !== null && ticketObjId !== objId)
+  ) {
+    return {
+      status: 'error',
+      reason: 'invalid_target_ids',
+      message: 'Thiếu Hợp đồng / ObjId / SupId khớp nhau để tải Tích hẹn bảo trì.',
+    };
+  }
+
+  const tRaw = (ticket && ticket.raw) || {};
+  const ticketLoc = ticketSafetyParseStrictInt((ticket && ticket.locationId) || tRaw.SpListLocationId) || 0;
+  const contractLoc = ticketSafetyParseStrictInt(contract && contract.locationId) || 0;
+  const effectiveLocationId = ticketLoc > 0 ? ticketLoc : contractLoc > 0 ? contractLoc : 0;
+  if (effectiveLocationId <= 0) {
+    return {
+      status: 'error',
+      reason: 'invalid_location_id',
+      message: 'Thiếu mã khu vực (LocationId) hợp lệ để tải Tích hẹn bảo trì.',
+    };
+  }
+
+  let subTeamNorm;
+  let slotsNorm;
+  let mode = 'live';
+  if (!isUserscriptEnv() || forceDemo) {
+    mode = 'demo';
+    subTeamNorm = maintNormalizeAppointmentSubTeam({
+      BlockID: 101,
+      BlockName: 'Block Demo 1',
+      DeptID: Number((ticket && ticket.deptId) ?? 10),
+      InfDivname: 'TIN (Mẫu)',
+      LocationIDBlock: effectiveLocationId,
+      OwnerType: 1,
+      Partner: Number((ticket && ticket.partnerId) ?? 10),
+      PlotsId: 501,
+      PlotsName: 'Tổ Demo 1',
+      PlotsFullName: 'Tổ Demo 1 - Vùng Demo',
+      Subid: 'SUB_DEMO',
+      Supporter: String((ticket && ticket.supporter) || 'TIN (Mẫu)').trim(),
+    });
+    slotsNorm = maintNormalizeAppointmentSlotList([
+      {
+        Timezone: '08:00 - 10:00',
+        TimeCount: 1,
+        TimezoneAbility: 3,
+        AbilityDesc: 1,
+        ColorCode: '#16a34a',
+        Reason: '',
+        BlueDescCoreAI: 1,
+        IsShow: true,
+      },
+      {
+        Timezone: '13:30 - 15:30',
+        TimeCount: 4,
+        TimezoneAbility: 4,
+        AbilityDesc: 0,
+        ColorCode: '#dc2626',
+        Reason: 'Vượt năng lực (múi đỏ)',
+        BlueDescCoreAI: 0,
+        IsShow: true,
+      },
+      {
+        Timezone: '21:30 - 23:30',
+        TimeCount: 0,
+        TimezoneAbility: 0,
+        AbilityDesc: -1,
+        ColorCode: '#9ca3af',
+        Reason: 'Khóa khung giờ',
+        BlueDescCoreAI: 0,
+        IsShow: true,
+      },
+    ]);
+  } else {
+    return {
+      status: 'error',
+      reason: 'unverified_appointment_read_context',
+      message: 'Tạm khóa tải Tích hẹn thực: chưa xác minh đầy đủ dữ liệu dịch vụ và ngữ cảnh phiếu.',
+    };
+  }
+
+  if (!subTeamNorm.ok) {
+    return {
+      status: 'error',
+      reason: subTeamNorm.reason,
+      message: subTeamNorm.message,
+    };
+  }
+  if (!slotsNorm.ok) {
+    return {
+      status: 'error',
+      reason: slotsNorm.reason,
+      message: slotsNorm.message,
+    };
+  }
+
+  let composerError = slotsNorm.composerError || '';
+  let composerReason = slotsNorm.composerReason || '';
+  if (!composerError && !reasonCatalog.ok) {
+    composerError = reasonCatalog.message;
+    composerReason = reasonCatalog.reason;
+  }
+
+  return {
+    status: 'ok',
+    mode,
+    data: {
+      mode,
+      appointmentDate: parsedDate.ymd,
+      appointmentDateDisplay: parsedDate.dmyHyphen,
+      subTeam: subTeamNorm.data,
+      slots: slotsNorm.slots,
+      reasonOptions: reasonCatalog.options,
+      reasonCatalogMissing: Boolean(reasonCatalog.missingCatalog),
+      composerError,
+      composerReason,
+    },
+  };
+}
+
+/**
+ * Tạo bản xem trước cục bộ cho Tích hẹn bảo trì (chỉ với múi khả dụng AbilityDesc = 1, khóa múi đỏ/khóa và khóa gửi thật).
+ */
+export function buildMaintenanceAppointmentPreview({
+  contract = '',
+  expectedContract = '',
+  objId = 0,
+  supId = 0,
+  account = '',
+  ticket = null,
+  contractObj = null,
+  permissions = null,
+  initAndErrors = [],
+  catalogInit = null,
+  comboConfig = [],
+  appointmentData = null,
+  appointmentDate = '',
+  timezone = '',
+  causeId = '',
+} = {}) {
+  const ctxCheck = ticketSafetyValidateWriteContext({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Xem trước tích hẹn bảo trì',
+  });
+  if (!ctxCheck.ok) {
+    return { ...ctxCheck, mutationAttempted: false };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const cleanAccount = typeof account === 'string' ? account.trim() : '';
+  if (!cleanAccount) {
+    return maintBuildPreviewFail(
+      'missing_account',
+      'Thiếu tài khoản nhân viên (UserName) để dựng xem trước Tích hẹn bảo trì.'
+    );
+  }
+  if (!ticket || ticket.statusBucket !== 'backlog') {
+    return maintBuildPreviewFail(
+      'not_backlog_ticket',
+      'Chỉ hỗ trợ xem trước Tích hẹn cho phiếu đang tồn (Backlog).'
+    );
+  }
+
+  const parsedDate = maintParseStrictDateYmd(appointmentDate);
+  if (!parsedDate) {
+    return maintBuildPreviewFail(
+      'invalid_appointment_date',
+      'Ngày hẹn không đúng định dạng YYYY-MM-DD hợp lệ.',
+      'validation_error',
+      'needs_info'
+    );
+  }
+  if (!appointmentData || typeof appointmentData !== 'object' || Array.isArray(appointmentData)) {
+    return maintBuildPreviewFail('missing_appointment_data', 'Chưa tải được dữ liệu múi hẹn bảo trì.');
+  }
+  if (appointmentData.mode !== 'demo') {
+    return maintBuildPreviewFail('unverified_appointment_read_context', 'Chỉ hỗ trợ dữ liệu mẫu; dữ liệu Tích hẹn thực chưa được xác minh.');
+  }
+  if (appointmentData.composerError) {
+    return maintBuildPreviewFail(
+      appointmentData.composerReason || 'invalid_appointment_slots_schema',
+      appointmentData.composerError
+    );
+  }
+  if (appointmentData.appointmentDate !== parsedDate.ymd) {
+    return maintBuildPreviewFail(
+      'stale_appointment_date',
+      'Ngày hẹn đang chọn không khớp với danh sách múi hẹn vừa tải.'
+    );
+  }
+  if (!appointmentData.subTeam || typeof appointmentData.subTeam !== 'object') {
+    return maintBuildPreviewFail('invalid_subteam_schema', 'Thiếu thông tin đội phụ trách tối ưu (Subteam).');
+  }
+
+  const cleanTimezone = typeof timezone === 'string' ? timezone.trim() : '';
+  if (!cleanTimezone) {
+    return maintBuildPreviewFail(
+      'missing_appointment_slot',
+      'Vui lòng chọn một múi hẹn khả dụng.',
+      'validation_error',
+      'needs_info'
+    );
+  }
+  const slots = Array.isArray(appointmentData.slots) ? appointmentData.slots : [];
+  const matches = slots.filter((s) => s && s.timezone === cleanTimezone);
+  if (matches.length === 0) {
+    return maintBuildPreviewFail(
+      'missing_appointment_slot',
+      'Múi hẹn đã chọn không nằm trong danh sách vừa tải.',
+      'validation_error',
+      'needs_info'
+    );
+  }
+  if (matches.length > 1) {
+    return maintBuildPreviewFail('ambiguous_appointment_slots', 'Phát hiện nhiều múi hẹn trùng khung giờ.');
+  }
+  const pickedSlot = matches[0];
+  if (pickedSlot.abilityDesc === 0) {
+    return maintBuildPreviewFail(
+      'unverified_4days_timezone_live',
+      'Múi đỏ (AbilityDesc = 0) yêu cầu chọn thêm múi xanh 4 ngày song song; hiện chưa xác minh API 4 ngày trên phiếu thật nên tạm khóa xem trước cho múi đỏ.'
+    );
+  }
+  if (pickedSlot.abilityDesc !== 1) {
+    return maintBuildPreviewFail(
+      'invalid_appointment_slot',
+      'Múi hẹn đã chọn đang bị khóa hoặc không khả dụng.'
+    );
+  }
+
+  const reasonCatalog = maintParseAppointmentReasonCatalog(comboConfig);
+  if (!reasonCatalog.ok) {
+    return maintBuildPreviewFail(reasonCatalog.reason, reasonCatalog.message);
+  }
+  const cleanCauseRaw = causeId === undefined || causeId === null ? '' : String(causeId).trim();
+  let causeValue = 0;
+  let causeTitle = 'Không chọn';
+  if (cleanCauseRaw && cleanCauseRaw !== '0') {
+    const parsedCause = ticketSafetyParseStrictInt(cleanCauseRaw);
+    const pickedReason =
+      parsedCause !== null
+        ? reasonCatalog.options.find((o) => o.value === parsedCause) || null
+        : null;
+    if (!pickedReason) {
+      return maintBuildPreviewFail(
+        'invalid_appointment_cause',
+        'Vui lòng chọn Lý do chuyển hẹn hợp lệ.',
+        'validation_error',
+        'needs_info'
+      );
+    }
+    causeValue = pickedReason.value;
+    causeTitle = pickedReason.title;
+  }
+
+  if (!permissions || typeof permissions.IsTINPNC !== 'boolean') {
+    return maintBuildPreviewFail('missing_appointment_permission', 'Chưa xác minh quyền IsTINPNC để xem trước Tích hẹn.');
+  }
+  const tRaw = ticket.raw || {};
+  const subTeam = appointmentData.subTeam;
+  const isTinPnc = Boolean(permissions && permissions.IsTINPNC);
+  const servicesMaintain = maintBuildAppointmentServicesMaintain({
+    initAndErrors,
+    comboConfig,
+    catalogInit,
+    ticket,
+    contract: contractObj,
+  });
+
+  return {
+    status: 'ok',
+    mode: 'preview',
+    mutationAttempted: false,
+    gateReason: MAINT_APPOINTMENT_LOCK_REASON,
+    contract: ctxCheck.normContract,
+    objId: numObjId,
+    supId: numSupId,
+    appointmentDate: parsedDate.ymd,
+    appointmentDateDisplay: parsedDate.dmyHyphen,
+    timezone: pickedSlot.timezone,
+    abilityDesc: pickedSlot.abilityDesc,
+    timeCount: pickedSlot.timeCount,
+    timezoneAbility: pickedSlot.timezoneAbility,
+    causeValue,
+    causeTitle,
+    subTeamPartner: subTeam.infDivname || subTeam.supporter || String(subTeam.partner || ''),
+    subTeamBlockName: subTeam.blockName || '',
+    message: 'Dữ liệu mẫu — chỉ xem trước, chưa gửi FOX-ERP',
+    payload: {
+      SupID: numSupId,
+      ObjID: numObjId,
+      InitStatus: Number(ticket.initStatus ?? tRaw.InitStatus ?? 0),
+      Impact: Number(ticket.urgentNew ?? tRaw.SupportListUrgentNew ?? 0) === 2 ? 4 : 0,
+      BlockID: subTeam.blockId || 0,
+      PartnerID: subTeam.partner || 0,
+      DeptID: Number(ticket.deptId ?? subTeam.deptId ?? 0),
+      Supporter: String(ticket.supporter || tRaw.Partner || subTeam.supporter || ''),
+      SubID: 300,
+      Department: isTinPnc ? 3 : 1,
+      LogonUser: cleanAccount,
+      Requestfrom: MAINT_LOOKUP_REQUEST_FROM,
+      IsChange: 1,
+      AppointmentConfirm: 0,
+      RequestNotification: 0,
+      PhoneNotification: '',
+      AbilityDesc: pickedSlot.abilityDesc,
+      AppointmentDate: parsedDate.dmyHyphenZero,
+      TimeZone: pickedSlot.timezone,
+      BlueDescCoreAI: pickedSlot.blueDescCoreAI,
+      Capacity_Factor: 0,
+      Capacity_Factor2: 0,
+      BlueDescCoreAIBlue2: 0,
+      IsBlue: -1,
+      TimezoneBlue2: '',
+      AppointmentDateBlue2: '',
+      AppointmentDateBlueForBinding: '',
+      Cause: causeValue,
+      Services_Maintain: servicesMaintain,
+    },
+  };
+}
+
+function maintNormalizePriorityRows(rawData, targetDeptId) {
+  if (!Array.isArray(rawData)) {
+    return {
+      ok: false,
+      reason: 'invalid_priority_catalog_schema',
+      message: 'Dữ liệu năng lực ưu tiên bảo trì không đúng cấu trúc mảng.',
+    };
+  }
+  const normalizedRows = [];
+  for (const row of rawData) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) {
+      return {
+        ok: false,
+        reason: 'invalid_priority_catalog_schema',
+        message: 'Danh mục năng lực ưu tiên chứa bản ghi không hợp lệ.',
+      };
+    }
+    const rowDeptId = ticketSafetyParseStrictInt(row.deptId);
+    const partner = ticketSafetyParseStrictInt(row.partner);
+    const quotaPriorityUsed = ticketSafetyParseStrictInt(row.quotaPriorityUsed);
+    const quotaPriorityTotal = ticketSafetyParseStrictInt(row.QuotaPriorityTotal);
+    const quotaHandleAssignUsed = ticketSafetyParseStrictInt(row.quotaHandleAssignUsed);
+    const quotaHandleAssignUsedTotal = ticketSafetyParseStrictInt(row.quotaHandleAssignUsedTotal);
+    const infDivName = typeof row.infDivName === 'string' ? row.infDivName.trim() : '';
+    if (
+      rowDeptId === null ||
+      partner === null ||
+      quotaPriorityUsed === null || quotaPriorityUsed < 0 ||
+      quotaPriorityTotal === null || quotaPriorityTotal < 0 ||
+      quotaHandleAssignUsed === null || quotaHandleAssignUsed < 0 ||
+      quotaHandleAssignUsedTotal === null || quotaHandleAssignUsedTotal < 0
+    ) {
+      return {
+        ok: false,
+        reason: 'invalid_priority_catalog_schema',
+        message: 'Bản ghi năng lực ưu tiên thiếu trường số hợp lệ (deptId / quota).',
+      };
+    }
+    normalizedRows.push({
+      deptId: rowDeptId,
+      partner,
+      infDivName,
+      quotaPriorityUsed,
+      quotaPriorityTotal,
+      quotaHandleAssignUsed,
+      quotaHandleAssignUsedTotal,
+    });
+  }
+
+  const matches = normalizedRows.filter((r) => r.deptId === targetDeptId);
+  if (matches.length > 1) {
+    return {
+      ok: false,
+      reason: 'ambiguous_priority_quota',
+      message: `Phát hiện ${matches.length} bản ghi năng lực ưu tiên trùng DeptId ${targetDeptId}.`,
+    };
+  }
+  const item = matches[0] || null;
+  return {
+    ok: true,
+    data: {
+      deptId: targetDeptId,
+      item,
+      composerError: item ? '' : `Không tìm thấy thông tin năng lực ưu tiên cho DeptId ${targetDeptId}.`,
+      composerReason: item ? '' : 'missing_priority_quota',
+    },
+  };
+}
+
+/**
+ * Tải thông tin năng lực ưu tiên phân công bảo trì theo DeptId (chỉ đọc get-priority-assigns-gw).
+ */
+export async function fetchMaintenancePriorityInfo({
+  deptId = 0,
+  account = '',
+  forceDemo = false,
+} = {}) {
+  const numDeptId = ticketSafetyParseStrictInt(deptId);
+  if (numDeptId === null || numDeptId <= 0) {
+    return {
+      status: 'error',
+      reason: 'invalid_dept_id',
+      message: 'Thiếu mã phòng ban (DeptId) hợp lệ để tải năng lực ưu tiên.',
+    };
+  }
+  const cleanAccount = typeof account === 'string' ? account.trim() : '';
+  if (!cleanAccount) {
+    return {
+      status: 'error',
+      reason: 'missing_user_login',
+      message: 'Thiếu tài khoản nhân viên (UserName) để tải năng lực ưu tiên.',
+    };
+  }
+
+  let parsed;
+  let mode = 'live';
+  if (!isUserscriptEnv() || forceDemo) {
+    mode = 'demo';
+    parsed = maintNormalizePriorityRows(
+      [
+        {
+          deptId: numDeptId,
+          partner: 10,
+          infDivName: 'TIN (Mẫu)',
+          quotaPriorityUsed: 2,
+          QuotaPriorityTotal: 5,
+          quotaHandleAssignUsed: 4,
+          quotaHandleAssignUsedTotal: 10,
+        },
+      ],
+      numDeptId
+    );
+  } else {
+    const res = await maintRequestJson(
+      MAINT_ENDPOINTS.getPriorityAssignsGw,
+      {
+        deptId: numDeptId,
+        typeId: MAINT_HISTORY_RELEASE_TYPE_ID,
+        loginUser: cleanAccount,
+      },
+      { method: 'POST' }
+    );
+    const env = ticketSafetyEvaluateReadEnvelope(res, {
+      requirePositiveFlag: false,
+      requireData: false,
+      fallbackMessage: 'Không tải được thông tin năng lực ưu tiên bảo trì.',
+    });
+    if (!env.ok) {
+      return {
+        status: env.status,
+        reason: env.reason,
+        message: env.message,
+        ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+      };
+    }
+    parsed = maintNormalizePriorityRows(env.data, numDeptId);
+  }
+
+  if (!parsed.ok) {
+    return {
+      status: 'error',
+      reason: parsed.reason,
+      message: parsed.message,
+    };
+  }
+
+  return {
+    status: 'ok',
+    mode,
+    data: parsed.data,
+  };
+}
+
+/**
+ * Tạo bản xem trước cục bộ cho Ưu tiên phân công bảo trì (kiểm tra phiếu tồn + DeptId + quota, khóa gửi thật).
+ */
+export function buildMaintenancePriorityPreview({
+  contract = '',
+  expectedContract = '',
+  objId = 0,
+  supId = 0,
+  deptId = 0,
+  finalStatus = null,
+  backlogs = null,
+  account = '',
+  priorityData = null,
+} = {}) {
+  const ctxCheck = ticketSafetyValidateWriteContext({
+    objId,
+    supId,
+    contract,
+    expectedContract,
+    actionLabel: 'Xem trước ưu tiên phân công bảo trì',
+  });
+  if (!ctxCheck.ok) {
+    return { ...ctxCheck, mutationAttempted: false };
+  }
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const numDeptId = ticketSafetyParseStrictInt(deptId);
+  if (numDeptId === null || numDeptId <= 0) {
+    return maintBuildPreviewFail('invalid_dept_id', 'Thiếu mã phòng ban (DeptId) hợp lệ để xem trước Ưu tiên.');
+  }
+  const numFinalStatus = ticketSafetyParseStrictInt(finalStatus);
+  if (numFinalStatus === null) {
+    return maintBuildPreviewFail('invalid_final_status', 'Thiếu trạng thái phiếu hợp lệ (FinalStatus).');
+  }
+  if (!maintIsFinalStatusInBacklogs(numFinalStatus, backlogs)) {
+    return maintBuildPreviewFail(
+      'not_backlog_ticket',
+      'Chỉ hỗ trợ xem trước Ưu tiên cho phiếu đang tồn (Backlog).'
+    );
+  }
+  const cleanAccount = typeof account === 'string' ? account.trim() : '';
+  if (!cleanAccount) {
+    return maintBuildPreviewFail(
+      'missing_account',
+      'Thiếu tài khoản nhân viên (UserName) để dựng xem trước Ưu tiên bảo trì.'
+    );
+  }
+  if (!priorityData || typeof priorityData !== 'object' || Array.isArray(priorityData)) {
+    return maintBuildPreviewFail('missing_priority_quota', 'Chưa tải được thông tin năng lực ưu tiên đối tác.');
+  }
+  if (priorityData.composerError || !priorityData.item) {
+    return maintBuildPreviewFail(
+      priorityData.composerReason || 'missing_priority_quota',
+      priorityData.composerError || 'Không tìm thấy cấu hình năng lực ưu tiên cho DeptId hiện tại.'
+    );
+  }
+  const item = priorityData.item;
+  if (['quotaPriorityUsed', 'quotaPriorityTotal', 'quotaHandleAssignUsed', 'quotaHandleAssignUsedTotal'].some(
+    (key) => ticketSafetyParseStrictInt(item[key]) === null || ticketSafetyParseStrictInt(item[key]) < 0
+  )) {
+    return maintBuildPreviewFail('invalid_priority_catalog_schema', 'Thiếu năng lực ưu tiên hợp lệ để xem trước.');
+  }
+  if (ticketSafetyParseStrictInt(item.deptId) !== numDeptId) {
+    return maintBuildPreviewFail(
+      'priority_dept_mismatch',
+      'Dữ liệu năng lực ưu tiên không khớp DeptId của phiếu bảo trì.'
+    );
+  }
+
+  return {
+    status: 'ok',
+    mode: 'preview',
+    mutationAttempted: false,
+    gateReason: MAINT_PRIORITY_LOCK_REASON,
+    contract: ctxCheck.normContract,
+    objId: numObjId,
+    supId: numSupId,
+    deptId: numDeptId,
+    infDivName: item.infDivName,
+    quotaPriorityUsed: item.quotaPriorityUsed,
+    quotaPriorityTotal: item.quotaPriorityTotal,
+    quotaWarning:
+      item.quotaPriorityTotal > 0 && item.quotaPriorityUsed >= item.quotaPriorityTotal
+        ? 'Lưu ý: Năng lực ưu tiên đã đạt hoặc vượt mức tối đa.'
+        : '',
+    message: 'Chỉ đánh giá cục bộ — chưa xác minh trạng thái live tại thời điểm gửi và chưa gửi FOX-ERP',
+    payload: {
+      ObjId: numObjId,
+      Contract: ctxCheck.normContract,
+      SupId: numSupId,
+      FinalStatus: numFinalStatus,
+      DeptId: numDeptId,
+      TypeId: MAINT_HISTORY_RELEASE_TYPE_ID,
+      TypeUrgent: 2,
+      Urgent: 0,
+      UrgentNew: 4,
+      LoginUser: cleanAccount,
+      RequestForm: 9,
     },
   };
 }

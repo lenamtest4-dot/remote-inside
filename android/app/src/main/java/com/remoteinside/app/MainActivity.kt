@@ -6,7 +6,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
@@ -15,6 +17,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
@@ -35,7 +38,12 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
@@ -43,12 +51,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.Charset
 import java.util.ArrayDeque
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -101,6 +112,30 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var webViewUserAgent: String = ""
 
+    @Volatile
+    private var isActivityResumed: Boolean = false
+
+    @Volatile
+    private var updateInProgress: Boolean = false
+
+    @Volatile
+    private var updateCancelled: Boolean = false
+
+    @Volatile
+    private var updateSessionCounter: Long = 0L
+
+    private var activeUpdateDialog: AlertDialog? = null
+    private var activeUpdateStatusText: TextView? = null
+    private var activeUpdateProgressBar: ProgressBar? = null
+    private var pendingDeferredPromptApkPath: String? = null
+    private var pendingDeferredPromptVersion: String = ""
+    private var pendingDeferredPromptVersionCode: Long = 0L
+    private var pendingPermissionApkPath: String? = null
+    private var pendingPermissionVersion: String = ""
+    private var pendingPermissionVersionCode: Long = 0L
+    private lateinit var unknownSourcesLauncher: ActivityResultLauncher<Intent>
+    private lateinit var apkInstallLauncher: ActivityResultLauncher<Intent>
+
     private val assetLoader by lazy {
         WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -110,6 +145,67 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        if (savedInstanceState != null) {
+            pendingPermissionApkPath = savedInstanceState.getString(STATE_PERM_APK_PATH)
+            pendingPermissionVersion = savedInstanceState.getString(STATE_PERM_VERSION).orEmpty()
+            pendingPermissionVersionCode = savedInstanceState.getLong(STATE_PERM_VERSION_CODE, 0L)
+        }
+
+        unknownSourcesLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) {
+            val apkPath = pendingPermissionApkPath ?: return@registerForActivityResult
+            val targetVer = pendingPermissionVersion
+            val targetCode = pendingPermissionVersionCode
+            pendingPermissionApkPath = null
+            pendingPermissionVersion = ""
+            pendingPermissionVersionCode = 0L
+            if (isDestroyed || isFinishing) return@registerForActivityResult
+            val apkFile = File(apkPath)
+            if (!apkFile.isFile || !verifyApkFileMatchesTarget(apkFile, targetVer).valid) {
+                runCatching { apkFile.delete() }
+                showUpdateInfoDialog(
+                    title = "Cập nhật không hợp lệ",
+                    message = "File cài đặt tạm không còn hợp lệ. Vui lòng bấm kiểm tra lại.",
+                    includeReleasesFallback = false
+                )
+                return@registerForActivityResult
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                packageManager.canRequestPackageInstalls()
+            ) {
+                if (isActivityResumed) {
+                    launchApkInstallerIntent(apkFile, targetVer, targetCode)
+                } else {
+                    queueDeferredInstallPrompt(apkFile, targetVer, targetCode)
+                }
+            } else {
+                showUpdateInfoDialog(
+                    title = "Chưa cấp quyền cài đặt",
+                    message = "Bạn chưa bật quyền cài ứng dụng từ Remote Inside. Khi sẵn sàng, hãy cấp quyền rồi bấm kiểm tra lại.",
+                    includeReleasesFallback = false
+                )
+            }
+        }
+
+        apkInstallLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) {
+            if (isDestroyed || isFinishing) return@registerForActivityResult
+            val prefs = getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+            val pendingCode = prefs.getLong(PREF_PENDING_TARGET_VERSION_CODE, 0L)
+            val installedCode = getInstalledAppVersionCode()
+            if (pendingCode > 0L && installedCode < pendingCode) {
+                Toast.makeText(
+                    this,
+                    "Trình cài đặt đã đóng. File tải về chỉ tự xóa sau khi mở bản mới.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        cleanupUpdateArtifactsOnStartup()
 
         rootContainer = findViewById(R.id.rootContainer)
         consoleWebView = findViewById(R.id.consoleWebView)
@@ -853,7 +949,48 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    override fun onResume() {
+        super.onResume()
+        isActivityResumed = true
+        val deferredPath = pendingDeferredPromptApkPath
+        if (!deferredPath.isNullOrBlank() && !isDestroyed && !isFinishing) {
+            val targetVer = pendingDeferredPromptVersion
+            val targetCode = pendingDeferredPromptVersionCode
+            pendingDeferredPromptApkPath = null
+            pendingDeferredPromptVersion = ""
+            pendingDeferredPromptVersionCode = 0L
+            val apkFile = File(deferredPath)
+            if (apkFile.isFile && verifyApkFileMatchesTarget(apkFile, targetVer).valid) {
+                showDeferredInstallPrompt(apkFile, targetVer, targetCode)
+            } else {
+                runCatching { apkFile.delete() }
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!pendingPermissionApkPath.isNullOrBlank()) {
+            outState.putString(STATE_PERM_APK_PATH, pendingPermissionApkPath)
+            outState.putString(STATE_PERM_VERSION, pendingPermissionVersion)
+            outState.putLong(STATE_PERM_VERSION_CODE, pendingPermissionVersionCode)
+        }
+    }
+
+    override fun onPause() {
+        isActivityResumed = false
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        isActivityResumed = false
+        updateCancelled = true
+        updateSessionCounter++
+        updateInProgress = false
+        runCatching { activeUpdateDialog?.dismiss() }
+        activeUpdateDialog = null
+        activeUpdateStatusText = null
+        activeUpdateProgressBar = null
         mainHandler.removeCallbacksAndMessages(null)
         ssoQueue.clear()
         activeSsoTask = null
@@ -1253,6 +1390,743 @@ class MainActivity : AppCompatActivity() {
                     put("error", errType)
                 }
             )
+        }
+    }
+
+    private fun getUpdatesDir(): File = File(filesDir, "updates")
+
+    private fun getUpdateStagingDir(): File = File(getUpdatesDir(), "staging")
+
+    private fun getPackageInfoCompat(flags: Int): PackageInfo? {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(flags.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, flags)
+            }
+        }.getOrNull()
+    }
+
+    private fun getArchivePackageInfoCompat(apkPath: String, flags: Int): PackageInfo? {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageArchiveInfo(
+                    apkPath,
+                    PackageManager.PackageInfoFlags.of(flags.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageArchiveInfo(apkPath, flags)
+            }
+        }.getOrNull()
+    }
+
+    private fun getInstalledAppVersionName(): String {
+        return getPackageInfoCompat(0)?.versionName?.takeIf { it.isNotBlank() } ?: "0.10.0"
+    }
+
+    private fun getInstalledAppVersionCode(): Long {
+        val info = getPackageInfoCompat(0) ?: return 0L
+        return PackageInfoCompat.getLongVersionCode(info)
+    }
+
+    private fun getSigningCertFlag(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+    }
+
+    private fun extractSigningCertSha256s(pkgInfo: PackageInfo?): Set<String> {
+        if (pkgInfo == null) return emptySet()
+        val rawSigs: Array<Signature>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo.signingInfo?.let { info ->
+                info.apkContentsSigners ?: info.signingCertificateHistory
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.signatures
+        }
+        if (rawSigs == null || rawSigs.isEmpty()) return emptySet()
+        return rawSigs.map { AppUpdatePolicy.sha256Hex(it.toByteArray()) }.toSet()
+    }
+
+    private fun verifyApkFileMatchesTarget(
+        apkFile: File,
+        expectedVersionName: String
+    ): ArchiveValidationResult {
+        if (!apkFile.isFile || apkFile.length() <= 0L || apkFile.length() > AppUpdatePolicy.MAX_APK_BYTES) {
+            return ArchiveValidationResult(valid = false, errorCode = "INVALID_ARCHIVE_FILE")
+        }
+        val signFlag = getSigningCertFlag()
+        val installedInfo = getPackageInfoCompat(signFlag)
+            ?: return ArchiveValidationResult(valid = false, errorCode = "INSTALLED_PACKAGE_INFO_MISSING")
+        val archiveInfo = getArchivePackageInfoCompat(apkFile.absolutePath, signFlag)
+            ?: return ArchiveValidationResult(valid = false, errorCode = "ARCHIVE_PARSE_FAILED")
+        return AppUpdatePolicy.validateDownloadedArchive(
+            expectedPackageName = packageName,
+            installedVersionCode = PackageInfoCompat.getLongVersionCode(installedInfo),
+            installedCertSha256s = extractSigningCertSha256s(installedInfo),
+            expectedVersionName = expectedVersionName,
+            archivePackageName = archiveInfo.packageName,
+            archiveVersionCode = PackageInfoCompat.getLongVersionCode(archiveInfo),
+            archiveVersionName = archiveInfo.versionName,
+            archiveCertSha256s = extractSigningCertSha256s(archiveInfo)
+        )
+    }
+
+    private fun cleanupUpdateArtifactsOnStartup() {
+        val prefs = getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+        val installedCode = getInstalledAppVersionCode()
+        val installedName = getInstalledAppVersionName()
+        val pendingPath = prefs.getString(PREF_PENDING_APK_PATH, null)
+        val pendingCode = prefs.getLong(PREF_PENDING_TARGET_VERSION_CODE, 0L)
+        var deletedPendingApk = false
+
+        when (AppUpdatePolicy.evaluatePendingCleanup(installedCode, pendingCode, pendingPath)) {
+            PendingCleanupAction.DELETE_AND_CLEAR -> {
+                val pendingFile = pendingPath?.let { File(it) }
+                val updatesCanonical = runCatching { getUpdatesDir().canonicalPath }.getOrNull().orEmpty()
+                val pendingCanonical = runCatching { pendingFile?.canonicalPath }.getOrNull().orEmpty()
+                val insideUpdatesDir = pendingFile != null &&
+                    updatesCanonical.isNotEmpty() &&
+                    pendingCanonical.startsWith("$updatesCanonical${File.separator}")
+                val existedBefore = insideUpdatesDir && pendingFile?.exists() == true
+                val deleteSucceeded = if (existedBefore && pendingFile != null) {
+                    runCatching { pendingFile.delete() }.getOrDefault(false)
+                } else {
+                    false
+                }
+                deletedPendingApk = existedBefore && deleteSucceeded
+                if (AppUpdatePolicy.evaluateCleanupPreferenceDisposition(existedBefore, deleteSucceeded)) {
+                    prefs.edit()
+                        .remove(PREF_PENDING_APK_PATH)
+                        .remove(PREF_PENDING_TARGET_VERSION)
+                        .remove(PREF_PENDING_TARGET_VERSION_CODE)
+                        .apply()
+                }
+            }
+            PendingCleanupAction.CLEAR_RECORD_ONLY -> {
+                prefs.edit()
+                    .remove(PREF_PENDING_APK_PATH)
+                    .remove(PREF_PENDING_TARGET_VERSION)
+                    .remove(PREF_PENDING_TARGET_VERSION_CODE)
+                    .apply()
+            }
+            PendingCleanupAction.KEEP_PENDING, PendingCleanupAction.NONE -> Unit
+        }
+
+        val activePendingFileName = prefs.getString(PREF_PENDING_APK_PATH, null)
+            ?.let { File(it).name }
+        val hasActiveStaging = activeProcessStagingDirs.isNotEmpty()
+        val stagingDir = getUpdateStagingDir()
+        if (stagingDir.isDirectory && !hasActiveStaging) {
+            stagingDir.listFiles()?.forEach { entry ->
+                if (!activeProcessStagingDirs.contains(entry.name) &&
+                    AppUpdatePolicy.shouldDeleteUpdateDirectoryEntry(
+                        fileName = entry.name,
+                        isStagingTemp = true,
+                        installedVersionCode = installedCode,
+                        activePendingFileName = activePendingFileName,
+                        hasActiveDownloadSession = activeProcessStagingDirs.isNotEmpty()
+                    )
+                ) {
+                    runCatching { entry.deleteRecursively() }
+                }
+            }
+        }
+        val updatesDir = getUpdatesDir()
+        if (updatesDir.isDirectory) {
+            updatesDir.listFiles()?.forEach { entry ->
+                if (entry.name == "staging") return@forEach
+                if (entry.isDirectory || AppUpdatePolicy.shouldDeleteUpdateDirectoryEntry(
+                        fileName = entry.name,
+                        isStagingTemp = false,
+                        installedVersionCode = installedCode,
+                        activePendingFileName = activePendingFileName
+                    )
+                ) {
+                    runCatching { entry.deleteRecursively() }
+                }
+            }
+        }
+
+        if (deletedPendingApk) {
+            mainHandler.post {
+                if (!isDestroyed && !isFinishing) {
+                    Toast.makeText(
+                        this,
+                        "Đã cập nhật v$installedName và xóa file cài đặt tạm.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun isUpdateSessionActive(sessionId: Long): Boolean {
+        return !updateCancelled && updateSessionCounter == sessionId && !isDestroyed && !isFinishing
+    }
+
+    private fun dismissActiveUpdateDialog() {
+        runCatching { activeUpdateDialog?.dismiss() }
+        activeUpdateDialog = null
+        activeUpdateStatusText = null
+        activeUpdateProgressBar = null
+    }
+
+    private fun showUpdateProgressDialog(sessionId: Long) {
+        dismissActiveUpdateDialog()
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad / 2)
+        }
+        val statusView = TextView(this).apply {
+            text = "Đang kiểm tra bản cập nhật mới…"
+            textSize = 14f
+        }
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            max = 100
+            progress = 0
+            setPadding(0, pad / 2, 0, 0)
+        }
+        container.addView(statusView)
+        container.addView(progressBar)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Cập nhật Remote Inside")
+            .setView(container)
+            .setCancelable(false)
+            .setNegativeButton("Hủy") { d, _ ->
+                updateCancelled = true
+                if (updateSessionCounter == sessionId) {
+                    updateSessionCounter++
+                    updateInProgress = false
+                }
+                activeUpdateDialog = null
+                activeUpdateStatusText = null
+                activeUpdateProgressBar = null
+                d.dismiss()
+            }
+            .create()
+        activeUpdateDialog = dialog
+        activeUpdateStatusText = statusView
+        activeUpdateProgressBar = progressBar
+        dialog.show()
+    }
+
+    private fun updateProgressDialogUi(sessionId: Long, message: String, percent: Int?) {
+        runOnUiThread {
+            if (!isUpdateSessionActive(sessionId)) return@runOnUiThread
+            activeUpdateStatusText?.text = message
+            val bar = activeUpdateProgressBar ?: return@runOnUiThread
+            if (percent == null) {
+                bar.isIndeterminate = true
+            } else {
+                bar.isIndeterminate = false
+                bar.progress = percent.coerceIn(0, 100)
+            }
+        }
+    }
+
+    private fun showUpdateInfoDialog(
+        title: String,
+        message: String,
+        includeReleasesFallback: Boolean
+    ) {
+        if (isDestroyed || isFinishing) return
+        dismissActiveUpdateDialog()
+        val builder = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("Đóng", null)
+        if (includeReleasesFallback) {
+            builder.setNeutralButton("Mở GitHub Releases") { _, _ ->
+                openTrustedReleasesPage()
+            }
+        }
+        val dialog = builder.create()
+        activeUpdateDialog = dialog
+        dialog.show()
+    }
+
+    private fun openTrustedReleasesPage() {
+        val uri = Uri.parse(AppUpdatePolicy.RELEASES_PAGE_URL)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Không tìm thấy trình duyệt trên máy.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun queueDeferredInstallPrompt(
+        apkFile: File,
+        targetVersion: String,
+        targetVersionCode: Long
+    ) {
+        pendingDeferredPromptApkPath = apkFile.absolutePath
+        pendingDeferredPromptVersion = targetVersion
+        pendingDeferredPromptVersionCode = targetVersionCode
+    }
+
+    private fun showDeferredInstallPrompt(
+        apkFile: File,
+        targetVersion: String,
+        targetVersionCode: Long
+    ) {
+        if (isDestroyed || isFinishing) return
+        dismissActiveUpdateDialog()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Bản mới v$targetVersion đã sẵn sàng")
+            .setMessage("File APK đã tải về và xác thực chữ ký xong. Bạn muốn mở trình cài đặt ngay bây giờ không?")
+            .setNegativeButton("Để sau", null)
+            .setPositiveButton("Cài đặt ngay") { _, _ ->
+                proceedWithInstallPermissionAndLaunch(apkFile, targetVersion, targetVersionCode)
+            }
+            .create()
+        activeUpdateDialog = dialog
+        dialog.show()
+    }
+
+    private fun proceedWithInstallPermissionAndLaunch(
+        apkFile: File,
+        targetVersion: String,
+        targetVersionCode: Long
+    ) {
+        if (isDestroyed || isFinishing) return
+        if (!apkFile.isFile || !verifyApkFileMatchesTarget(apkFile, targetVersion).valid) {
+            runCatching { apkFile.delete() }
+            showUpdateInfoDialog(
+                title = "Cập nhật không hợp lệ",
+                message = "File APK tạm không hợp lệ hoặc đã bị thay đổi.",
+                includeReleasesFallback = false
+            )
+            return
+        }
+        if (!isActivityResumed) {
+            queueDeferredInstallPrompt(apkFile, targetVersion, targetVersionCode)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            pendingPermissionApkPath = apkFile.absolutePath
+            pendingPermissionVersion = targetVersion
+            pendingPermissionVersionCode = targetVersionCode
+            dismissActiveUpdateDialog()
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Cần cấp quyền cài đặt")
+                .setMessage(
+                    "Android yêu cầu bật quyền 'Cho phép từ nguồn này' cho Remote Inside để cài bản v$targetVersion."
+                )
+                .setNegativeButton("Để sau") { _, _ ->
+                    pendingPermissionApkPath = null
+                    pendingPermissionVersion = ""
+                    pendingPermissionVersionCode = 0L
+                }
+                .setPositiveButton("Mở cài đặt") { _, _ ->
+                    try {
+                        val settingsIntent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        )
+                        unknownSourcesLauncher.launch(settingsIntent)
+                    } catch (_: Exception) {
+                        pendingPermissionApkPath = null
+                        showUpdateInfoDialog(
+                            title = "Không mở được cài đặt",
+                            message = "Vui lòng tự bật quyền 'Cài đặt ứng dụng không xác định' cho Remote Inside trong Cài đặt máy.",
+                            includeReleasesFallback = false
+                        )
+                    }
+                }
+                .create()
+            activeUpdateDialog = dialog
+            dialog.show()
+            return
+        }
+        launchApkInstallerIntent(apkFile, targetVersion, targetVersionCode)
+    }
+
+    private fun launchApkInstallerIntent(
+        apkFile: File,
+        targetVersion: String,
+        targetVersionCode: Long
+    ) {
+        if (isDestroyed || isFinishing) return
+        if (!isActivityResumed) {
+            queueDeferredInstallPrompt(apkFile, targetVersion, targetVersionCode)
+            return
+        }
+        if (!apkFile.isFile || !verifyApkFileMatchesTarget(apkFile, targetVersion).valid) {
+            runCatching { apkFile.delete() }
+            showUpdateInfoDialog(
+                title = "Cập nhật không hợp lệ",
+                message = "File APK tạm không còn hợp lệ.",
+                includeReleasesFallback = false
+            )
+            return
+        }
+        try {
+            val contentUri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            apkInstallLauncher.launch(installIntent)
+        } catch (_: Exception) {
+            showUpdateInfoDialog(
+                title = "Không mở được trình cài đặt",
+                message = "Thiết bị không mở được trình cài gói APK cho bản v$targetVersion.",
+                includeReleasesFallback = true
+            )
+        }
+    }
+
+    private fun startAppUpdateCheckFlow() {
+        if (updateInProgress) {
+            Toast.makeText(this, "Đang kiểm tra hoặc tải bản cập nhật…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val sessionId = ++updateSessionCounter
+        updateCancelled = false
+        updateInProgress = true
+        pendingDeferredPromptApkPath = null
+        showUpdateProgressDialog(sessionId)
+
+        val currentVersion = getInstalledAppVersionName()
+        httpExecutor.execute {
+            try {
+                runAppUpdateCheckWorker(sessionId, currentVersion)
+            } catch (err: Exception) {
+                if (!isUpdateSessionActive(sessionId)) return@execute
+                val detail = when (err) {
+                    is java.net.SocketTimeoutException -> "Hết thời gian kết nối tới GitHub."
+                    else -> err.message?.takeIf { it.isNotBlank() } ?: "Lỗi mạng hoặc máy chủ GitHub."
+                }
+                runOnUiThread {
+                    if (!isUpdateSessionActive(sessionId)) return@runOnUiThread
+                    updateInProgress = false
+                    showUpdateInfoDialog(
+                        title = "Không kiểm tra được bản mới",
+                        message = detail,
+                        includeReleasesFallback = true
+                    )
+                }
+            }
+        }
+    }
+
+    private fun readMetadataJsonStrict(stream: InputStream?, contentType: String?): String? {
+        if (stream == null) return null
+        val charset = parseCharset(contentType)
+        val buffer = ByteArray(8192)
+        val out = ByteArrayOutputStream()
+        var total = 0
+        stream.use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > AppUpdatePolicy.MAX_METADATA_BYTES) {
+                    return null
+                }
+                out.write(buffer, 0, read)
+            }
+        }
+        return out.toString(charset.name())
+    }
+
+    private fun openTrustedUpdateConnection(
+        initialUrl: String,
+        isMetadataRequest: Boolean,
+        readTimeoutMs: Int
+    ): HttpURLConnection {
+        val initialAllowed = if (isMetadataRequest) {
+            AppUpdatePolicy.isTrustedMetadataUrl(initialUrl)
+        } else {
+            AppUpdatePolicy.isTrustedDownloadUrl(initialUrl, isInitialAssetUrl = true)
+        }
+        if (!initialAllowed) {
+            throw SecurityException("URL cập nhật không nằm trong danh sách tin cậy.")
+        }
+
+        var currentUrl = initialUrl
+        var hop = 0
+        while (hop <= AppUpdatePolicy.MAX_REDIRECTS) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15000
+                readTimeout = readTimeoutMs
+                requestMethod = "GET"
+                doInput = true
+                useCaches = false
+                setRequestProperty("User-Agent", "RemoteInside-Android/${getInstalledAppVersionName()}")
+                if (isMetadataRequest) {
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                }
+            }
+            val status = conn.responseCode
+            if (status in REDIRECT_STATUS_CODES) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (hop >= AppUpdatePolicy.MAX_REDIRECTS) {
+                    throw IllegalStateException("Quá nhiều chuyển hướng khi tải bản cập nhật.")
+                }
+                val decision = AppUpdatePolicy.evaluateUpdateRedirect(
+                    currentUrl = currentUrl,
+                    locationHeader = location,
+                    statusCode = status,
+                    isMetadataRequest = isMetadataRequest
+                )
+                if (!decision.allowed) {
+                    throw SecurityException("Chuyển hướng cập nhật bị chặn (${decision.errorCode}).")
+                }
+                currentUrl = decision.resolvedUrl
+                hop++
+                continue
+            }
+            return conn
+        }
+        throw IllegalStateException("Quá nhiều chuyển hướng khi tải bản cập nhật.")
+    }
+
+    private fun runAppUpdateCheckWorker(sessionId: Long, currentVersion: String) {
+        val metaConn = openTrustedUpdateConnection(
+            initialUrl = AppUpdatePolicy.LATEST_RELEASE_API_URL,
+            isMetadataRequest = true,
+            readTimeoutMs = 20000
+        )
+        val selection: ReleaseSelectionResult
+        try {
+            val code = metaConn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("GitHub trả mã HTTP $code khi kiểm tra bản mới.")
+            }
+            val rawBody = readMetadataJsonStrict(
+                metaConn.inputStream,
+                metaConn.contentType
+            ) ?: throw IllegalStateException("Phản hồi từ GitHub vượt giới hạn hoặc rỗng.")
+            val json = JSONObject(rawBody)
+            val assetsArr = json.optJSONArray("assets") ?: JSONArray()
+            val assets = ArrayList<ReleaseAssetInfo>(assetsArr.length())
+            for (i in 0 until assetsArr.length()) {
+                val obj = assetsArr.optJSONObject(i) ?: continue
+                assets.add(
+                    ReleaseAssetInfo(
+                        name = obj.optString("name", ""),
+                        downloadUrl = obj.optString("browser_download_url", ""),
+                        sizeBytes = obj.optLong("size", -1L)
+                    )
+                )
+            }
+            selection = AppUpdatePolicy.selectLatestReleaseUpdate(
+                currentVersionName = currentVersion,
+                tagName = json.optString("tag_name", ""),
+                isDraft = json.optBoolean("draft", false),
+                isPrerelease = json.optBoolean("prerelease", false),
+                assets = assets
+            )
+        } finally {
+            metaConn.disconnect()
+        }
+
+        if (!isUpdateSessionActive(sessionId)) return
+
+        when (selection.outcome) {
+            ReleaseCheckOutcome.UP_TO_DATE -> {
+                runOnUiThread {
+                    if (!isUpdateSessionActive(sessionId)) return@runOnUiThread
+                    updateInProgress = false
+                    showUpdateInfoDialog(
+                        title = "Đang dùng bản mới nhất",
+                        message = "Phiên bản hiện tại v$currentVersion đã là bản mới nhất.",
+                        includeReleasesFallback = false
+                    )
+                }
+                return
+            }
+            ReleaseCheckOutcome.IGNORED_RELEASE, ReleaseCheckOutcome.INVALID_RELEASE -> {
+                runOnUiThread {
+                    if (!isUpdateSessionActive(sessionId)) return@runOnUiThread
+                    updateInProgress = false
+                    showUpdateInfoDialog(
+                        title = "Chưa có gói APK phù hợp",
+                        message = "Chưa tìm thấy gói release APK hợp lệ (${selection.errorCode}).",
+                        includeReleasesFallback = true
+                    )
+                }
+                return
+            }
+            ReleaseCheckOutcome.UPDATE_AVAILABLE -> Unit
+        }
+
+        val updatesDir = getUpdatesDir().apply { mkdirs() }
+        val stagingDir = getUpdateStagingDir().apply { mkdirs() }
+        val targetFile = File(updatesDir, selection.assetName)
+        val prefs = getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+
+        if (targetFile.isFile &&
+            targetFile.length() == selection.sizeBytes &&
+            verifyApkFileMatchesTarget(targetFile, selection.targetVersion).valid
+        ) {
+            val archiveCode = getArchivePackageInfoCompat(targetFile.absolutePath, 0)
+                ?.let { PackageInfoCompat.getLongVersionCode(it) }
+                ?: selection.expectedVersionCode
+            prefs.edit()
+                .putString(PREF_PENDING_APK_PATH, targetFile.absolutePath)
+                .putString(PREF_PENDING_TARGET_VERSION, selection.targetVersion)
+                .putLong(PREF_PENDING_TARGET_VERSION_CODE, archiveCode)
+                .apply()
+            runOnUiThread {
+                if (!isUpdateSessionActive(sessionId)) return@runOnUiThread
+                updateInProgress = false
+                dismissActiveUpdateDialog()
+                proceedWithInstallPermissionAndLaunch(
+                    targetFile,
+                    selection.targetVersion,
+                    archiveCode
+                )
+            }
+            return
+        }
+
+        val stagingId = "s-${UUID.randomUUID()}"
+        activeProcessStagingDirs.add(stagingId)
+        val sessionStagingDir = File(stagingDir, stagingId).apply { mkdirs() }
+        val partFile = File(sessionStagingDir, "${selection.assetName}.download")
+        val stagedApkFile = File(sessionStagingDir, selection.assetName)
+
+        try {
+            updateProgressDialogUi(
+                sessionId = sessionId,
+                message = "Tìm thấy bản mới v${selection.targetVersion}. Đang tải APK…",
+                percent = 0
+            )
+            val dlConn = openTrustedUpdateConnection(
+                initialUrl = selection.downloadUrl,
+                isMetadataRequest = false,
+                readTimeoutMs = 45000
+            )
+            var totalRead = 0L
+            try {
+                val status = dlConn.responseCode
+                if (status !in 200..299) {
+                    throw IllegalStateException("Tải APK thất bại (HTTP $status).")
+                }
+                val contentLength = dlConn.contentLengthLong
+                if (contentLength > AppUpdatePolicy.MAX_APK_BYTES ||
+                    (contentLength > 0L && contentLength != selection.sizeBytes)
+                ) {
+                    throw IllegalStateException("Kích thước APK tải về không khớp thông tin phát hành.")
+                }
+
+                val buffer = ByteArray(16384)
+                var lastUiUpdateMs = 0L
+                var lastPct = -1
+                dlConn.inputStream.use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        while (true) {
+                            if (!isUpdateSessionActive(sessionId) || Thread.currentThread().isInterrupted) {
+                                throw InterruptedException("Cancelled")
+                            }
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            totalRead += read
+                            if (totalRead > AppUpdatePolicy.MAX_APK_BYTES || totalRead > selection.sizeBytes) {
+                                throw IllegalStateException("File APK vượt quá kích thước dự kiến.")
+                            }
+                            output.write(buffer, 0, read)
+                            val pct = if (selection.sizeBytes > 0L) {
+                                ((totalRead * 100L) / selection.sizeBytes).toInt().coerceIn(0, 100)
+                            } else {
+                                0
+                            }
+                            val now = System.currentTimeMillis()
+                            if (pct != lastPct && (pct == 100 || now - lastUiUpdateMs >= 150L)) {
+                                lastPct = pct
+                                lastUiUpdateMs = now
+                                updateProgressDialogUi(
+                                    sessionId = sessionId,
+                                    message = "Đang tải v${selection.targetVersion} ($pct%)…",
+                                    percent = pct
+                                )
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+            } finally {
+                dlConn.disconnect()
+            }
+
+            if (!isUpdateSessionActive(sessionId)) return
+            if (totalRead != selection.sizeBytes) {
+                throw IllegalStateException("Tải APK chưa đủ dung lượng (${totalRead}/${selection.sizeBytes} bytes).")
+            }
+
+            if (!partFile.renameTo(stagedApkFile)) {
+                partFile.copyTo(stagedApkFile, overwrite = true)
+                partFile.delete()
+            }
+
+            val validation = verifyApkFileMatchesTarget(stagedApkFile, selection.targetVersion)
+            if (!validation.valid) {
+                throw SecurityException("APK tải về không hợp lệ hoặc không khớp chữ ký (${validation.errorCode}).")
+            }
+
+            val verifiedCode = getArchivePackageInfoCompat(stagedApkFile.absolutePath, 0)
+                ?.let { PackageInfoCompat.getLongVersionCode(it) }
+                ?: selection.expectedVersionCode
+
+            val existingPendingName = prefs.getString(PREF_PENDING_APK_PATH, null)
+                ?.let { File(it).name }
+            if (targetFile.exists() && existingPendingName == targetFile.name) {
+                throw IllegalStateException("File cài đặt v${selection.targetVersion} đang chờ xử lý, không ghi đè khi chưa khởi động lại bản mới.")
+            }
+
+            if (!stagedApkFile.renameTo(targetFile)) {
+                stagedApkFile.copyTo(targetFile, overwrite = true)
+                stagedApkFile.delete()
+            }
+
+            prefs.edit()
+                .putString(PREF_PENDING_APK_PATH, targetFile.absolutePath)
+                .putString(PREF_PENDING_TARGET_VERSION, selection.targetVersion)
+                .putLong(PREF_PENDING_TARGET_VERSION_CODE, verifiedCode)
+                .apply()
+
+            runOnUiThread {
+                if (!isUpdateSessionActive(sessionId)) return@runOnUiThread
+                updateInProgress = false
+                dismissActiveUpdateDialog()
+                proceedWithInstallPermissionAndLaunch(
+                    targetFile,
+                    selection.targetVersion,
+                    verifiedCode
+                )
+            }
+        } catch (err: Exception) {
+            runCatching { sessionStagingDir.deleteRecursively() }
+            if (err is InterruptedException || !isUpdateSessionActive(sessionId)) {
+                return
+            }
+            throw err
+        } finally {
+            runCatching { sessionStagingDir.deleteRecursively() }
+            activeProcessStagingDirs.remove(stagingId)
         }
     }
 
@@ -1894,21 +2768,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAppVersion(): String {
-            return try {
-                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    packageManager.getPackageInfo(
-                        packageName,
-                        PackageManager.PackageInfoFlags.of(0)
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    packageManager.getPackageInfo(packageName, 0)
+        fun checkForAppUpdate() {
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val curHost = runCatching { Uri.parse(consoleWebView.url.orEmpty()).host }
+                    .getOrNull()
+                    .orEmpty()
+                if (!APP_ASSETS_HOST.equals(curHost, ignoreCase = true)) {
+                    return@runOnUiThread
                 }
-                info.versionName ?: "0.10.0"
-            } catch (_: Exception) {
-                "0.10.0"
+                startAppUpdateCheckFlow()
             }
+        }
+
+        @JavascriptInterface
+        fun getAppVersion(): String {
+            return getInstalledAppVersionName()
         }
     }
 
@@ -1916,6 +2791,15 @@ class MainActivity : AppCompatActivity() {
         private const val APP_ASSETS_HOST = "appassets.androidplatform.net"
         private const val APP_CONSOLE_URL =
             "https://appassets.androidplatform.net/assets/remote-inside.html"
+        private const val UPDATE_PREFS_NAME = "remote_inside_updater"
+        private const val PREF_PENDING_APK_PATH = "pending_apk_path"
+        private const val PREF_PENDING_TARGET_VERSION = "pending_target_version"
+        private const val PREF_PENDING_TARGET_VERSION_CODE = "pending_target_version_code"
+        private const val STATE_PERM_APK_PATH = "state_perm_apk_path"
+        private const val STATE_PERM_VERSION = "state_perm_version"
+        private const val STATE_PERM_VERSION_CODE = "state_perm_version_code"
+        private val activeProcessStagingDirs: MutableSet<String> =
+            ConcurrentHashMap.newKeySet()
         private const val MAX_REDIRECTS = 10
         private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)

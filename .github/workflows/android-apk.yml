@@ -159,12 +159,16 @@ jobs:
           ## Remote Inside ${TAG} (${{ steps.pkg.outputs.build_kind }})
 
           - **iPhone 15+ (Safari 1 chạm — Khuyên dùng, miễn phí, không cần máy tính):** Mở trang hướng dẫn tương tác https://lenamtest4-dot.github.io/remote-inside/ios.html trên Safari (hoặc tải \`remote-inside-ios-setup.html\` / \`remote-inside-ios-icon.mobileconfig\` bên dưới).
-          - **App Android (.apk):** Tải \`remote-inside-${TAG}.apk\` bên dưới về điện thoại Android để cài đặt trực tiếp.
+          - **App Android (.apk):** Tải \`remote-inside-${TAG}.apk\` bên dưới về điện thoại Android để cài đặt trực tiếp. Từ \`v0.18.2\`, bấm **"Kiểm tra / Tải bản mới (.apk)"** trong menu Tiện ích để tự kiểm tra, tải và xác thực chữ ký rồi mở trình cài đặt (cần cấp quyền nguồn cài và xác nhận; file tạm tự xóa khi mở bản mới). Bản \`v0.18.1\` trở xuống cần mở GitHub Releases để cài lần đầu.
           - **App iPhone / iOS (.ipa):** Tải \`remote-inside-${TAG}-ios.ipa\` (build không ký, cài miễn phí bằng SideStore / Sideloadly / AltStore / TrollStore).
           - **Bản PC (Userscript 1-link tự cập nhật):** \`dist/remote-inside.user.js\`
+          - **Cập nhật nổi bật (\`v0.18.2\`):**
+            - Sửa lỗi mở phiếu bảo trì báo "ObjId giải mã không hợp lệ" (\`ObjId=0\` + lỗi chung \`ISC-OSU04\` fallback sang Core chỉ đọc)
+            - Thêm cơ chế kiểm tra/tải/xác thực/cài đặt APK trong app Android và tự dọn file sau khi khởi chạy bản mới
+            - Bảo trì: đọc & xem trước cục bộ Phân tuyến, Ưu tiên (đang khóa gửi); Tích hẹn giữ dữ liệu mẫu (khóa tải/gửi live)
           - **Tính năng đã chạy thật (đã xếp lên đầu tab):**
             - Đăng nhập IAM (Azure AD) **1 lần duy nhất** và tự đồng bộ phiên SSO sang toàn bộ cổng Inside, Partner/FOX-ERP, Port, Vật tư, Radius
-            - Inside: Tra thông tin HĐ, Phiếu triển khai FOX-ERP (Tổng quan, Phân tuyến KTV, Khoản thu, Clear MAC vật tư, Hoàn tất phiếu, SĐT User/Sửa SĐT CMR, Biên bản ĐT), ByPass, Reset MAC Modem/Box (+ Lịch sử), Kill Session, Clear OSP
+            - Inside: Tra thông tin HĐ, xem Phiếu triển khai / Phiếu bảo trì FOX-ERP (các thao tác ghi rủi ro cao như đóng/hoàn tất/trả phiếu, sửa SĐT CMR, lưu vật tư/Camera & gửi lỗi BT hiện đang khóa an toàn), ByPass, Reset MAC Modem/Box (+ Lịch sử), Kill Session, Clear OSP
             - Port (FTTH NEW): Xem Port hiện tại, Lịch sử Port, Cấp/Đổi Port & Thu hồi Port
             - Vật tư (NextGen): Phiếu thu hồi vật tư (đổi tên KTV từng dòng, sửa/thêm VT, tạo phiếu) & Báo cáo tồn nợ vật tư theo KTV
             - Radius: Tra cứu thông số kết nối, chỉnh IPNAT (Default/Camera/ByPass), IPv6 (Deactivate/Active/Rule) & Kill Session

@@ -152,24 +152,33 @@ import {
   validateCameraPhoneNumber,
 } from '../adapters/deployment.js';
 import {
+  MAINT_APPOINTMENT_LOCK_REASON,
   MAINT_CATALOG_KEYS,
+  MAINT_DEMARCATION_LOCK_REASON,
   MAINT_DISCUSSION_CODES,
   MAINT_ENDPOINTS,
+  MAINT_PRIORITY_LOCK_REASON,
   addMaintenanceDiscussion,
+  buildMaintenanceAppointmentPreview,
   buildMaintenanceBbntViewUrl,
+  buildMaintenanceDemarcationPreview,
+  buildMaintenancePriorityPreview,
   buildMaintenanceUrgentReplyPreview,
   canReturnMaintenanceTicketStatus,
   evaluateMaintenanceCameraCloud,
   fetchMaintenanceAppointmentHistory,
+  fetchMaintenanceAppointmentSlots,
   fetchMaintenanceAssignHistory,
   fetchMaintenanceChecklistEs,
   fetchMaintenanceConnectionInfo,
+  fetchMaintenanceDemarcationCatalog,
   fetchMaintenanceEmployeeInfo,
   fetchMaintenanceErrorCatalog,
   fetchMaintenanceErrorEquipments,
   fetchMaintenanceHiFptHistory,
   fetchMaintenanceMaterialCatalogs,
   fetchMaintenanceOperatingInfo,
+  fetchMaintenancePriorityInfo,
   fetchMaintenanceTicket,
   fetchMaintenanceTicketDetail,
   fetchMaintenanceTicketExtends,
@@ -711,6 +720,14 @@ export function mountRemoteInside({
     maintUrgentReplyDraft: null,
     maintUrgentReplyPreview: null,
     maintUrgentPreviewError: '',
+    maintDemarcationDraft: null,
+    maintDemarcationPreview: null,
+    maintDemarcationPreviewError: '',
+    maintAppointmentDraft: null,
+    maintAppointmentPreview: null,
+    maintAppointmentPreviewError: '',
+    maintPriorityPreview: null,
+    maintPriorityPreviewError: '',
     recallLoading: false,
     recallProgress: '',
     recallError: '',
@@ -792,6 +809,9 @@ export function mountRemoteInside({
   let activeDeployOpToken = 0;
   let activeMaintOpToken = 0;
   let maintUrgentComposerRenderSeq = 0;
+  let maintDemarcationComposerRenderSeq = 0;
+  let maintAppointmentComposerRenderSeq = 0;
+  let maintPriorityComposerRenderSeq = 0;
   const ticketOpRegistry = new Map();
 
   function isAnyTicketWriteBusy() {
@@ -1229,6 +1249,27 @@ export function mountRemoteInside({
       state.maintUrgentReplyPreview = null;
       state.maintUrgentPreviewError = '';
     }
+    if (
+      state.maintDemarcationPreview &&
+      normalizeContractId(state.maintDemarcationPreview.contract || '') !== state.contractInput
+    ) {
+      state.maintDemarcationPreview = null;
+      state.maintDemarcationPreviewError = '';
+    }
+    if (
+      state.maintAppointmentPreview &&
+      normalizeContractId(state.maintAppointmentPreview.contract || '') !== state.contractInput
+    ) {
+      state.maintAppointmentPreview = null;
+      state.maintAppointmentPreviewError = '';
+    }
+    if (
+      state.maintPriorityPreview &&
+      normalizeContractId(state.maintPriorityPreview.contract || '') !== state.contractInput
+    ) {
+      state.maintPriorityPreview = null;
+      state.maintPriorityPreviewError = '';
+    }
     setState(STORAGE_KEYS.LAST_CONTRACT, state.contractInput);
     render();
   }
@@ -1427,6 +1468,17 @@ export function mountRemoteInside({
     state.maintUrgentReplyPreview = null;
     state.maintUrgentPreviewError = '';
     maintUrgentComposerRenderSeq += 1;
+    state.maintDemarcationDraft = null;
+    state.maintDemarcationPreview = null;
+    state.maintDemarcationPreviewError = '';
+    maintDemarcationComposerRenderSeq += 1;
+    state.maintAppointmentDraft = null;
+    state.maintAppointmentPreview = null;
+    state.maintAppointmentPreviewError = '';
+    maintAppointmentComposerRenderSeq += 1;
+    state.maintPriorityPreview = null;
+    state.maintPriorityPreviewError = '';
+    maintPriorityComposerRenderSeq += 1;
     state.maintErrServiceCode = '';
     state.maintErrInitCode = '';
     state.maintErrElementCode = '';
@@ -1589,6 +1641,17 @@ export function mountRemoteInside({
     state.maintUrgentReplyPreview = null;
     state.maintUrgentPreviewError = '';
     maintUrgentComposerRenderSeq += 1;
+    state.maintDemarcationDraft = null;
+    state.maintDemarcationPreview = null;
+    state.maintDemarcationPreviewError = '';
+    maintDemarcationComposerRenderSeq += 1;
+    state.maintAppointmentDraft = null;
+    state.maintAppointmentPreview = null;
+    state.maintAppointmentPreviewError = '';
+    maintAppointmentComposerRenderSeq += 1;
+    state.maintPriorityPreview = null;
+    state.maintPriorityPreviewError = '';
+    maintPriorityComposerRenderSeq += 1;
     state.confirmNewMac = '';
     state.modemLoading = false;
     state.modemError = '';
@@ -2930,10 +2993,36 @@ export function mountRemoteInside({
         delete nextLookupData.urgent;
         state.maintLookupData = nextLookupData;
       }
+      if (state.maintLookupData && Object.prototype.hasOwnProperty.call(state.maintLookupData, 'demarcation')) {
+        const nextLookupData = { ...state.maintLookupData };
+        delete nextLookupData.demarcation;
+        state.maintLookupData = nextLookupData;
+      }
+      if (state.maintLookupData && Object.prototype.hasOwnProperty.call(state.maintLookupData, 'appointment_tick')) {
+        const nextLookupData = { ...state.maintLookupData };
+        delete nextLookupData.appointment_tick;
+        state.maintLookupData = nextLookupData;
+      }
+      if (state.maintLookupData && Object.prototype.hasOwnProperty.call(state.maintLookupData, 'priority')) {
+        const nextLookupData = { ...state.maintLookupData };
+        delete nextLookupData.priority;
+        state.maintLookupData = nextLookupData;
+      }
       state.maintUrgentReplyDraft = null;
       state.maintUrgentReplyPreview = null;
       state.maintUrgentPreviewError = '';
       maintUrgentComposerRenderSeq += 1;
+      state.maintDemarcationDraft = null;
+      state.maintDemarcationPreview = null;
+      state.maintDemarcationPreviewError = '';
+      maintDemarcationComposerRenderSeq += 1;
+      state.maintAppointmentDraft = null;
+      state.maintAppointmentPreview = null;
+      state.maintAppointmentPreviewError = '';
+      maintAppointmentComposerRenderSeq += 1;
+      state.maintPriorityPreview = null;
+      state.maintPriorityPreviewError = '';
+      maintPriorityComposerRenderSeq += 1;
     }
   }
 
@@ -3974,6 +4063,17 @@ export function mountRemoteInside({
     state.maintUrgentReplyPreview = null;
     state.maintUrgentPreviewError = '';
     maintUrgentComposerRenderSeq += 1;
+    state.maintDemarcationDraft = null;
+    state.maintDemarcationPreview = null;
+    state.maintDemarcationPreviewError = '';
+    maintDemarcationComposerRenderSeq += 1;
+    state.maintAppointmentDraft = null;
+    state.maintAppointmentPreview = null;
+    state.maintAppointmentPreviewError = '';
+    maintAppointmentComposerRenderSeq += 1;
+    state.maintPriorityPreview = null;
+    state.maintPriorityPreviewError = '';
+    maintPriorityComposerRenderSeq += 1;
     state.maintMatCatalogLoading = false;
     state.maintMatCatalogError = '';
     state.maintErrorCatalogLoading = false;
@@ -4191,10 +4291,544 @@ export function mountRemoteInside({
     };
   }
 
+  function maintBuildDemarcationTicketKey(contract, objId, supId, ticket) {
+    const supporter = String(
+      (ticket && (ticket.supporter || (ticket.raw && ticket.raw.Partner))) || ''
+    ).trim();
+    const locId = ticketSafetyParseStrictInt(ticket && ticket.locationId) || 0;
+    return JSON.stringify([normalizeContractId(contract || ''), objId, supId, locId, supporter]);
+  }
+
+  function maintSyncDemarcationDraftFromData(
+    contractStr,
+    objId,
+    supId,
+    ticket,
+    data,
+    { resetDraft = false } = {}
+  ) {
+    if (!data || data.canLoad === false) {
+      state.maintDemarcationDraft = null;
+      state.maintDemarcationPreview = null;
+      state.maintDemarcationPreviewError = '';
+      return;
+    }
+    const ticketKey = maintBuildDemarcationTicketKey(contractStr, objId, supId, ticket);
+    if (!resetDraft && state.maintDemarcationDraft && state.maintDemarcationDraft.ticketKey === ticketKey) {
+      return;
+    }
+    const partners = Array.isArray(data.partners) ? data.partners : [];
+    const blocks = Array.isArray(data.blocks) ? data.blocks : [];
+    const employees = Array.isArray(data.employees) ? data.employees : [];
+
+    const rawPartnerId = String(
+      (ticket && (ticket.partnerId || (ticket.raw && ticket.raw.PartnerId))) || ''
+    ).trim();
+    const matchedPartner =
+      rawPartnerId && rawPartnerId !== '0'
+        ? partners.find((p) => p && p.partnerId === rawPartnerId) || null
+        : null;
+    const partnerId = matchedPartner ? matchedPartner.partnerId : '';
+
+    const rawBlockId = String(
+      (ticket &&
+        ((ticket.mainEmp && ticket.mainEmp.blockId) ||
+          (ticket.raw && ticket.raw.AssignmentBlockIdEmp))) ||
+        ''
+    ).trim();
+    const matchedBlock =
+      partnerId && rawBlockId && rawBlockId !== '0'
+        ? blocks.find((b) => b && b.partnerId === partnerId && b.id === rawBlockId) || null
+        : null;
+    const blockId = matchedBlock ? matchedBlock.id : '';
+
+    const rawEmpCode = String(
+      (ticket &&
+        ((ticket.mainEmp && ticket.mainEmp.code) ||
+          (ticket.raw && ticket.raw.AssignmentCodeEmp))) ||
+        ''
+    ).trim();
+    const matchedEmp =
+      partnerId && blockId && rawEmpCode
+        ? employees.find(
+            (e) =>
+              e &&
+              e.partnerId === partnerId &&
+              e.blockId === blockId &&
+              e.codeEmployee === rawEmpCode
+          ) || null
+        : null;
+    const employeeCode = matchedEmp ? matchedEmp.codeEmployee : '';
+
+    state.maintDemarcationDraft = {
+      ticketKey,
+      partnerId,
+      blockId,
+      employeeCode,
+      causeId: '',
+      note: '',
+    };
+    state.maintDemarcationPreview = null;
+    state.maintDemarcationPreviewError = '';
+  }
+
   /**
-   * Tải các mục tra cứu chỉ đọc của phiếu Bảo trì (Lịch sử hẹn, Phân công, Checklist ES, TB lỗi, Kết nối, HiFPT, Đội trưởng, Giục tiến độ).
+   * Tạo bản xem trước cục bộ cho Phân tuyến bảo trì (chỉ kiểm tra và dựng JSON, không gửi FOX-ERP).
    */
-  async function loadMaintLookupSection(kind = 'appointment', { forceReload = false } = {}) {
+  function handleMaintPreviewDemarcation() {
+    if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') {
+      state.maintDemarcationPreview = null;
+      return {
+        status: 'error',
+        reason: 'demarcation_preview_not_active',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: 'Chỉ xem trước được Phân tuyến khi đang mở Phiếu bảo trì.',
+      };
+    }
+    if (isAnyTicketWriteBusy()) {
+      state.maintDemarcationPreview = null;
+      return {
+        status: 'error',
+        reason: 'write_in_flight',
+        outcome: 'blocked',
+        mutationAttempted: false,
+        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
+      };
+    }
+    if (state.maintTab !== 'lookup' || state.maintLookupKind !== 'demarcation' || state.maintLookupLoading) {
+      const onDemarcSection = state.maintTab === 'lookup' && state.maintLookupKind === 'demarcation';
+      const msg = state.maintLookupLoading
+        ? 'Đang tải danh mục Phân tuyến, vui lòng đợi hoàn tất trước khi xem trước.'
+        : 'Vui lòng mở đúng mục Tra cứu → Phân tuyến để xem trước.';
+      state.maintDemarcationPreview = null;
+      if (onDemarcSection) {
+        state.maintDemarcationPreviewError = msg;
+        renderConfirm();
+      }
+      return {
+        status: 'error',
+        reason: state.maintLookupLoading ? 'demarcation_lookup_loading' : 'demarcation_preview_not_active',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    const snapCheck = buildMaintWriteSnapshot();
+    if (!snapCheck.ok) {
+      state.maintDemarcationPreview = null;
+      state.maintDemarcationPreviewError =
+        snapCheck.message || 'Không xác minh được ngữ cảnh phiếu bảo trì.';
+      renderConfirm();
+      return { ...snapCheck, outcome: 'failed', mutationAttempted: false };
+    }
+    const snap = snapCheck.snapshot;
+    const data = state.maintLookupData ? state.maintLookupData.demarcation : null;
+    if (!data) {
+      const msg = 'Chưa tải được danh mục Phân tuyến hiện tại.';
+      state.maintDemarcationPreview = null;
+      state.maintDemarcationPreviewError = msg;
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'missing_assign_catalog',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    if (data.canLoad === false || data.composerError) {
+      const msg = data.composerError || 'Không đủ điều kiện soạn xem trước Phân tuyến.';
+      state.maintDemarcationPreview = null;
+      state.maintDemarcationPreviewError = msg;
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: data.blockedReason || data.composerReason || 'demarcation_composer_blocked',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    const ticket = snap.ticketCopy || {};
+    const ticketKey = maintBuildDemarcationTicketKey(snap.contract, snap.objId, snap.supId, ticket);
+    if (!state.maintDemarcationDraft || state.maintDemarcationDraft.ticketKey !== ticketKey) {
+      const msg = 'Dữ liệu nháp Phân tuyến không khớp phiếu bảo trì hiện tại.';
+      state.maintDemarcationPreview = null;
+      state.maintDemarcationPreviewError = msg;
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'stale_demarcation_draft',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    const res = buildMaintenanceDemarcationPreview({
+      contract: snap.contract,
+      expectedContract: snap.expectedContract,
+      objId: snap.objId,
+      supId: snap.supId,
+      supporter: ticket.supporter || (ticket.raw && ticket.raw.Partner) || '',
+      account: snap.accountModify,
+      partnerId: state.maintDemarcationDraft.partnerId,
+      blockId: state.maintDemarcationDraft.blockId,
+      employeeCode: state.maintDemarcationDraft.employeeCode,
+      causeId: state.maintDemarcationDraft.causeId,
+      note: state.maintDemarcationDraft.note,
+      catalogData: data,
+      comboConfig: (snap.infoDraft && snap.infoDraft.comboConfigCopy) || state.maintComboConfig || [],
+    });
+    if (res.status === 'ok') {
+      state.maintDemarcationPreview = res;
+      state.maintDemarcationPreviewError = '';
+    } else {
+      state.maintDemarcationPreview = null;
+      state.maintDemarcationPreviewError =
+        res.message || 'Không tạo được bản xem trước Phân tuyến bảo trì.';
+    }
+    renderConfirm();
+    return res;
+  }
+
+  /**
+   * Khóa thao tác gửi Phân tuyến bảo trì lên FOX-ERP cho tới khi xác minh giao thức ghi & đọc lại.
+   */
+  function handleMaintSendDemarcationBlocked() {
+    const msg =
+      `Tạm khóa gửi Phân tuyến bảo trì lên FOX-ERP (${MAINT_DEMARCATION_LOCK_REASON}): chưa xác minh đầy đủ kết quả ghi thật và đọc lại sau khi phân tuyến.`;
+    if (
+      state.confirmAction &&
+      state.confirmAction.id === 'maint_ticket' &&
+      state.maintTab === 'lookup' &&
+      state.maintLookupKind === 'demarcation'
+    ) {
+      state.maintDemarcationPreviewError = msg;
+      renderConfirm();
+    }
+    return {
+      status: 'error',
+      reason: MAINT_DEMARCATION_LOCK_REASON,
+      outcome: 'failed',
+      mutationAttempted: false,
+      message: msg,
+    };
+  }
+
+  function maintBuildSimpleTicketKey(contract, objId, supId) {
+    return JSON.stringify([normalizeContractId(contract || ''), objId, supId]);
+  }
+
+  function maintSyncAppointmentDraftFromData(
+    contractStr,
+    objId,
+    supId,
+    ticket,
+    data,
+    { resetDraft = false } = {}
+  ) {
+    if (!data) {
+      state.maintAppointmentDraft = null;
+      state.maintAppointmentPreview = null;
+      state.maintAppointmentPreviewError = '';
+      return;
+    }
+    const ticketKey = maintBuildSimpleTicketKey(contractStr, objId, supId);
+    const dataDate = String(data.appointmentDate || '').trim();
+    if (
+      !resetDraft &&
+      state.maintAppointmentDraft &&
+      state.maintAppointmentDraft.ticketKey === ticketKey &&
+      state.maintAppointmentDraft.appointmentDate === dataDate
+    ) {
+      return;
+    }
+    const prevCause =
+      !resetDraft &&
+      state.maintAppointmentDraft &&
+      state.maintAppointmentDraft.ticketKey === ticketKey
+        ? String(state.maintAppointmentDraft.causeId || '')
+        : '';
+    state.maintAppointmentDraft = {
+      ticketKey,
+      appointmentDate: dataDate,
+      timezone: '',
+      causeId: prevCause,
+    };
+    state.maintAppointmentPreview = null;
+    state.maintAppointmentPreviewError = '';
+  }
+
+  /**
+   * Tạo bản xem trước cục bộ cho Tích hẹn bảo trì (chỉ múi khả dụng AbilityDesc=1, khóa gửi thật).
+   */
+  function handleMaintPreviewAppointment() {
+    if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') {
+      state.maintAppointmentPreview = null;
+      return {
+        status: 'error',
+        reason: 'appointment_preview_not_active',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: 'Chỉ xem trước được Tích hẹn khi đang mở Phiếu bảo trì.',
+      };
+    }
+    if (isAnyTicketWriteBusy()) {
+      state.maintAppointmentPreview = null;
+      return {
+        status: 'error',
+        reason: 'write_in_flight',
+        outcome: 'blocked',
+        mutationAttempted: false,
+        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
+      };
+    }
+    if (
+      state.maintTab !== 'lookup' ||
+      state.maintLookupKind !== 'appointment_tick' ||
+      state.maintLookupLoading
+    ) {
+      const onSection = state.maintTab === 'lookup' && state.maintLookupKind === 'appointment_tick';
+      const msg = state.maintLookupLoading
+        ? 'Đang tải danh sách múi hẹn, vui lòng đợi hoàn tất trước khi xem trước.'
+        : 'Vui lòng mở đúng mục Tra cứu → Tích hẹn để xem trước.';
+      state.maintAppointmentPreview = null;
+      if (onSection) {
+        state.maintAppointmentPreviewError = msg;
+        renderConfirm();
+      }
+      return {
+        status: 'error',
+        reason: state.maintLookupLoading ? 'appointment_lookup_loading' : 'appointment_preview_not_active',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    const snapCheck = buildMaintWriteSnapshot();
+    if (!snapCheck.ok) {
+      state.maintAppointmentPreview = null;
+      state.maintAppointmentPreviewError =
+        snapCheck.message || 'Không xác minh được ngữ cảnh phiếu bảo trì.';
+      renderConfirm();
+      return { ...snapCheck, outcome: 'failed', mutationAttempted: false };
+    }
+    const snap = snapCheck.snapshot;
+    const data = state.maintLookupData ? state.maintLookupData.appointment_tick : null;
+    if (!data) {
+      const msg = 'Chưa tải được dữ liệu múi hẹn hiện tại.';
+      state.maintAppointmentPreview = null;
+      state.maintAppointmentPreviewError = msg;
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'missing_appointment_data',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    if (data.composerError) {
+      state.maintAppointmentPreview = null;
+      state.maintAppointmentPreviewError = data.composerError;
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: data.composerReason || 'invalid_appointment_slots_schema',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: data.composerError,
+      };
+    }
+    const ticketKey = maintBuildSimpleTicketKey(snap.contract, snap.objId, snap.supId);
+    if (!state.maintAppointmentDraft || state.maintAppointmentDraft.ticketKey !== ticketKey) {
+      const msg = 'Dữ liệu nháp Tích hẹn không khớp phiếu bảo trì hiện tại.';
+      state.maintAppointmentPreview = null;
+      state.maintAppointmentPreviewError = msg;
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'stale_appointment_draft',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    const res = buildMaintenanceAppointmentPreview({
+      contract: snap.contract,
+      expectedContract: snap.expectedContract,
+      objId: snap.objId,
+      supId: snap.supId,
+      account: snap.accountModify,
+      ticket: snap.ticketCopy || state.maintTicket,
+      contractObj: state.maintContract,
+      permissions: state.maintPermissions || null,
+      initAndErrors: state.maintInitAndErrors || [],
+      catalogInit: state.maintCatalogInit || null,
+      comboConfig: (snap.infoDraft && snap.infoDraft.comboConfigCopy) || state.maintComboConfig || [],
+      appointmentData: data,
+      appointmentDate: state.maintAppointmentDraft.appointmentDate,
+      timezone: state.maintAppointmentDraft.timezone,
+      causeId: state.maintAppointmentDraft.causeId,
+    });
+    if (res.status === 'ok') {
+      state.maintAppointmentPreview = res;
+      state.maintAppointmentPreviewError = '';
+    } else {
+      state.maintAppointmentPreview = null;
+      state.maintAppointmentPreviewError =
+        res.message || 'Không tạo được bản xem trước Tích hẹn bảo trì.';
+    }
+    renderConfirm();
+    return res;
+  }
+
+  /**
+   * Khóa thao tác gửi Tích hẹn bảo trì lên FOX-ERP cho tới khi xác minh API 4 ngày và kết quả ghi/đọc lại.
+   */
+  function handleMaintSendAppointmentBlocked() {
+    const msg =
+      `Tạm khóa gửi Tích hẹn bảo trì lên FOX-ERP (${MAINT_APPOINTMENT_LOCK_REASON}): chưa xác minh đầy đủ giao thức ghi và đọc lại sau khi tích hẹn.`;
+    if (
+      state.confirmAction &&
+      state.confirmAction.id === 'maint_ticket' &&
+      state.maintTab === 'lookup' &&
+      state.maintLookupKind === 'appointment_tick'
+    ) {
+      state.maintAppointmentPreviewError = msg;
+      renderConfirm();
+    }
+    return {
+      status: 'error',
+      reason: MAINT_APPOINTMENT_LOCK_REASON,
+      outcome: 'failed',
+      mutationAttempted: false,
+      message: msg,
+    };
+  }
+
+  /**
+   * Tạo bản xem trước cục bộ cho Ưu tiên phân công bảo trì (kiểm tra phiếu tồn, khóa gửi thật).
+   */
+  function handleMaintPreviewPriority() {
+    if (!state.confirmAction || state.confirmAction.id !== 'maint_ticket') {
+      state.maintPriorityPreview = null;
+      return {
+        status: 'error',
+        reason: 'priority_preview_not_active',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: 'Chỉ xem trước được Ưu tiên khi đang mở Phiếu bảo trì.',
+      };
+    }
+    if (isAnyTicketWriteBusy()) {
+      state.maintPriorityPreview = null;
+      return {
+        status: 'error',
+        reason: 'write_in_flight',
+        outcome: 'blocked',
+        mutationAttempted: false,
+        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
+      };
+    }
+    if (state.maintTab !== 'lookup' || state.maintLookupKind !== 'priority' || state.maintLookupLoading) {
+      const onSection = state.maintTab === 'lookup' && state.maintLookupKind === 'priority';
+      const msg = state.maintLookupLoading
+        ? 'Đang tải năng lực ưu tiên, vui lòng đợi hoàn tất trước khi xem trước.'
+        : 'Vui lòng mở đúng mục Tra cứu → Ưu tiên để xem trước.';
+      state.maintPriorityPreview = null;
+      if (onSection) {
+        state.maintPriorityPreviewError = msg;
+        renderConfirm();
+      }
+      return {
+        status: 'error',
+        reason: state.maintLookupLoading ? 'priority_lookup_loading' : 'priority_preview_not_active',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    const snapCheck = buildMaintWriteSnapshot();
+    if (!snapCheck.ok) {
+      state.maintPriorityPreview = null;
+      state.maintPriorityPreviewError =
+        snapCheck.message || 'Không xác minh được ngữ cảnh phiếu bảo trì.';
+      renderConfirm();
+      return { ...snapCheck, outcome: 'failed', mutationAttempted: false };
+    }
+    const snap = snapCheck.snapshot;
+    const data = state.maintLookupData ? state.maintLookupData.priority : null;
+    if (!data) {
+      const msg = 'Chưa tải được thông tin năng lực ưu tiên hiện tại.';
+      state.maintPriorityPreview = null;
+      state.maintPriorityPreviewError = msg;
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'missing_priority_quota',
+        outcome: 'failed',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    const ticket = snap.ticketCopy || state.maintTicket || {};
+    const deptId = ticketSafetyParseStrictInt(ticket.deptId ?? (ticket.raw && ticket.raw.DeptId)) || 0;
+    const res = buildMaintenancePriorityPreview({
+      contract: snap.contract,
+      expectedContract: snap.expectedContract,
+      objId: snap.objId,
+      supId: snap.supId,
+      deptId,
+      finalStatus: ticket.finalStatus,
+      backlogs: state.maintTicketStatusCfg && state.maintTicketStatusCfg.Backlogs,
+      account: snap.accountModify,
+      priorityData: data,
+    });
+    if (res.status === 'ok') {
+      state.maintPriorityPreview = res;
+      state.maintPriorityPreviewError = '';
+    } else {
+      state.maintPriorityPreview = null;
+      state.maintPriorityPreviewError =
+        res.message || 'Không tạo được bản xem trước Ưu tiên bảo trì.';
+    }
+    renderConfirm();
+    return res;
+  }
+
+  /**
+   * Khóa thao tác gửi Ưu tiên phân công bảo trì lên FOX-ERP cho tới khi xác minh kết quả ghi & đọc lại.
+   */
+  function handleMaintSendPriorityBlocked() {
+    const msg =
+      `Tạm khóa gửi Ưu tiên bảo trì lên FOX-ERP (${MAINT_PRIORITY_LOCK_REASON}): chưa xác minh kết quả ghi thật và đọc lại trên FOX-ERP.`;
+    if (
+      state.confirmAction &&
+      state.confirmAction.id === 'maint_ticket' &&
+      state.maintTab === 'lookup' &&
+      state.maintLookupKind === 'priority'
+    ) {
+      state.maintPriorityPreviewError = msg;
+      renderConfirm();
+    }
+    return {
+      status: 'error',
+      reason: MAINT_PRIORITY_LOCK_REASON,
+      outcome: 'failed',
+      mutationAttempted: false,
+      message: msg,
+    };
+  }
+
+  /**
+   * Tải các mục tra cứu chỉ đọc của phiếu Bảo trì (Lịch sử hẹn, Phân công, Checklist ES, TB lỗi, Kết nối, HiFPT, Đội trưởng, Giục tiến độ, Phân tuyến, Tích hẹn, Ưu tiên).
+   */
+  async function loadMaintLookupSection(
+    kind = 'appointment',
+    { forceReload = false, appointmentDate = '' } = {}
+  ) {
     if (isAnyTicketWriteBusy()) return;
     const validKinds = [
       'appointment',
@@ -4205,6 +4839,9 @@ export function mountRemoteInside({
       'hifpt',
       'operating',
       'urgent',
+      'demarcation',
+      'appointment_tick',
+      'priority',
     ];
     const cleanKind = validKinds.includes(kind) ? kind : 'appointment';
     state.maintLookupKind = cleanKind;
@@ -4214,6 +4851,9 @@ export function mountRemoteInside({
     state.maintLookupSeq = lookupSeq;
     state.maintLookupLoading = false;
     state.maintLookupError = '';
+    const requestedApptDate = typeof appointmentDate === 'string' ? appointmentDate.trim() : '';
+    const effectiveForceReload =
+      forceReload || (cleanKind === 'appointment_tick' && Boolean(requestedApptDate));
     if (cleanKind === 'urgent' && forceReload) {
       if (state.maintLookupData && Object.prototype.hasOwnProperty.call(state.maintLookupData, 'urgent')) {
         const nextLookupData = { ...state.maintLookupData };
@@ -4224,6 +4864,43 @@ export function mountRemoteInside({
       state.maintUrgentReplyPreview = null;
       state.maintUrgentPreviewError = '';
       maintUrgentComposerRenderSeq += 1;
+    } else if (cleanKind === 'demarcation' && forceReload) {
+      if (state.maintLookupData && Object.prototype.hasOwnProperty.call(state.maintLookupData, 'demarcation')) {
+        const nextLookupData = { ...state.maintLookupData };
+        delete nextLookupData.demarcation;
+        state.maintLookupData = nextLookupData;
+      }
+      state.maintDemarcationDraft = null;
+      state.maintDemarcationPreview = null;
+      state.maintDemarcationPreviewError = '';
+      maintDemarcationComposerRenderSeq += 1;
+    } else if (cleanKind === 'appointment_tick' && effectiveForceReload) {
+      if (state.maintLookupData && Object.prototype.hasOwnProperty.call(state.maintLookupData, 'appointment_tick')) {
+        const nextLookupData = { ...state.maintLookupData };
+        delete nextLookupData.appointment_tick;
+        state.maintLookupData = nextLookupData;
+      }
+      if (!requestedApptDate) {
+        state.maintAppointmentDraft = null;
+      } else if (state.maintAppointmentDraft) {
+        state.maintAppointmentDraft = {
+          ...state.maintAppointmentDraft,
+          appointmentDate: requestedApptDate,
+          timezone: '',
+        };
+      }
+      state.maintAppointmentPreview = null;
+      state.maintAppointmentPreviewError = '';
+      maintAppointmentComposerRenderSeq += 1;
+    } else if (cleanKind === 'priority' && forceReload) {
+      if (state.maintLookupData && Object.prototype.hasOwnProperty.call(state.maintLookupData, 'priority')) {
+        const nextLookupData = { ...state.maintLookupData };
+        delete nextLookupData.priority;
+        state.maintLookupData = nextLookupData;
+      }
+      state.maintPriorityPreview = null;
+      state.maintPriorityPreviewError = '';
+      maintPriorityComposerRenderSeq += 1;
     }
 
     const contract = state.maintContract;
@@ -4252,12 +4929,39 @@ export function mountRemoteInside({
       state.maintUrgentReplyPreview = null;
       state.maintUrgentPreviewError = '';
       maintUrgentComposerRenderSeq += 1;
+      state.maintDemarcationDraft = null;
+      state.maintDemarcationPreview = null;
+      state.maintDemarcationPreviewError = '';
+      maintDemarcationComposerRenderSeq += 1;
+      state.maintAppointmentDraft = null;
+      state.maintAppointmentPreview = null;
+      state.maintAppointmentPreviewError = '';
+      maintAppointmentComposerRenderSeq += 1;
+      state.maintPriorityPreview = null;
+      state.maintPriorityPreviewError = '';
+      maintPriorityComposerRenderSeq += 1;
       renderConfirm();
       return;
     }
-    if (!forceReload && state.maintLookupData && state.maintLookupData[cleanKind] !== undefined) {
+    if (!effectiveForceReload && state.maintLookupData && state.maintLookupData[cleanKind] !== undefined) {
       if (cleanKind === 'urgent') {
         maintSyncUrgentDraftFromData(expectedContract, expectedObjId, expectedSupId, state.maintLookupData.urgent);
+      } else if (cleanKind === 'demarcation') {
+        maintSyncDemarcationDraftFromData(
+          expectedContract,
+          expectedObjId,
+          expectedSupId,
+          ticket,
+          state.maintLookupData.demarcation
+        );
+      } else if (cleanKind === 'appointment_tick') {
+        maintSyncAppointmentDraftFromData(
+          expectedContract,
+          expectedObjId,
+          expectedSupId,
+          ticket,
+          state.maintLookupData.appointment_tick
+        );
       }
       renderConfirm();
       return;
@@ -4294,6 +4998,14 @@ export function mountRemoteInside({
     state.maintLookupLoading = true;
     state.maintLookupError = '';
     renderConfirm();
+
+    const curApptDate =
+      requestedApptDate ||
+      (state.maintAppointmentDraft &&
+        state.maintAppointmentDraft.ticketKey ===
+          maintBuildSimpleTicketKey(expectedContract, expectedObjId, expectedSupId) &&
+        state.maintAppointmentDraft.appointmentDate) ||
+      '';
 
     const maintLookupFetchers = {
       appointment: () =>
@@ -4340,6 +5052,29 @@ export function mountRemoteInside({
           supId: expectedSupId,
           comboConfig: state.maintComboConfig || [],
         }),
+      demarcation: () =>
+        fetchMaintenanceDemarcationCatalog({
+          ticketLocationId: ticket.locationId,
+          contractLocationId: contract.locationId,
+          supporter: ticket.supporter || (ticket.raw && ticket.raw.Partner) || '',
+          comboConfig: state.maintComboConfig || [],
+        }),
+      appointment_tick: () =>
+        fetchMaintenanceAppointmentSlots({
+          contract,
+          ticket,
+          initAndErrors: state.maintInitAndErrors || [],
+          catalogInit: state.maintCatalogInit || null,
+          comboConfig: state.maintComboConfig || [],
+          permissions: state.maintPermissions || null,
+          userLogin,
+          appointmentDate: curApptDate,
+        }),
+      priority: () =>
+        fetchMaintenancePriorityInfo({
+          deptId: ticket.deptId || (ticket.raw && ticket.raw.DeptId) || 0,
+          account: userLogin,
+        }),
     };
     let shouldRender = false;
     try {
@@ -4351,6 +5086,24 @@ export function mountRemoteInside({
           maintSyncUrgentDraftFromData(expectedContract, expectedObjId, expectedSupId, res.data, {
             resetDraft: forceReload,
           });
+        } else if (cleanKind === 'demarcation') {
+          maintSyncDemarcationDraftFromData(
+            expectedContract,
+            expectedObjId,
+            expectedSupId,
+            ticket,
+            res.data,
+            { resetDraft: forceReload }
+          );
+        } else if (cleanKind === 'appointment_tick') {
+          maintSyncAppointmentDraftFromData(
+            expectedContract,
+            expectedObjId,
+            expectedSupId,
+            ticket,
+            res.data,
+            { resetDraft: effectiveForceReload }
+          );
         }
       } else {
         state.maintLookupError = (res && res.message) || 'Không tải được dữ liệu tra cứu bảo trì.';
@@ -8327,13 +9080,41 @@ export function mountRemoteInside({
         return;
       }
       state.contractInput = e.target.value;
+      const nextNormContract = normalizeContractId(e.target.value);
+      let shouldRedrawConfirm = false;
       if (
         state.maintUrgentReplyPreview &&
-        normalizeContractId(state.maintUrgentReplyPreview.contract || '') !==
-          normalizeContractId(e.target.value)
+        normalizeContractId(state.maintUrgentReplyPreview.contract || '') !== nextNormContract
       ) {
         state.maintUrgentReplyPreview = null;
         state.maintUrgentPreviewError = '';
+        shouldRedrawConfirm = true;
+      }
+      if (
+        state.maintDemarcationPreview &&
+        normalizeContractId(state.maintDemarcationPreview.contract || '') !== nextNormContract
+      ) {
+        state.maintDemarcationPreview = null;
+        state.maintDemarcationPreviewError = '';
+        shouldRedrawConfirm = true;
+      }
+      if (
+        state.maintAppointmentPreview &&
+        normalizeContractId(state.maintAppointmentPreview.contract || '') !== nextNormContract
+      ) {
+        state.maintAppointmentPreview = null;
+        state.maintAppointmentPreviewError = '';
+        shouldRedrawConfirm = true;
+      }
+      if (
+        state.maintPriorityPreview &&
+        normalizeContractId(state.maintPriorityPreview.contract || '') !== nextNormContract
+      ) {
+        state.maintPriorityPreview = null;
+        state.maintPriorityPreviewError = '';
+        shouldRedrawConfirm = true;
+      }
+      if (shouldRedrawConfirm) {
         renderConfirm();
       }
     });
@@ -9938,6 +10719,918 @@ export function mountRemoteInside({
         }
         blocks.push(feedbackContainer);
       }
+
+      return el('div', { className: 'ri-confirm-section' }, blocks);
+    }
+
+    /**
+     * Dựng khu vực Phân tuyến BT: đọc danh mục Đối tác/Block/Nhân sự + xem trước cục bộ (luôn khóa gửi thật).
+     */
+    function buildMaintDemarcationLookupSection(data, { isBusy, contract, ticket }) {
+      maintDemarcationComposerRenderSeq += 1;
+      const expectedComposerSeq = maintDemarcationComposerRenderSeq;
+      if (!data) {
+        state.maintDemarcationPreview = null;
+        return el('div', { className: 'ri-sheet-status' }, [
+          el('div', { text: 'Chưa có dữ liệu Phân tuyến bảo trì.' }),
+        ]);
+      }
+      if (data.canLoad === false || data.composerError) {
+        state.maintDemarcationPreview = null;
+      }
+
+      const blocks = [];
+      const curMain = (ticket && ticket.mainEmp) || {};
+      const curSupporter = String(
+        (ticket && (ticket.supporter || (ticket.raw && ticket.raw.Partner))) || data.supporter || ''
+      ).trim();
+
+      blocks.push(
+        el('div', { className: 'ri-history-card' }, [
+          el('div', { className: 'ri-history-macs', text: 'Phân công hiện tại trên phiếu' }),
+          buildSheetKvList([
+            ['Đối tác (Partner)', curSupporter || 'Chưa có'],
+            ['Block', curMain.blockName || '—'],
+            ['KTV chính', [curMain.account, curMain.code].filter(Boolean).join(' • ') || '—'],
+            ['LocationId', data.locationId ? String(data.locationId) : '—'],
+          ]),
+        ])
+      );
+
+      if (data.composerError) {
+        blocks.push(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+            el('div', { text: data.composerError }),
+          ])
+        );
+      }
+
+      if (data.canLoad !== false) {
+        const expectedContract = normalizeContractId((contract && contract.contract) || '');
+        const expectedObjId = ticketSafetyParseStrictInt(contract && contract.objId) || 0;
+        const expectedSupId = ticketSafetyParseStrictInt(ticket && ticket.supId) || 0;
+        const expectedGen = Number(state.confirmGeneration) || 0;
+        const expectedReqSeq = Number(state.maintReqSeq) || 0;
+        const expectedLookupSeq = Number(state.maintLookupSeq) || 0;
+        const expectedTicketKey = maintBuildDemarcationTicketKey(
+          expectedContract,
+          expectedObjId,
+          expectedSupId,
+          ticket
+        );
+
+        const partners = Array.isArray(data.partners) ? data.partners : [];
+        const allBlocks = Array.isArray(data.blocks) ? data.blocks : [];
+        const allEmployees = Array.isArray(data.employees) ? data.employees : [];
+        const reasonOpts = Array.isArray(data.reasonOptions) ? data.reasonOptions : [];
+        const userAccount = String((state.maintUserInfo && state.maintUserInfo.UserName) || '').trim();
+        const curInput = normalizeContractId(state.contractInput || '');
+        const inputMatches = Boolean(curInput && expectedContract && curInput === expectedContract);
+        const hasSyncedDraft = Boolean(
+          expectedTicketKey &&
+            state.maintDemarcationDraft &&
+            state.maintDemarcationDraft.ticketKey === expectedTicketKey
+        );
+
+        const computeCanCompose = () => {
+          const curContract = state.maintContract;
+          const curTicket = state.maintTicket;
+          const curData = state.maintLookupData ? state.maintLookupData.demarcation : null;
+          if (!curContract || !curTicket || !curData || curData.canLoad === false || curData.composerError) {
+            return false;
+          }
+          const curUser = String((state.maintUserInfo && state.maintUserInfo.UserName) || '').trim();
+          const curPartners = Array.isArray(curData.partners) ? curData.partners : [];
+          const curReasons = Array.isArray(curData.reasonOptions) ? curData.reasonOptions : [];
+          return Boolean(
+            curUser &&
+              curPartners.length > 0 &&
+              curReasons.length > 0 &&
+              normalizeContractId(state.contractInput || '') === expectedContract &&
+              state.maintDemarcationDraft &&
+              state.maintDemarcationDraft.ticketKey === expectedTicketKey
+          );
+        };
+
+        const stillSameDemarcationCtx = () =>
+          Boolean(
+            !isAnyTicketWriteBusy() &&
+              !state.maintLoading &&
+              !state.maintLookupLoading &&
+              state.confirmAction &&
+              state.confirmAction.id === 'maint_ticket' &&
+              (Number(state.confirmGeneration) || 0) === expectedGen &&
+              (Number(state.maintReqSeq) || 0) === expectedReqSeq &&
+              (Number(state.maintLookupSeq) || 0) === expectedLookupSeq &&
+              maintDemarcationComposerRenderSeq === expectedComposerSeq &&
+              state.maintTab === 'lookup' &&
+              state.maintLookupKind === 'demarcation' &&
+              state.maintContract &&
+              normalizeContractId(state.maintContract.contract || '') === expectedContract &&
+              ticketSafetyParseStrictInt(state.maintContract.objId) === expectedObjId &&
+              state.maintTicket &&
+              ticketSafetyParseStrictInt(state.maintTicket.supId) === expectedSupId &&
+              ticketSafetyParseStrictInt(state.maintTicket.objId) === expectedObjId &&
+              computeCanCompose()
+          );
+
+        if (!userAccount) {
+          blocks.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+              el('div', {
+                text: 'Thiếu tài khoản nhân viên (UserName) nên tạm khóa soạn xem trước Phân tuyến.',
+              }),
+            ])
+          );
+        }
+        if (partners.length === 0 && !data.composerError) {
+          blocks.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+              el('div', { text: 'Không có Đối tác (OwnerType=1) trong khu vực để phân tuyến.' }),
+            ])
+          );
+        }
+
+        const canCompose = Boolean(
+          !data.composerError &&
+            userAccount &&
+            partners.length > 0 &&
+            reasonOpts.length > 0 &&
+            inputMatches &&
+            hasSyncedDraft
+        );
+        const draft = hasSyncedDraft
+          ? state.maintDemarcationDraft
+          : {
+              ticketKey: expectedTicketKey,
+              partnerId: '',
+              blockId: '',
+              employeeCode: '',
+              causeId: '',
+              note: '',
+            };
+
+        const filteredBlocks = draft.partnerId
+          ? allBlocks.filter((b) => b && b.partnerId === draft.partnerId)
+          : [];
+        const filteredEmps =
+          draft.partnerId && draft.blockId
+            ? allEmployees.filter(
+                (e) => e && e.partnerId === draft.partnerId && e.blockId === draft.blockId
+              )
+            : [];
+
+        const feedbackContainer = el('div', {
+          className: 'ri-maint-demarc-feedback',
+          id: 'ri-maint-demarc-feedback',
+        });
+
+        const partnerSelect = el(
+          'select',
+          {
+            className: 'ri-confirm-input',
+            id: 'ri-maint-demarc-partner',
+            disabled: isBusy || !canCompose,
+          },
+          [
+            el('option', { value: '', text: '-- Chọn Đối tác --' }),
+            ...partners.map((p) =>
+              el('option', {
+                value: p.partnerId,
+                text: p.title,
+                selected: String(draft.partnerId) === p.partnerId,
+              })
+            ),
+          ]
+        );
+        partnerSelect.value = String(draft.partnerId || '');
+        partnerSelect.addEventListener('change', (e) => {
+          if (!stillSameDemarcationCtx()) return;
+          state.maintDemarcationDraft = {
+            ...state.maintDemarcationDraft,
+            partnerId: String(e.target.value || '').trim(),
+            blockId: '',
+            employeeCode: '',
+          };
+          state.maintDemarcationPreview = null;
+          state.maintDemarcationPreviewError = '';
+          renderConfirm();
+        });
+
+        const blockSelect = el(
+          'select',
+          {
+            className: 'ri-confirm-input',
+            id: 'ri-maint-demarc-block',
+            disabled: isBusy || !canCompose || !draft.partnerId,
+          },
+          [
+            el('option', { value: '', text: '-- Chọn Block --' }),
+            ...filteredBlocks.map((b) =>
+              el('option', {
+                value: b.id,
+                text: b.title,
+                selected: String(draft.blockId) === b.id,
+              })
+            ),
+          ]
+        );
+        blockSelect.value = String(draft.blockId || '');
+        blockSelect.addEventListener('change', (e) => {
+          if (!stillSameDemarcationCtx()) return;
+          state.maintDemarcationDraft = {
+            ...state.maintDemarcationDraft,
+            blockId: String(e.target.value || '').trim(),
+            employeeCode: '',
+          };
+          state.maintDemarcationPreview = null;
+          state.maintDemarcationPreviewError = '';
+          renderConfirm();
+        });
+
+        const empSelect = el(
+          'select',
+          {
+            className: 'ri-confirm-input',
+            id: 'ri-maint-demarc-emp',
+            disabled: isBusy || !canCompose || !draft.blockId,
+          },
+          [
+            el('option', { value: '', text: '-- Chọn Nhân sự --' }),
+            ...filteredEmps.map((emp) =>
+              el('option', {
+                value: emp.codeEmployee,
+                text: emp.insideAccount,
+                selected: String(draft.employeeCode) === emp.codeEmployee,
+              })
+            ),
+          ]
+        );
+        empSelect.value = String(draft.employeeCode || '');
+        empSelect.addEventListener('change', (e) => {
+          if (!stillSameDemarcationCtx()) return;
+          state.maintDemarcationDraft = {
+            ...state.maintDemarcationDraft,
+            employeeCode: String(e.target.value || '').trim(),
+          };
+          state.maintDemarcationPreview = null;
+          state.maintDemarcationPreviewError = '';
+          renderConfirm();
+        });
+
+        const causeSelect = el(
+          'select',
+          {
+            className: 'ri-confirm-input',
+            id: 'ri-maint-demarc-cause',
+            disabled: isBusy || !canCompose,
+          },
+          [
+            el('option', { value: '', text: '-- Chọn nguyên nhân phân công lại --' }),
+            ...reasonOpts.map((opt) =>
+              el('option', {
+                value: String(opt.value),
+                text: opt.title,
+                selected: String(draft.causeId) === String(opt.value),
+              })
+            ),
+          ]
+        );
+        causeSelect.value = String(draft.causeId || '');
+        causeSelect.addEventListener('change', (e) => {
+          if (!stillSameDemarcationCtx()) return;
+          state.maintDemarcationDraft = {
+            ...state.maintDemarcationDraft,
+            causeId: String(e.target.value || '').trim(),
+          };
+          state.maintDemarcationPreview = null;
+          state.maintDemarcationPreviewError = '';
+          renderConfirm();
+        });
+
+        const noteInput = el('textarea', {
+          className: 'ri-confirm-input',
+          id: 'ri-maint-demarc-note',
+          rows: '2',
+          placeholder: 'Nhập ghi chú phân tuyến (tùy chọn, văn bản thuần)…',
+          disabled: isBusy || !canCompose,
+          value: draft.note || '',
+        });
+        noteInput.value = draft.note || '';
+        noteInput.addEventListener('input', (e) => {
+          if (!stillSameDemarcationCtx()) return;
+          state.maintDemarcationDraft = {
+            ...state.maintDemarcationDraft,
+            note: String(e.target.value || ''),
+          };
+          state.maintDemarcationPreview = null;
+          state.maintDemarcationPreviewError = '';
+          feedbackContainer.textContent = '';
+        });
+
+        blocks.push(
+          el('div', { className: 'ri-confirm-input-wrap' }, [
+            el('div', {
+              className: 'ri-confirm-label',
+              text: 'Soạn Phân tuyến (Chỉ xem trước cục bộ)',
+            }),
+            el('label', { className: 'ri-confirm-label', for: 'ri-maint-demarc-partner', text: 'Đối tác' }),
+            partnerSelect,
+            el('label', { className: 'ri-confirm-label', for: 'ri-maint-demarc-block', text: 'Block' }),
+            blockSelect,
+            el('label', { className: 'ri-confirm-label', for: 'ri-maint-demarc-emp', text: 'Nhân sự' }),
+            empSelect,
+            el('label', {
+              className: 'ri-confirm-label',
+              for: 'ri-maint-demarc-cause',
+              text: 'Nguyên nhân phân công lại',
+            }),
+            causeSelect,
+            el('label', { className: 'ri-confirm-label', for: 'ri-maint-demarc-note', text: 'Ghi chú' }),
+            noteInput,
+            el('div', { className: 'ri-result-actions' }, [
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
+                disabled: isBusy || !canCompose,
+                text: 'Xem trước (không gửi)',
+                onClick: () => {
+                  if (!stillSameDemarcationCtx()) return;
+                  handleMaintPreviewDemarcation();
+                },
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ri-primary-btn',
+                disabled: true,
+                title: `Tạm khóa gửi thật (${MAINT_DEMARCATION_LOCK_REASON})`,
+                text: 'Gửi lên FOX-ERP — đang khóa',
+                onClick: () => {
+                  if (!stillSameDemarcationCtx()) return;
+                  handleMaintSendDemarcationBlocked();
+                },
+              }),
+            ]),
+            el('div', {
+              className: 'ri-field-hint',
+              text: `Tạm khóa gửi thật (${MAINT_DEMARCATION_LOCK_REASON}): mới mở đọc danh mục và xem trước cục bộ; chưa mở ghi/đọc lại Phân tuyến bảo trì.`,
+            }),
+          ])
+        );
+
+        const preview = state.maintDemarcationPreview;
+        const normDraftNote = String(draft.note || '').replace(/\s+/g, ' ').trim();
+        const previewMatchesCurrent = Boolean(
+          canCompose &&
+            !isBusy &&
+            !state.maintLookupLoading &&
+            preview &&
+            preview.status === 'ok' &&
+            preview.payload &&
+            hasSyncedDraft &&
+            inputMatches &&
+            normalizeContractId(preview.contract || '') === expectedContract &&
+            ticketSafetyParseStrictInt(preview.objId) === expectedObjId &&
+            ticketSafetyParseStrictInt(preview.supId) === expectedSupId &&
+            String(preview.partnerId || '') === String(draft.partnerId || '') &&
+            String(preview.blockId || '') === String(draft.blockId || '') &&
+            String(preview.payload.EmployeeCode || '') === String(draft.employeeCode || '') &&
+            ticketSafetyParseStrictInt(preview.payload.CauseId) === ticketSafetyParseStrictInt(draft.causeId) &&
+            String(preview.notePreview || '') === normDraftNote &&
+            String(preview.payload.LoginUser || '') === userAccount
+        );
+        if (preview && !previewMatchesCurrent) {
+          state.maintDemarcationPreview = null;
+        }
+        if (state.maintDemarcationPreviewError) {
+          feedbackContainer.appendChild(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'error' }, [
+              el('div', { text: state.maintDemarcationPreviewError }),
+            ])
+          );
+        }
+        if (previewMatchesCurrent) {
+          feedbackContainer.appendChild(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'info' }, [
+              el('div', { className: 'ri-history-macs', text: preview.message }),
+              buildSheetKvList([
+                ['Hợp đồng', preview.contract],
+                ['Đối tác', preview.partnerName],
+                ['Block', preview.blockName],
+                ['Nhân sự', `${preview.employeeAccount} (${preview.payload.EmployeeCode})`],
+                ['Nguyên nhân', `${preview.causeTitle} (${preview.payload.CauseId})`],
+                ['Ghi chú cục bộ', preview.notePreview || '—'],
+                ['LoginUser', preview.payload.LoginUser],
+                ['Trạng thái gửi', 'Chưa gửi FOX-ERP (chỉ xem trước)'],
+              ]),
+            ])
+          );
+        }
+        blocks.push(feedbackContainer);
+      }
+
+      return el('div', { className: 'ri-confirm-section' }, blocks);
+    }
+
+    /**
+     * Dựng khu vực Tích hẹn BT: đọc Subteam + múi hẹn 1 ngày và xem trước cục bộ cho múi khả dụng (khóa múi đỏ/khóa và khóa gửi thật).
+     */
+    function buildMaintAppointmentLookupSection(data, { isBusy, contract, ticket }) {
+      maintAppointmentComposerRenderSeq += 1;
+      const expectedComposerSeq = maintAppointmentComposerRenderSeq;
+      if (!data) {
+        state.maintAppointmentPreview = null;
+        return el('div', { className: 'ri-sheet-status' }, [
+          el('div', { text: 'Chưa có dữ liệu Tích hẹn bảo trì.' }),
+        ]);
+      }
+      if (data.composerError) {
+        state.maintAppointmentPreview = null;
+      }
+
+      const blocks = [];
+      const subTeam = data.subTeam || {};
+      const expectedContract = normalizeContractId((contract && contract.contract) || '');
+      const expectedObjId = ticketSafetyParseStrictInt(contract && contract.objId) || 0;
+      const expectedSupId = ticketSafetyParseStrictInt(ticket && ticket.supId) || 0;
+      const expectedGen = Number(state.confirmGeneration) || 0;
+      const expectedReqSeq = Number(state.maintReqSeq) || 0;
+      const expectedLookupSeq = Number(state.maintLookupSeq) || 0;
+      const expectedTicketKey = maintBuildSimpleTicketKey(expectedContract, expectedObjId, expectedSupId);
+
+      blocks.push(
+        el('div', { className: 'ri-history-card' }, [
+          el('div', { className: 'ri-history-macs', text: 'Thông tin đội phụ trách tối ưu (Chỉ đọc)' }),
+          buildSheetKvList([
+            ['Đơn vị / Đối tác', subTeam.infDivname || subTeam.supporter || '—'],
+            ['Block tối ưu', subTeam.blockName || (subTeam.blockId ? String(subTeam.blockId) : '—')],
+            ['Tổ / Plots', subTeam.plotsFullName || subTeam.plotsName || '—'],
+            ['DeptID', subTeam.deptId ? String(subTeam.deptId) : '—'],
+          ]),
+        ])
+      );
+
+      if (data.composerError) {
+        blocks.push(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+            el('div', { text: data.composerError }),
+          ])
+        );
+      }
+
+      const userAccount = String((state.maintUserInfo && state.maintUserInfo.UserName) || '').trim();
+      const isBacklog = Boolean(ticket && ticket.statusBucket === 'backlog');
+      const curInput = normalizeContractId(state.contractInput || '');
+      const inputMatches = Boolean(curInput && expectedContract && curInput === expectedContract);
+      const hasSyncedDraft = Boolean(
+        expectedTicketKey &&
+          state.maintAppointmentDraft &&
+          state.maintAppointmentDraft.ticketKey === expectedTicketKey
+      );
+
+      if (!userAccount) {
+        blocks.push(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+            el('div', { text: 'Thiếu tài khoản nhân viên (UserName) nên tạm khóa xem trước Tích hẹn.' }),
+          ])
+        );
+      } else if (!isBacklog) {
+        blocks.push(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+            el('div', { text: 'Phiếu không ở trạng thái tồn (Backlog) — chỉ xem múi hẹn, tạm khóa xem trước.' }),
+          ])
+        );
+      }
+      if (data.reasonCatalogMissing) {
+        blocks.push(
+          el('div', { className: 'ri-field-hint', text: 'Chưa thấy danh mục Lý do chuyển hẹn — mặc định Không chọn (0).' })
+        );
+      }
+
+      const canCompose = Boolean(
+        !data.composerError &&
+          userAccount &&
+          isBacklog &&
+          inputMatches &&
+          hasSyncedDraft
+      );
+      const draft = hasSyncedDraft
+        ? state.maintAppointmentDraft
+        : {
+            ticketKey: expectedTicketKey,
+            appointmentDate: String(data.appointmentDate || ''),
+            timezone: '',
+            causeId: '',
+          };
+
+      const computeCanCompose = () => {
+        const curContract = state.maintContract;
+        const curTicket = state.maintTicket;
+        const curData = state.maintLookupData ? state.maintLookupData.appointment_tick : null;
+        if (!curContract || !curTicket || !curData || curData.composerError) return false;
+        const curUser = String((state.maintUserInfo && state.maintUserInfo.UserName) || '').trim();
+        return Boolean(
+          curUser &&
+            curTicket.statusBucket === 'backlog' &&
+            normalizeContractId(state.contractInput || '') === expectedContract &&
+            state.maintAppointmentDraft &&
+            state.maintAppointmentDraft.ticketKey === expectedTicketKey
+        );
+      };
+
+      const stillSameApptCtx = ({ requireCompose = true } = {}) =>
+        Boolean(
+          !isAnyTicketWriteBusy() &&
+            !state.maintLoading &&
+            !state.maintLookupLoading &&
+            state.confirmAction &&
+            state.confirmAction.id === 'maint_ticket' &&
+            (Number(state.confirmGeneration) || 0) === expectedGen &&
+            (Number(state.maintReqSeq) || 0) === expectedReqSeq &&
+            (Number(state.maintLookupSeq) || 0) === expectedLookupSeq &&
+            maintAppointmentComposerRenderSeq === expectedComposerSeq &&
+            state.maintTab === 'lookup' &&
+            state.maintLookupKind === 'appointment_tick' &&
+            state.maintContract &&
+            normalizeContractId(state.maintContract.contract || '') === expectedContract &&
+            ticketSafetyParseStrictInt(state.maintContract.objId) === expectedObjId &&
+            state.maintTicket &&
+            ticketSafetyParseStrictInt(state.maintTicket.supId) === expectedSupId &&
+            ticketSafetyParseStrictInt(state.maintTicket.objId) === expectedObjId &&
+            (!requireCompose || computeCanCompose())
+        );
+
+      const dateInput = el('input', {
+        type: 'date',
+        className: 'ri-confirm-input',
+        id: 'ri-maint-appt-date',
+        disabled: isBusy || !userAccount,
+        value: draft.appointmentDate || '',
+      });
+      dateInput.value = draft.appointmentDate || '';
+      dateInput.addEventListener('change', (e) => {
+        if (!stillSameApptCtx({ requireCompose: false })) return;
+        const nextDate = String(e.target.value || '').trim();
+        state.maintAppointmentPreview = null;
+        state.maintAppointmentPreviewError = '';
+        if (!nextDate) return;
+        loadMaintLookupSection('appointment_tick', { forceReload: true, appointmentDate: nextDate });
+      });
+
+      const reasonOpts = Array.isArray(data.reasonOptions) ? data.reasonOptions : [];
+      const causeSelect = el(
+        'select',
+        {
+          className: 'ri-confirm-input',
+          id: 'ri-maint-appt-cause',
+          disabled: isBusy || !canCompose,
+        },
+        [
+          el('option', { value: '', text: '-- Chọn lý do chuyển hẹn (mặc định 0) --' }),
+          ...reasonOpts.map((opt) =>
+            el('option', {
+              value: String(opt.value),
+              text: opt.title,
+              selected: String(draft.causeId) === String(opt.value),
+            })
+          ),
+        ]
+      );
+      causeSelect.value = String(draft.causeId || '');
+      causeSelect.addEventListener('change', (e) => {
+        if (!stillSameApptCtx()) return;
+        state.maintAppointmentDraft = {
+          ...state.maintAppointmentDraft,
+          causeId: String(e.target.value || '').trim(),
+        };
+        state.maintAppointmentPreview = null;
+        state.maintAppointmentPreviewError = '';
+        renderConfirm();
+      });
+
+      const slots = Array.isArray(data.slots) ? data.slots : [];
+      const slotListEl =
+        slots.length === 0
+          ? el('div', { className: 'ri-field-hint', text: 'Không có múi hẹn nào cho ngày đã chọn.' })
+          : el(
+              'div',
+              { className: 'ri-history-list' },
+              slots.map((slot, idx) => {
+                const isSelectable = slot.abilityDesc === 1;
+                const isRed = slot.abilityDesc === 0;
+                const isPicked = Boolean(draft.timezone && draft.timezone === slot.timezone);
+                const statusLabel = isSelectable
+                  ? 'Khả dụng'
+                  : isRed
+                  ? 'Múi đỏ (cần API 4 ngày — khóa chọn)'
+                  : `Đang khóa (${slot.abilityDesc})`;
+                return el('div', { className: 'ri-history-card' }, [
+                  el('div', {
+                    className: 'ri-history-macs',
+                    text: `${slot.timezone} • ${statusLabel}`,
+                  }),
+                  el('div', {
+                    className: 'ri-history-meta',
+                    text: `Số HĐ: ${slot.timeCount} • Năng lực: ${slot.timezoneAbility}${slot.reason ? ` • ${slot.reason}` : ''}`,
+                  }),
+                  el('div', { className: 'ri-result-actions' }, [
+                    el('button', {
+                      type: 'button',
+                      id: `ri-maint-appt-slot-${idx}`,
+                      className: isPicked ? 'ri-primary-btn' : 'ri-secondary-btn',
+                      disabled: isBusy || !canCompose || !isSelectable,
+                      text: isPicked ? 'Đã chọn múi này' : isSelectable ? 'Chọn múi này' : 'Không khả dụng',
+                      onClick: () => {
+                        if (!stillSameApptCtx() || !isSelectable) return;
+                        state.maintAppointmentDraft = {
+                          ...state.maintAppointmentDraft,
+                          timezone: slot.timezone,
+                        };
+                        state.maintAppointmentPreview = null;
+                        state.maintAppointmentPreviewError = '';
+                        renderConfirm();
+                      },
+                    }),
+                  ]),
+                ]);
+              })
+            );
+
+      const feedbackContainer = el('div', {
+        className: 'ri-maint-appt-feedback',
+        id: 'ri-maint-appt-feedback',
+      });
+
+      blocks.push(
+        el('div', { className: 'ri-confirm-input-wrap' }, [
+          el('div', {
+            className: 'ri-confirm-label',
+            text: `Tích hẹn bảo trì (Múi 1 ngày: ${data.appointmentDateDisplay || draft.appointmentDate || '—'})`,
+          }),
+          el('label', { className: 'ri-confirm-label', for: 'ri-maint-appt-date', text: 'Ngày hẹn bảo trì' }),
+          dateInput,
+          el('label', { className: 'ri-confirm-label', for: 'ri-maint-appt-cause', text: 'Lý do chuyển hẹn' }),
+          causeSelect,
+          el('div', { className: 'ri-confirm-label', text: 'Danh sách múi hẹn (Chỉ đọc & chọn múi khả dụng)' }),
+          slotListEl,
+          el('div', { className: 'ri-result-actions' }, [
+            el('button', {
+              type: 'button',
+              className: 'ri-secondary-btn',
+              disabled: isBusy || !canCompose,
+              text: 'Xem trước (không gửi)',
+              onClick: () => {
+                if (!stillSameApptCtx()) return;
+                handleMaintPreviewAppointment();
+              },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'ri-primary-btn',
+              disabled: true,
+              title: `Tạm khóa gửi thật (${MAINT_APPOINTMENT_LOCK_REASON})`,
+              text: 'Gửi lên FOX-ERP — đang khóa',
+              onClick: () => {
+                if (!stillSameApptCtx()) return;
+                handleMaintSendAppointmentBlocked();
+              },
+            }),
+          ]),
+          el('div', {
+            className: 'ri-field-hint',
+            text: `Tạm khóa gửi thật (${MAINT_APPOINTMENT_LOCK_REASON}): chưa xác minh API 4 ngày (múi đỏ) và đọc lại sau khi gửi Tích hẹn.`,
+          }),
+        ])
+      );
+
+      const preview = state.maintAppointmentPreview;
+      const previewMatchesCurrent = Boolean(
+        canCompose &&
+          !isBusy &&
+          !state.maintLookupLoading &&
+          preview &&
+          preview.status === 'ok' &&
+          preview.payload &&
+          hasSyncedDraft &&
+          inputMatches &&
+          normalizeContractId(preview.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(preview.objId) === expectedObjId &&
+          ticketSafetyParseStrictInt(preview.supId) === expectedSupId &&
+          String(preview.appointmentDate || '') === String(draft.appointmentDate || '') &&
+          String(preview.timezone || '') === String(draft.timezone || '') &&
+          ticketSafetyParseStrictInt(preview.causeValue) === (ticketSafetyParseStrictInt(draft.causeId) || 0) &&
+          String(preview.payload.LogonUser || '') === userAccount
+      );
+      if (preview && !previewMatchesCurrent) {
+        state.maintAppointmentPreview = null;
+      }
+      if (state.maintAppointmentPreviewError) {
+        feedbackContainer.appendChild(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'error' }, [
+            el('div', { text: state.maintAppointmentPreviewError }),
+          ])
+        );
+      }
+      if (previewMatchesCurrent) {
+        feedbackContainer.appendChild(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'info' }, [
+            el('div', { className: 'ri-history-macs', text: preview.message }),
+            buildSheetKvList([
+              ['Hợp đồng', preview.contract],
+              ['Ngày hẹn', preview.appointmentDateDisplay],
+              ['Múi hẹn', preview.timezone],
+              ['Lý do chuyển hẹn', `${preview.causeTitle} (${preview.causeValue})`],
+              ['Đơn vị / Block', [preview.subTeamPartner, preview.subTeamBlockName].filter(Boolean).join(' • ') || '—'],
+              ['LogonUser', preview.payload.LogonUser],
+              ['Trạng thái gửi', 'Chưa gửi FOX-ERP (chỉ xem trước)'],
+            ]),
+          ])
+        );
+      }
+      blocks.push(feedbackContainer);
+
+      return el('div', { className: 'ri-confirm-section' }, blocks);
+    }
+
+    /**
+     * Dựng khu vực Ưu tiên BT: đọc năng lực ưu tiên đối tác + xem trước cục bộ phiếu tồn (luôn khóa gửi thật).
+     */
+    function buildMaintPriorityLookupSection(data, { isBusy, contract, ticket }) {
+      maintPriorityComposerRenderSeq += 1;
+      const expectedComposerSeq = maintPriorityComposerRenderSeq;
+      if (!data) {
+        state.maintPriorityPreview = null;
+        return el('div', { className: 'ri-sheet-status' }, [
+          el('div', { text: 'Chưa có dữ liệu năng lực Ưu tiên bảo trì.' }),
+        ]);
+      }
+      if (data.composerError || !data.item) {
+        state.maintPriorityPreview = null;
+      }
+
+      const blocks = [];
+      const item = data.item || null;
+      if (item) {
+        blocks.push(
+          el('div', { className: 'ri-history-card' }, [
+            el('div', { className: 'ri-history-macs', text: 'Thông tin năng lực ưu tiên đối tác (Chỉ đọc)' }),
+            buildSheetKvList([
+              ['Đối tác', item.infDivName || String(item.partner || '—')],
+              ['Năng lực đã cập nhật', String(item.quotaPriorityUsed)],
+              ['Năng lực tối đa', String(item.quotaPriorityTotal)],
+              ['Đã phân xử lý', `${item.quotaHandleAssignUsed} / ${item.quotaHandleAssignUsedTotal}`],
+              ['DeptId', String(item.deptId)],
+            ]),
+          ])
+        );
+      }
+
+      if (data.composerError) {
+        blocks.push(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+            el('div', { text: data.composerError }),
+          ])
+        );
+      }
+
+      const expectedContract = normalizeContractId((contract && contract.contract) || '');
+      const expectedObjId = ticketSafetyParseStrictInt(contract && contract.objId) || 0;
+      const expectedSupId = ticketSafetyParseStrictInt(ticket && ticket.supId) || 0;
+      const expectedDeptId = ticketSafetyParseStrictInt(ticket && (ticket.deptId ?? (ticket.raw && ticket.raw.DeptId))) || 0;
+      const expectedGen = Number(state.confirmGeneration) || 0;
+      const expectedReqSeq = Number(state.maintReqSeq) || 0;
+      const expectedLookupSeq = Number(state.maintLookupSeq) || 0;
+      const userAccount = String((state.maintUserInfo && state.maintUserInfo.UserName) || '').trim();
+      const isBacklog = maintIsFinalStatusInBacklogs(ticket && ticket.finalStatus, state.maintTicketStatusCfg && state.maintTicketStatusCfg.Backlogs);
+      const curInput = normalizeContractId(state.contractInput || '');
+      const inputMatches = Boolean(curInput && expectedContract && curInput === expectedContract);
+
+      if (!userAccount) {
+        blocks.push(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+            el('div', { text: 'Thiếu tài khoản nhân viên (UserName) nên tạm khóa xem trước Ưu tiên.' }),
+          ])
+        );
+      } else if (!isBacklog) {
+        blocks.push(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+            el('div', { text: 'Chỉ hỗ trợ xem trước Ưu tiên cho phiếu ở trạng thái tồn (Backlog).' }),
+          ])
+        );
+      }
+
+      const canCompose = Boolean(
+        item &&
+          !data.composerError &&
+          userAccount &&
+          isBacklog &&
+          inputMatches &&
+          expectedDeptId > 0 &&
+          ticketSafetyParseStrictInt(item.deptId) === expectedDeptId
+      );
+
+      const stillSamePriorityCtx = () =>
+        Boolean(
+          !isAnyTicketWriteBusy() &&
+            !state.maintLoading &&
+            !state.maintLookupLoading &&
+            state.confirmAction &&
+            state.confirmAction.id === 'maint_ticket' &&
+            (Number(state.confirmGeneration) || 0) === expectedGen &&
+            (Number(state.maintReqSeq) || 0) === expectedReqSeq &&
+            (Number(state.maintLookupSeq) || 0) === expectedLookupSeq &&
+            maintPriorityComposerRenderSeq === expectedComposerSeq &&
+            state.maintTab === 'lookup' &&
+            state.maintLookupKind === 'priority' &&
+            state.maintContract &&
+            normalizeContractId(state.maintContract.contract || '') === expectedContract &&
+            ticketSafetyParseStrictInt(state.maintContract.objId) === expectedObjId &&
+            state.maintTicket &&
+            ticketSafetyParseStrictInt(state.maintTicket.supId) === expectedSupId &&
+            ticketSafetyParseStrictInt(state.maintTicket.objId) === expectedObjId &&
+            normalizeContractId(state.contractInput || '') === expectedContract &&
+            maintIsFinalStatusInBacklogs(state.maintTicket.finalStatus, state.maintTicketStatusCfg && state.maintTicketStatusCfg.Backlogs)
+        );
+
+      blocks.push(
+        el('div', { className: 'ri-confirm-input-wrap' }, [
+          el('div', { className: 'ri-confirm-label', text: 'Ưu tiên phân công (Chỉ xem trước cục bộ)' }),
+          el('div', { className: 'ri-result-actions' }, [
+            el('button', {
+              type: 'button',
+              className: 'ri-secondary-btn',
+              disabled: isBusy || !canCompose,
+              text: 'Xem trước (không gửi)',
+              onClick: () => {
+                if (!stillSamePriorityCtx()) return;
+                handleMaintPreviewPriority();
+              },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'ri-primary-btn',
+              disabled: true,
+              title: `Tạm khóa gửi thật (${MAINT_PRIORITY_LOCK_REASON})`,
+              text: 'Gửi lên FOX-ERP — đang khóa',
+              onClick: () => {
+                if (!stillSamePriorityCtx()) return;
+                handleMaintSendPriorityBlocked();
+              },
+            }),
+          ]),
+          el('div', {
+            className: 'ri-field-hint',
+            text: `Tạm khóa gửi thật (${MAINT_PRIORITY_LOCK_REASON}): chỉ đánh giá cục bộ; chưa xác minh trạng thái live tại thời điểm gửi.`,
+          }),
+        ])
+      );
+
+      const feedbackContainer = el('div', {
+        className: 'ri-maint-priority-feedback',
+        id: 'ri-maint-priority-feedback',
+      });
+      const preview = state.maintPriorityPreview;
+      const previewMatchesCurrent = Boolean(
+        canCompose &&
+          !isBusy &&
+          !state.maintLookupLoading &&
+          preview &&
+          preview.status === 'ok' &&
+          preview.payload &&
+          inputMatches &&
+          normalizeContractId(preview.contract || '') === expectedContract &&
+          ticketSafetyParseStrictInt(preview.objId) === expectedObjId &&
+          ticketSafetyParseStrictInt(preview.supId) === expectedSupId &&
+          ticketSafetyParseStrictInt(preview.deptId) === expectedDeptId &&
+          String(preview.payload.LoginUser || '') === userAccount
+      );
+      if (preview && !previewMatchesCurrent) {
+        state.maintPriorityPreview = null;
+      }
+      if (state.maintPriorityPreviewError) {
+        feedbackContainer.appendChild(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'error' }, [
+            el('div', { text: state.maintPriorityPreviewError }),
+          ])
+        );
+      }
+      if (previewMatchesCurrent) {
+        feedbackContainer.appendChild(
+          el('div', { className: 'ri-sheet-status', 'data-tone': preview.quotaWarning ? 'warn' : 'info' }, [
+            el('div', { className: 'ri-history-macs', text: preview.message }),
+            preview.quotaWarning ? el('div', { text: preview.quotaWarning }) : null,
+            buildSheetKvList([
+              ['Hợp đồng', preview.contract],
+              ['Đối tác', preview.infDivName || '—'],
+              ['Năng lực ưu tiên', `${preview.quotaPriorityUsed} / ${preview.quotaPriorityTotal}`],
+              ['DeptId', String(preview.deptId)],
+              ['LoginUser', preview.payload.LoginUser],
+              ['Trạng thái gửi', 'Chưa gửi FOX-ERP (chỉ xem trước)'],
+            ]),
+          ])
+        );
+      }
+      blocks.push(feedbackContainer);
 
       return el('div', { className: 'ri-confirm-section' }, blocks);
     }
@@ -14049,6 +15742,9 @@ export function mountRemoteInside({
             ['hifpt', 'Cài đặt HiFPT'],
             ['operating', 'Đội trưởng'],
             ['urgent', 'Giục tiến độ'],
+            ['demarcation', 'Phân tuyến'],
+            ['appointment_tick', 'Tích hẹn'],
+            ['priority', 'Ưu tiên'],
           ];
           const curKind = state.maintLookupKind || 'appointment';
           sheetParts.push(
@@ -14135,6 +15831,12 @@ export function mountRemoteInside({
               );
             } else if (curKind === 'urgent') {
               sheetParts.push(buildMaintUrgentLookupSection(payload, { isBusy, contract, ticket }));
+            } else if (curKind === 'demarcation') {
+              sheetParts.push(buildMaintDemarcationLookupSection(payload, { isBusy, contract, ticket }));
+            } else if (curKind === 'appointment_tick') {
+              sheetParts.push(buildMaintAppointmentLookupSection(payload, { isBusy, contract, ticket }));
+            } else if (curKind === 'priority') {
+              sheetParts.push(buildMaintPriorityLookupSection(payload, { isBusy, contract, ticket }));
             } else if (curKind === 'operating') {
               sheetParts.push(buildOperatingInfoCards(Array.isArray(payload) ? payload : []));
             } else {
@@ -17297,12 +18999,18 @@ export function mountRemoteInside({
             className: 'ri-secondary-btn',
             text: isIosAppEnv() ? 'Kiểm tra / Tải bản mới (.ipa)' : 'Kiểm tra / Tải bản mới (.apk)',
             onClick: () => {
+              const nativeBridge =
+                typeof window !== 'undefined' ? window.RemoteInsideNative : null;
+              if (!nativeBridge) return;
               if (
-                typeof window !== 'undefined' &&
-                window.RemoteInsideNative &&
-                typeof window.RemoteInsideNative.openExternalBrowser === 'function'
+                !isIosAppEnv() &&
+                typeof nativeBridge.checkForAppUpdate === 'function'
               ) {
-                window.RemoteInsideNative.openExternalBrowser(
+                nativeBridge.checkForAppUpdate();
+                return;
+              }
+              if (typeof nativeBridge.openExternalBrowser === 'function') {
+                nativeBridge.openExternalBrowser(
                   'https://github.com/lenamtest4-dot/remote-inside/releases'
                 );
               }

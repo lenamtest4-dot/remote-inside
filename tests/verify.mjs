@@ -2360,6 +2360,7 @@ async function runTests() {
     'android/app/proguard-rules.pro',
     'android/app/src/main/AndroidManifest.xml',
     'android/app/src/main/res/xml/network_security_config.xml',
+    'android/app/src/main/res/xml/apk_update_paths.xml',
     'android/app/src/main/res/values/colors.xml',
     'android/app/src/main/res/values/styles.xml',
     'android/app/src/main/res/drawable/bg_btn_primary.xml',
@@ -2368,7 +2369,9 @@ async function runTests() {
     'android/app/src/main/res/drawable/ic_launcher_foreground.xml',
     'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
     'android/app/src/main/res/layout/activity_main.xml',
+    'android/app/src/main/java/com/remoteinside/app/AppUpdatePolicy.kt',
     'android/app/src/main/java/com/remoteinside/app/MainActivity.kt',
+    'android/app/src/test/java/com/remoteinside/app/AppUpdatePolicyTest.kt',
     '.github/workflows/android-apk.yml',
   ];
   for (const rel of requiredAndroidFiles) {
@@ -2377,12 +2380,33 @@ async function runTests() {
       `Required Android/CI file must exist: ${rel}`
     );
   }
+  const androidManifest16 = fs.readFileSync(
+    path.join(ROOT_DIR, 'android/app/src/main/AndroidManifest.xml'),
+    'utf8'
+  );
+  for (const manifestToken of [
+    'android.permission.REQUEST_INSTALL_PACKAGES',
+    'androidx.core.content.FileProvider',
+    '${applicationId}.fileprovider',
+    '@xml/apk_update_paths',
+  ]) {
+    assert.ok(
+      androidManifest16.includes(manifestToken),
+      `AndroidManifest.xml must include ${manifestToken}`
+    );
+  }
   const mainActivityKt16 = fs.readFileSync(
     path.join(ROOT_DIR, 'android/app/src/main/java/com/remoteinside/app/MainActivity.kt'),
     'utf8'
   );
   for (const ktToken of [
     'fun clearPortalCookies(payloadJson: String)',
+    'fun checkForAppUpdate()',
+    'AppUpdatePolicy.selectLatestReleaseUpdate',
+    'AppUpdatePolicy.validateDownloadedArchive',
+    'cleanupUpdateArtifactsOnStartup',
+    'ACTION_MANAGE_UNKNOWN_APP_SOURCES',
+    'FileProvider.getUriForFile',
     'MVCPORT_TOKEN_PROD',
     'AUTH_SESSION_ID',
     'KC_RESTART',
@@ -2395,6 +2419,10 @@ async function runTests() {
   ]) {
     assert.ok(mainActivityKt16.includes(ktToken), `MainActivity.kt must include ${ktToken}`);
   }
+  assert.ok(
+    !mainActivityKt16.includes('EXTRA_NOT_UNKNOWN_SOURCE'),
+    'MainActivity.kt must not spoof EXTRA_NOT_UNKNOWN_SOURCE'
+  );
   console.log('   OK: Android App Native Bridge & Packaging checks passed.');
 
   console.log('17. Testing FOX-ERP / Partner SPA Scanner & Recorder...');

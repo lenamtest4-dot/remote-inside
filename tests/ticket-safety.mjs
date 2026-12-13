@@ -35,19 +35,29 @@ import {
   updateDeploymentConstruction,
 } from '../src/adapters/deployment.js';
 import {
+  MAINT_APPOINTMENT_LOCK_REASON,
+  MAINT_CATALOG_KEYS,
+  MAINT_DEMARCATION_LOCK_REASON,
   MAINT_DISCUSSION_CODES,
   MAINT_ENDPOINTS,
+  MAINT_PRIORITY_LOCK_REASON,
   addMaintenanceDiscussion,
+  buildMaintenanceAppointmentPreview,
   buildMaintenanceBbntViewUrl,
+  buildMaintenanceDemarcationPreview,
+  buildMaintenancePriorityPreview,
   buildMaintenanceUrgentReplyPreview,
   fetchMaintenanceAppointmentHistory,
+  fetchMaintenanceAppointmentSlots,
   fetchMaintenanceAssignHistory,
   fetchMaintenanceChecklistEs,
   fetchMaintenanceConnectionInfo,
+  fetchMaintenanceDemarcationCatalog,
   fetchMaintenanceEmployeeInfo,
   fetchMaintenanceErrorEquipments,
   fetchMaintenanceHiFptHistory,
   fetchMaintenanceOperatingInfo,
+  fetchMaintenancePriorityInfo,
   fetchMaintenanceTicket,
   fetchMaintenanceTicketExtends,
   fetchMaintenanceUrgentDetail,
@@ -1774,6 +1784,832 @@ export async function runTicketSafetyTests() {
         assert.equal(res.mutationAttempted, false);
       }
       assert.equal(urgentSeen.length, seenBeforePreview, 'Preview builder must trigger ZERO network requests');
+    } finally {
+      env.restore();
+    }
+  }
+
+  // 30. BT Phân tuyến (Giai đoạn 3B read-only catalog + local preview only, live write locked)
+  {
+    assert.equal(
+      Object.values(MAINT_ENDPOINTS).some((u) => String(u).includes('update-assign-manual')),
+      false,
+      'MAINT_ENDPOINTS must not wire update-assign-manual live write'
+    );
+    assert.equal(MAINT_DEMARCATION_LOCK_REASON, 'unverified_maint_reassign_write');
+
+    const mappedTickets = normalizeMaintenanceTicketList(
+      {
+        splist: [
+          {
+            id: 7101,
+            objid: 3101,
+            supporter: 'TIN-HCM',
+            createdate: '2026-12-12T08:00:00',
+            finalstatus: 10,
+            flag: 1,
+          },
+          {
+            id: 7100,
+            objid: 3101,
+            supporter: '',
+            createdate: '2026-12-11T08:00:00',
+            finalstatus: 1,
+            flag: 0,
+          },
+        ],
+        splistdetail: [
+          { supportlistid: 7101, locationid: 79, partnerid: 22, srcode: 'SR-7101' },
+          { supportlistid: 7100, locationid: 79, partnerid: 0, srcode: 'SR-7100' },
+        ],
+        maintenance_assignment: [
+          {
+            supid: 7101,
+            empstatus: 1,
+            accountemp: 'ktv.main',
+            codeemployee: 'EMP900',
+            blockidemp: 55,
+            partnername: 'TIN-HCM',
+            deptid: 12,
+          },
+        ],
+      },
+      'SGN310100'
+    );
+    const activeTicket = mappedTickets.find((t) => t.supId === 7101);
+    assert.equal(activeTicket.supporter, 'TIN-HCM');
+    assert.equal(activeTicket.mainEmp.code, 'EMP900');
+    assert.equal(activeTicket.mainEmp.blockId, 55);
+    assert.equal(activeTicket.raw.Partner, 'TIN-HCM');
+    assert.equal(activeTicket.raw.PartnerId, 22);
+    assert.equal(activeTicket.raw.AssignmentBlockIdEmp, 55);
+    assert.equal(activeTicket.raw.AssignmentCodeEmp, 'EMP900');
+
+    const assignCombo = [
+      {
+        ParentName: MAINT_CATALOG_KEYS.REASON_ASSIGN_MANUAL,
+        Datas: [
+          { Value: 1, Tittle: 'Điều phối KTV bảo trì', Position: 1 },
+          { Value: 2, Tittle: 'Chuyển ca hỗ trợ', Position: 2 },
+        ],
+      },
+    ];
+
+    const demarcCalls = [];
+    let ccoMode = 'ok';
+    const env = createGmMockEnv((req, respond) => {
+      demarcCalls.push({ url: req.url, body: req.body });
+      if (ccoMode === 'unauthorized') {
+        respond(401, 'Unauthorized');
+        return;
+      }
+      if (ccoMode === 'bad_schema') {
+        respond(200, { Succeeded: true, Data: [] });
+        return;
+      }
+      if (ccoMode === 'malformed_row') {
+        respond(200, {
+          Succeeded: true,
+          Data: {
+            Partners: [{ Partner: 22, InfdivName: 'TIN-HCM', OwnerType: 1 }, { Partner: 99, OwnerType: 1 }],
+            Blocks: [{ Id: 55, PartnerId: 22, SubName: 'Block A' }],
+            Employees: [{ PartnerId: 22, BlockId: 55, CodeEmployee: 'EMP900', InsideAccount: 'ktv.main' }],
+          },
+        });
+        return;
+      }
+      if (ccoMode === 'dup_row') {
+        respond(200, {
+          Succeeded: true,
+          Data: {
+            Partners: [{ Partner: 22, InfdivName: 'TIN-HCM', OwnerType: 1 }],
+            Blocks: [
+              { Id: 55, PartnerId: 22, SubName: 'Block A' },
+              { Id: 55, PartnerId: 22, SubName: 'Block A dup' },
+            ],
+            Employees: [{ PartnerId: 22, BlockId: 55, CodeEmployee: 'EMP900', InsideAccount: 'ktv.main' }],
+          },
+        });
+        return;
+      }
+      respond(200, {
+        Succeeded: true,
+        Data: {
+          Partners: [
+            { Partner: 30, InfdivName: 'Đối tác khác (OwnerType=2)', OwnerType: 2 },
+            { Partner: 22, InfdivName: 'TIN-HCM', OwnerType: 1 },
+            { Partner: 11, InfdivName: 'FPT-B', OwnerType: 1 },
+          ],
+          Blocks: [
+            { Id: 56, PartnerId: 22, SubName: 'Block 10' },
+            { Id: 55, PartnerId: 22, SubName: 'Block 2' },
+            { Id: 60, PartnerId: 11, SubName: 'Block FPT-B' },
+          ],
+          Employees: [
+            { PartnerId: 22, BlockId: 55, CodeEmployee: 'EMP901', InsideAccount: 'ktv.z' },
+            { PartnerId: 22, BlockId: 55, CodeEmployee: 'EMP900', InsideAccount: 'ktv.a' },
+            { PartnerId: 11, BlockId: 60, CodeEmployee: 'EMP999', InsideAccount: 'ktv.other' },
+          ],
+        },
+      });
+    });
+
+    try {
+      // Missing Partner blocks BEFORE network call
+      const noPartnerRes = await fetchMaintenanceDemarcationCatalog({
+        ticketLocationId: 79,
+        contractLocationId: 4,
+        supporter: '',
+        comboConfig: assignCombo,
+      });
+      assert.equal(noPartnerRes.status, 'ok');
+      assert.equal(noPartnerRes.data.canLoad, false);
+      assert.equal(noPartnerRes.data.blockedReason, 'missing_partner');
+      assert.equal(demarcCalls.length, 0, 'Missing Partner must not call get-info-assign-cco');
+
+      // Missing LocationId errors cleanly
+      const noLocRes = await fetchMaintenanceDemarcationCatalog({
+        ticketLocationId: 0,
+        contractLocationId: 0,
+        supporter: 'TIN-HCM',
+        comboConfig: assignCombo,
+      });
+      assert.equal(noLocRes.status, 'error');
+      assert.equal(noLocRes.reason, 'invalid_location_id');
+      assert.equal(demarcCalls.length, 0);
+
+      // Live fetch sends { LocationId: 79, IsSO: false }, filters OwnerType===1, sorts vi numeric
+      const liveRes = await fetchMaintenanceDemarcationCatalog({
+        ticketLocationId: 79,
+        contractLocationId: 4,
+        supporter: 'TIN-HCM',
+        comboConfig: assignCombo,
+      });
+      assert.equal(liveRes.status, 'ok');
+      assert.equal(liveRes.mode, 'live');
+      assert.equal(demarcCalls.length, 1);
+      assert.equal(demarcCalls[0].url, MAINT_ENDPOINTS.getInfoAssignCco);
+      assert.deepEqual(demarcCalls[0].body, { LocationId: 79, IsSO: false });
+      assert.deepEqual(
+        liveRes.data.partners.map((p) => p.partnerId),
+        ['11', '22'],
+        'Only OwnerType=1 partners sorted alphabetically'
+      );
+      assert.deepEqual(
+        liveRes.data.blocks.filter((b) => b.partnerId === '22').map((b) => b.title),
+        ['Block 2', 'Block 10']
+      );
+      assert.deepEqual(
+        liveRes.data.employees.filter((e) => e.partnerId === '22' && e.blockId === '55').map((e) => e.insideAccount),
+        ['ktv.a', 'ktv.z']
+      );
+
+      ccoMode = 'unauthorized';
+      const unauthRes = await fetchMaintenanceDemarcationCatalog({
+        ticketLocationId: 79,
+        supporter: 'TIN-HCM',
+        comboConfig: assignCombo,
+      });
+      assert.equal(unauthRes.status, 'iam_expired');
+
+      ccoMode = 'bad_schema';
+      const badSchemaRes = await fetchMaintenanceDemarcationCatalog({
+        ticketLocationId: 79,
+        supporter: 'TIN-HCM',
+        comboConfig: assignCombo,
+      });
+      assert.equal(badSchemaRes.status, 'error');
+      assert.equal(badSchemaRes.reason, 'invalid_assign_catalog_schema');
+
+      ccoMode = 'malformed_row';
+      const malRowRes = await fetchMaintenanceDemarcationCatalog({
+        ticketLocationId: 79,
+        supporter: 'TIN-HCM',
+        comboConfig: assignCombo,
+      });
+      assert.equal(malRowRes.status, 'ok');
+      assert.equal(malRowRes.data.composerReason, 'invalid_assign_catalog_schema');
+      assert.ok(malRowRes.data.composerError);
+
+      ccoMode = 'dup_row';
+      const dupRowRes = await fetchMaintenanceDemarcationCatalog({
+        ticketLocationId: 79,
+        supporter: 'TIN-HCM',
+        comboConfig: assignCombo,
+      });
+      assert.equal(dupRowRes.status, 'ok');
+      assert.equal(dupRowRes.data.composerReason, 'ambiguous_assign_catalog');
+
+      const seenBeforePreview = demarcCalls.length;
+      const validArgs = {
+        contract: 'SGN310100',
+        expectedContract: 'SGN310100',
+        objId: 3101,
+        supId: 7101,
+        supporter: 'TIN-HCM',
+        account: 'demo.ktv',
+        partnerId: '22',
+        blockId: '55',
+        employeeCode: 'EMP900',
+        causeId: 1,
+        note: '  Phân tuyến   kiểm tra  ',
+        catalogData: liveRes.data,
+        comboConfig: assignCombo,
+      };
+      const okPreview = buildMaintenanceDemarcationPreview(validArgs);
+      assert.equal(okPreview.status, 'ok');
+      assert.equal(okPreview.mode, 'preview');
+      assert.equal(okPreview.mutationAttempted, false);
+      assert.equal(okPreview.gateReason, MAINT_DEMARCATION_LOCK_REASON);
+      assert.equal(okPreview.notePreview, 'Phân tuyến kiểm tra');
+      assert.deepEqual(okPreview.payload, {
+        RequestId: 7101,
+        TypeId: 2,
+        EmployeeCode: 'EMP900',
+        CauseId: 1,
+        CauseDes: 'Điều phối KTV bảo trì',
+        LoginUser: 'demo.ktv',
+        RequestFrom: 3,
+      });
+
+      const invalidCases = [
+        { ...validArgs, expectedContract: 'OTHER999' },
+        { ...validArgs, objId: 0 },
+        { ...validArgs, supId: -1 },
+        { ...validArgs, supporter: '' },
+        { ...validArgs, account: '' },
+        { ...validArgs, catalogData: noPartnerRes.data },
+        { ...validArgs, catalogData: malRowRes.data },
+        { ...validArgs, partnerId: '30' }, // OwnerType=2 excluded
+        { ...validArgs, blockId: '60' }, // Block belongs to partner 11, not 22
+        { ...validArgs, employeeCode: 'EMP999' }, // Employee belongs to partner 11 / block 60
+        { ...validArgs, causeId: 99 },
+        { ...validArgs, comboConfig: [] },
+        { ...validArgs, note: '<img src=x onerror=alert(1)>' },
+        { ...validArgs, note: 123 },
+      ];
+      for (const bad of invalidCases) {
+        const res = buildMaintenanceDemarcationPreview(bad);
+        assert.notEqual(res.status, 'ok');
+        assert.equal(res.mutationAttempted, false);
+      }
+      assert.equal(demarcCalls.length, seenBeforePreview, 'Demarcation preview must send ZERO network requests');
+    } finally {
+      env.restore();
+    }
+  }
+
+  // 31. Tích hẹn BT: đọc Subteam + bảng múi 1 ngày & xem trước cục bộ (khóa múi đỏ 4 ngày & khóa gửi thật)
+  {
+    const demoAppt = await fetchMaintenanceAppointmentSlots({
+      contract: { objId: 2000001, contract: 'SGN123456', locationId: 4 },
+      ticket: { objId: 2000001, supId: 880202, deptId: 10, locationId: 4, statusBucket: 'backlog' },
+      userLogin: 'demo.ktv',
+      appointmentDate: '2026-12-12',
+      forceDemo: true,
+    });
+    assert.equal(demoAppt.status, 'ok');
+    assert.equal(demoAppt.mode, 'demo');
+    assert.ok(demoAppt.data.slots.some((s) => s.abilityDesc === 1));
+    assert.ok(demoAppt.data.slots.some((s) => s.abilityDesc === 0));
+    assert.ok(demoAppt.data.slots.some((s) => s.abilityDesc === -1));
+
+    const apptCombo = [
+      {
+        ParentName: MAINT_CATALOG_KEYS.SERVICES,
+        Datas: [{ Code: '1', Tittle: 'Internet', Position: 1 }],
+      },
+      {
+        ParentName: MAINT_CATALOG_KEYS.REASON_TRANSFER_APPOINTMENT,
+        Datas: [
+          { Value: 1, Tittle: 'Khách hàng bận đột xuất', Position: 1 },
+          { Value: 2, Tittle: 'Đổi khung giờ theo yêu cầu', Position: 2 },
+        ],
+      },
+    ];
+    const apptCalls = [];
+    const env = createGmMockEnv((req, respond) => {
+      apptCalls.push(req);
+      respond(500, { Message: 'Unexpected appointment request' });
+    });
+
+    try {
+      const sampleContract = {
+        objId: 3201,
+        contract: 'SGN320100',
+        locationId: 79,
+        localType: 12,
+        groupPoints: 'GP-DEMO',
+        locationDistrict: 'Quận 1',
+        locationWard: 'Phường Bến Nghé',
+        typeVip: 0,
+      };
+      const sampleTicket = {
+        objId: 3201,
+        supId: 7201,
+        deptId: 10,
+        locationId: 79,
+        initStatus: 1,
+        clSource: 0,
+        supportDistrict: 'Quận 1',
+        supportWard: 'Phường Bến Nghé',
+        addressUse: '100 Đường Demo',
+        popCode: 'POP1',
+        supporter: 'TIN-HCM',
+        statusBucket: 'backlog',
+        finalStatus: 10,
+        urgentNew: 0,
+      };
+      const sampleInits = [{ ServiceCode: '1', InitStatusCode: '101', InitStatusDesc: 'Mất kết nối' }];
+
+      const badDate = await fetchMaintenanceAppointmentSlots({
+        contract: sampleContract,
+        ticket: sampleTicket,
+        userLogin: 'demo.ktv',
+        appointmentDate: '2026-02-30',
+      });
+      assert.equal(badDate.status, 'error');
+      assert.equal(badDate.reason, 'invalid_appointment_date');
+
+      const badLoc = await fetchMaintenanceAppointmentSlots({
+        contract: { ...sampleContract, locationId: 0 },
+        ticket: { ...sampleTicket, locationId: 0 },
+        userLogin: 'demo.ktv',
+        appointmentDate: '2026-12-12',
+      });
+      assert.equal(badLoc.status, 'error');
+      assert.equal(badLoc.reason, 'invalid_location_id');
+
+      const mismatchIds = await fetchMaintenanceAppointmentSlots({
+        contract: sampleContract,
+        ticket: { ...sampleTicket, objId: 9999 },
+        userLogin: 'demo.ktv',
+        appointmentDate: '2026-12-12',
+      });
+      assert.equal(mismatchIds.status, 'error');
+      assert.equal(mismatchIds.reason, 'invalid_target_ids');
+      assert.equal(apptCalls.length, 0);
+
+      for (const extra of [{}, { permissions: null }, { initAndErrors: null }, { comboConfig: [] }]) {
+        const blocked = await fetchMaintenanceAppointmentSlots({
+          contract: sampleContract, ticket: sampleTicket, initAndErrors: sampleInits,
+          comboConfig: apptCombo, permissions: { IsTINPNC: false },
+          userLogin: 'demo.ktv', appointmentDate: '2026-12-12', ...extra,
+        });
+        assert.equal(blocked.reason, 'unverified_appointment_read_context');
+        assert.equal(apptCalls.length, 0);
+      }
+      const sampleAppt = await fetchMaintenanceAppointmentSlots({
+        contract: sampleContract, ticket: sampleTicket, comboConfig: apptCombo,
+        userLogin: 'demo.ktv', appointmentDate: '2026-12-12', forceDemo: true,
+      });
+      assert.equal(sampleAppt.mode, 'demo');
+      assert.equal(apptCalls.length, 0);
+
+      const callsBeforePreview = apptCalls.length;
+      const validApptArgs = {
+        contract: 'SGN320100',
+        expectedContract: 'SGN320100',
+        objId: 3201,
+        supId: 7201,
+        account: 'demo.ktv',
+        ticket: sampleTicket,
+        contractObj: sampleContract,
+        permissions: { IsTINPNC: false },
+        initAndErrors: sampleInits,
+        comboConfig: apptCombo,
+        appointmentData: sampleAppt.data,
+        appointmentDate: '2026-12-12',
+        timezone: '08:00 - 10:00',
+        causeId: '1',
+      };
+      const okApptPreview = buildMaintenanceAppointmentPreview(validApptArgs);
+      assert.equal(okApptPreview.status, 'ok');
+      assert.equal(okApptPreview.mode, 'preview');
+      assert.equal(okApptPreview.mutationAttempted, false);
+      assert.equal(okApptPreview.gateReason, MAINT_APPOINTMENT_LOCK_REASON);
+      assert.equal(okApptPreview.payload.TimeZone, '08:00 - 10:00');
+      assert.equal(okApptPreview.payload.AppointmentDate, '12-12-2026 00:00:00');
+      assert.equal(okApptPreview.payload.Cause, 1);
+
+      const missingCatZeroCause = buildMaintenanceAppointmentPreview({
+        ...validApptArgs,
+        comboConfig: [],
+        causeId: '',
+      });
+      assert.equal(missingCatZeroCause.reason, 'missing_appointment_reason_catalog');
+
+      const redSlotBlocked = buildMaintenanceAppointmentPreview({
+        ...validApptArgs,
+        timezone: '13:30 - 15:30',
+      });
+      assert.equal(redSlotBlocked.status, 'error');
+      assert.equal(redSlotBlocked.reason, 'unverified_4days_timezone_live');
+      assert.equal(redSlotBlocked.mutationAttempted, false);
+
+      const lockedSlotBlocked = buildMaintenanceAppointmentPreview({
+        ...validApptArgs,
+        timezone: '21:30 - 23:30',
+      });
+      assert.equal(lockedSlotBlocked.status, 'error');
+      assert.equal(lockedSlotBlocked.reason, 'invalid_appointment_slot');
+
+      const badApptCases = [
+        { ...validApptArgs, expectedContract: 'OTHER999' },
+        { ...validApptArgs, ticket: { ...sampleTicket, statusBucket: 'complete' } },
+        { ...validApptArgs, appointmentDate: '2026-12-13' },
+        { ...validApptArgs, appointmentData: { ...sampleAppt.data, mode: 'live' } },
+        { ...validApptArgs, timezone: '' },
+        { ...validApptArgs, permissions: null },
+        { ...validApptArgs, comboConfig: [], causeId: '1' },
+      ];
+      for (const bad of badApptCases) {
+        const res = buildMaintenanceAppointmentPreview(bad);
+        assert.notEqual(res.status, 'ok');
+        assert.equal(res.mutationAttempted, false);
+      }
+      assert.equal(apptCalls.length, callsBeforePreview, 'Appointment preview must send ZERO network requests');
+    } finally {
+      env.restore();
+    }
+  }
+
+  // 32. Ưu tiên BT: đọc get-priority-assigns-gw & xem trước cục bộ (chỉ phiếu tồn, khóa gửi thật)
+  {
+    const demoPrio = await fetchMaintenancePriorityInfo({
+      deptId: 10,
+      account: 'demo.ktv',
+      forceDemo: true,
+    });
+    assert.equal(demoPrio.status, 'ok');
+    assert.equal(demoPrio.mode, 'demo');
+    assert.equal(demoPrio.data.item.deptId, 10);
+
+    let prioMode = 'ok';
+    const prioCalls = [];
+    const env = createGmMockEnv((req, respond) => {
+      prioCalls.push(req);
+      if (prioMode === 'unauth') {
+        respond(401, { Message: 'Unauthorized' });
+        return;
+      }
+      if (req.url === MAINT_ENDPOINTS.getPriorityAssignsGw) {
+        if (prioMode === 'bad_schema') {
+          respond(200, { Succeeded: true, Data: { notArray: true } });
+          return;
+        }
+        if (prioMode === 'malformed_row') {
+          respond(200, {
+            Succeeded: true,
+            Data: [{ deptId: 10, partner: 22, quotaPriorityUsed: 'bad', QuotaPriorityTotal: 5 }],
+          });
+          return;
+        }
+        if (prioMode.startsWith('quota_')) {
+          const row = { deptId: 10, partner: 22, quotaPriorityUsed: 1, QuotaPriorityTotal: 5, quotaHandleAssignUsed: 2, quotaHandleAssignUsedTotal: 4 };
+          if (prioMode === 'quota_missing') delete row.quotaHandleAssignUsed;
+          if (prioMode === 'quota_null') row.QuotaPriorityTotal = null;
+          if (prioMode === 'quota_bad') row.quotaPriorityUsed = 'bad';
+          respond(200, { Succeeded: true, Data: [row] });
+          return;
+        }
+        if (prioMode === 'dup_dept') {
+          respond(200, {
+            Succeeded: true,
+            Data: [
+              { deptId: 10, partner: 22, infDivName: 'TIN-1', quotaPriorityUsed: 1, QuotaPriorityTotal: 5, quotaHandleAssignUsed: 1, quotaHandleAssignUsedTotal: 5 },
+              { deptId: 10, partner: 22, infDivName: 'TIN-2', quotaPriorityUsed: 2, QuotaPriorityTotal: 5, quotaHandleAssignUsed: 1, quotaHandleAssignUsedTotal: 5 },
+            ],
+          });
+          return;
+        }
+        if (prioMode === 'empty_match') {
+          respond(200, { Succeeded: true, Data: [] });
+          return;
+        }
+        respond(200, {
+          Succeeded: true,
+          Message: null,
+          Errors: null,
+          Data: [
+            {
+              QuotaPriorityTotal: 5,
+              deptId: 10,
+              infDivName: 'TIN-HCM',
+              partner: 22,
+              quotaHandleAssignUsed: 4,
+              quotaHandleAssignUsedTotal: 10,
+              quotaPriorityUsed: 5,
+            },
+          ],
+        });
+        return;
+      }
+      respond(500, { Message: `Unexpected URL: ${req.url}` });
+    });
+
+    try {
+      const badDept = await fetchMaintenancePriorityInfo({ deptId: 0, account: 'demo.ktv' });
+      assert.equal(badDept.status, 'error');
+      assert.equal(badDept.reason, 'invalid_dept_id');
+      const noAcct = await fetchMaintenancePriorityInfo({ deptId: 10, account: '' });
+      assert.equal(noAcct.status, 'error');
+      assert.equal(noAcct.reason, 'missing_user_login');
+      assert.equal(prioCalls.length, 0);
+
+      const livePrio = await fetchMaintenancePriorityInfo({ deptId: 10, account: 'demo.ktv' });
+      assert.equal(livePrio.status, 'ok');
+      assert.equal(livePrio.mode, 'live');
+      assert.equal(livePrio.data.item.infDivName, 'TIN-HCM');
+      assert.equal(prioCalls.length, 1);
+      assert.deepEqual(prioCalls[0].body, { deptId: 10, typeId: 2, loginUser: 'demo.ktv' });
+
+      prioMode = 'unauth';
+      assert.equal((await fetchMaintenancePriorityInfo({ deptId: 10, account: 'demo.ktv' })).status, 'iam_expired');
+      prioMode = 'bad_schema';
+      assert.equal(
+        (await fetchMaintenancePriorityInfo({ deptId: 10, account: 'demo.ktv' })).reason,
+        'invalid_priority_catalog_schema'
+      );
+      prioMode = 'malformed_row';
+      assert.equal(
+        (await fetchMaintenancePriorityInfo({ deptId: 10, account: 'demo.ktv' })).reason,
+        'invalid_priority_catalog_schema'
+      );
+      for (const mode of ['quota_missing', 'quota_null', 'quota_bad']) {
+        prioMode = mode;
+        assert.equal((await fetchMaintenancePriorityInfo({ deptId: 10, account: 'demo.ktv' })).reason, 'invalid_priority_catalog_schema');
+      }
+      prioMode = 'dup_dept';
+      assert.equal(
+        (await fetchMaintenancePriorityInfo({ deptId: 10, account: 'demo.ktv' })).reason,
+        'ambiguous_priority_quota'
+      );
+      prioMode = 'empty_match';
+      const emptyPrio = await fetchMaintenancePriorityInfo({ deptId: 10, account: 'demo.ktv' });
+      assert.equal(emptyPrio.status, 'ok');
+      assert.equal(emptyPrio.data.composerReason, 'missing_priority_quota');
+
+      const callsBeforePrioPreview = prioCalls.length;
+      const validPrioArgs = {
+        contract: 'SGN320100',
+        expectedContract: 'SGN320100',
+        objId: 3201,
+        supId: 7201,
+        deptId: 10,
+        finalStatus: 10,
+        backlogs: [2, 0, 6, 7, 10, 5],
+        account: 'demo.ktv',
+        priorityData: livePrio.data,
+      };
+      const okPrioPreview = buildMaintenancePriorityPreview(validPrioArgs);
+      assert.equal(okPrioPreview.status, 'ok');
+      assert.equal(okPrioPreview.mode, 'preview');
+      assert.equal(okPrioPreview.mutationAttempted, false);
+      assert.equal(okPrioPreview.gateReason, MAINT_PRIORITY_LOCK_REASON);
+      assert.ok(okPrioPreview.quotaWarning.length > 0);
+      assert.deepEqual(okPrioPreview.payload, {
+        ObjId: 3201,
+        Contract: 'SGN320100',
+        SupId: 7201,
+        FinalStatus: 10,
+        DeptId: 10,
+        TypeId: 2,
+        TypeUrgent: 2,
+        Urgent: 0,
+        UrgentNew: 4,
+        LoginUser: 'demo.ktv',
+        RequestForm: 9,
+      });
+
+      const badPrioCases = [
+        { ...validPrioArgs, expectedContract: 'OTHER999' },
+        { ...validPrioArgs, backlogs: [1] },
+        { ...validPrioArgs, backlogs: null },
+        { ...validPrioArgs, backlogs: [10, null] },
+        { ...validPrioArgs, deptId: 99 },
+        { ...validPrioArgs, finalStatus: null },
+        { ...validPrioArgs, priorityData: emptyPrio.data },
+        { ...validPrioArgs, priorityData: { item: { ...livePrio.data.item, quotaPriorityUsed: null } } },
+      ];
+      for (const bad of badPrioCases) {
+        const res = buildMaintenancePriorityPreview(bad);
+        assert.notEqual(res.status, 'ok');
+        assert.equal(res.mutationAttempted, false);
+      }
+      assert.equal(prioCalls.length, callsBeforePrioPreview, 'Priority preview must send ZERO network requests');
+    } finally {
+      env.restore();
+    }
+  }
+
+  // 33. BT mở phiếu khi decrypt trả ObjId = 0 (PT-Portal) & Micro trả lỗi chung ISC-OSU04 -> fallback Core (chỉ đọc)
+  {
+    const writeUrls = new Set([
+      MAINT_ENDPOINTS.updateTicketInfo,
+      MAINT_ENDPOINTS.updateEquipment,
+      MAINT_ENDPOINTS.saveErrors,
+      MAINT_ENDPOINTS.updateDiscussion,
+      MAINT_ENDPOINTS.returnFinalStatus,
+    ]);
+    let decryptHandler = () => ({
+      Succeeded: true,
+      Data: JSON.stringify({
+        Contract: 'SGN889900',
+        ObjId: 0,
+        SupId: 0,
+        RedirectFrom: 'PT-Portal',
+        AccountLogin: 'demo.ktv',
+        ModeLogin: 'IAM',
+        Token: '',
+      }),
+    });
+    let microHandler = (_req, respond) =>
+      respond(200, {
+        Succeeded: false,
+        Message: 'Có lỗi phát sinh, vui lòng liên hệ ISC-OSU04 để được hỗ trợ',
+        Data: null,
+      });
+    let coreHandler = (_req, respond) =>
+      respond(200, {
+        success: true,
+        data: { contractInfo: { contractId: 889900, contractNo: 'SGN889900', status: 1, locationId: 79 } },
+      });
+    let listObjId = 889900;
+
+    const env = createGmMockEnv((req, respond) => {
+      if (writeUrls.has(req.url)) return respond(500, { Message: `Unexpected write: ${req.url}` });
+      if (req.url === MAINT_ENDPOINTS.partnerGetContract) {
+        return respond(200, {
+          Succeeded: true,
+          Data: [{ type: 'bt', url: 'https://fox-erp.fpt.net/app/tkbt/bt/ticket?q=Q_PT_PORTAL', isBackLog: true }],
+        });
+      }
+      if (req.url === MAINT_ENDPOINTS.decryptRequest) return respond(200, decryptHandler(req));
+      if (req.url === MAINT_ENDPOINTS.getContractFromMicro) return microHandler(req, respond);
+      if (req.url === MAINT_ENDPOINTS.getContractInfo) return coreHandler(req, respond);
+      if (req.url === MAINT_ENDPOINTS.getListContractInfo) {
+        return respond(200, {
+          Succeeded: true,
+          Data: {
+            splist: [{ id: 6601, objid: listObjId, finalstatus: 10, flag: 1, createdate: '2026-12-12T08:00:00' }],
+            splistdetail: [{ supportlistid: 6601, objid: listObjId }],
+          },
+        });
+      }
+      if (req.url === MAINT_ENDPOINTS.userInfo) return respond(200, { Info: { UserName: 'demo.ktv' } });
+      if (req.url === MAINT_ENDPOINTS.loadComboConfig) return respond(200, { Data: [] });
+      if (req.url === MAINT_ENDPOINTS.getTicketStatus) return respond(200, { Data: { Backlogs: [10] } });
+      if (req.url === MAINT_ENDPOINTS.catalogGetInfoInit) return respond(200, { Data: {} });
+      if (req.url === MAINT_ENDPOINTS.getContractProduct) return respond(200, { data: { contractProducts: [] } });
+      if (req.url === MAINT_ENDPOINTS.getTicketEquipments) return respond(200, { Data: { lstUse: [], lstReturn: [] } });
+      if (req.url === MAINT_ENDPOINTS.getInitAndErrorByTicket) return respond(200, { Data: [] });
+      if (req.url === MAINT_ENDPOINTS.getDiscussionByCode) return respond(200, { Data: [] });
+      if (req.url === MAINT_ENDPOINTS.getReimbursementStatusNextGen) return respond(200, { data: 0 });
+      if (req.url === MAINT_ENDPOINTS.getListRecordTicket) return respond(200, { Data: [] });
+      return respond(404, {});
+    });
+    try {
+      // Nhánh nhập hợp đồng: ObjId = 0 & '0' với Contract khớp + Micro ISC-OSU04 -> thành công qua Core
+      for (const zeroVal of [0, '0']) {
+        env.calls.length = 0;
+        decryptHandler = () => ({
+          Succeeded: true,
+          Data: JSON.stringify({ Contract: 'SGN889900', ObjId: zeroVal, SupId: 0 }),
+        });
+        const res = await fetchMaintenanceTicket('SGN889900');
+        assert.equal(res.status, 'ok', `Expected ok for ObjId=${String(zeroVal)}, got ${res.status}: ${res.message}`);
+        assert.equal(res.contract.objId, 889900);
+        assert.equal(res.contract.authoritativeObjId, 889900);
+        assert.equal(res.ticket.supId, 6601);
+        assert.equal(env.calls.some((c) => writeUrls.has(c.url)), false);
+      }
+
+      // Giữ cachedObjId dương khi decrypt trả ObjId = 0 -> đối chiếu khớp Core & lệch Core
+      const withMatchingCache = await fetchMaintenanceTicket('SGN889900', { cachedObjId: 889900 });
+      assert.equal(withMatchingCache.status, 'ok');
+      const withMismatchCache = await fetchMaintenanceTicket('SGN889900', { cachedObjId: 999999 });
+      assert.equal(withMismatchCache.status, 'contract_mismatch');
+      assert.equal(withMismatchCache.reason, 'objid_mismatch');
+      const withBadCache = await fetchMaintenanceTicket('SGN889900', { cachedObjId: -1 });
+      assert.equal(withBadCache.status, 'error');
+      assert.equal(withBadCache.reason, 'invalid_objid');
+
+      // Nhánh mở trực tiếp từ ?q= (hash): ObjId = 0 & Contract hợp lệ -> thành công qua Core
+      const hashLoc = {
+        hostname: 'fox-erp.fpt.net',
+        pathname: '/app/tkbt/bt/ticket',
+        search: '?q=Q_PT_PORTAL',
+      };
+      const hashRes = await fetchMaintenanceTicket('', { pageLocation: hashLoc });
+      assert.equal(hashRes.status, 'ok');
+      assert.equal(hashRes.contract.contract, 'SGN889900');
+      assert.equal(hashRes.contract.objId, 889900);
+
+      // Các ObjId âm, null, malformed, -0 phải bị chặn trên cả 2 nhánh; lệch Contract/ObjId bị chặn
+      for (const badObjId of [-1, '-1', '-0', null, 'bad', false, {}]) {
+        decryptHandler = () => ({
+          Succeeded: true,
+          Data: JSON.stringify({ Contract: 'SGN889900', ObjId: badObjId }),
+        });
+        assert.equal((await fetchMaintenanceTicket('SGN889900')).status, 'error');
+        assert.equal((await fetchMaintenanceTicket('', { pageLocation: hashLoc })).status, 'error');
+      }
+
+      // Nhánh hash thiếu Contract hoặc ObjId undefined phải bị chặn
+      for (const badHashPayload of [{ ObjId: 0 }, { Contract: '', ObjId: 0 }, { Contract: 'SGN889900' }]) {
+        decryptHandler = () => ({ Succeeded: true, Data: JSON.stringify(badHashPayload) });
+        assert.equal((await fetchMaintenanceTicket('', { pageLocation: hashLoc })).status, 'error');
+      }
+
+      // Nhánh nhập hợp đồng: ObjId=0 thiếu Contract hoặc lệch Contract, hoặc ObjId dương lệch cachedObjId phải chặn
+      for (const badContractPayload of [{ ObjId: 0 }, { Contract: '', ObjId: 0 }, { Contract: 'OTHER999', ObjId: 0 }]) {
+        decryptHandler = () => ({ Succeeded: true, Data: JSON.stringify(badContractPayload) });
+        assert.equal((await fetchMaintenanceTicket('SGN889900')).status, 'contract_mismatch');
+      }
+      decryptHandler = () => ({ Succeeded: true, Data: JSON.stringify({ Contract: 'SGN889900', ObjId: 889900 }) });
+      assert.equal((await fetchMaintenanceTicket('SGN889900', { cachedObjId: 111 })).reason, 'objid_mismatch');
+
+      // Core sai/thiếu & List sai ObjId phải fail closed
+      decryptHandler = () => ({ Succeeded: true, Data: JSON.stringify({ Contract: 'SGN889900', ObjId: 0 }) });
+      coreHandler = (_req, respond) => respond(200, { success: true, data: { contractInfo: null } });
+      assert.equal((await fetchMaintenanceTicket('SGN889900')).status, 'contract_mismatch');
+
+      coreHandler = (_req, respond) =>
+        respond(200, { success: true, data: { contractInfo: { contractId: 889900, contractNo: 'OTHER999' } } });
+      assert.equal((await fetchMaintenanceTicket('SGN889900')).status, 'contract_mismatch');
+
+      coreHandler = (_req, respond) =>
+        respond(200, { success: true, data: { contractInfo: { contractId: 0, contractNo: 'SGN889900' } } });
+      assert.equal((await fetchMaintenanceTicket('SGN889900')).reason, 'missing_objid');
+
+      decryptHandler = () => ({ Succeeded: true, Data: JSON.stringify({ Contract: 'SGN889900', ObjId: 889900 }) });
+      coreHandler = (_req, respond) =>
+        respond(200, { success: true, data: { contractInfo: { contractId: 999999, contractNo: 'SGN889900' } } });
+      assert.equal((await fetchMaintenanceTicket('SGN889900')).reason, 'objid_mismatch');
+
+      decryptHandler = () => ({ Succeeded: true, Data: JSON.stringify({ Contract: 'SGN889900', ObjId: 0 }) });
+      coreHandler = (_req, respond) =>
+        respond(200, { success: true, data: { contractInfo: { contractId: 889900, contractNo: 'SGN889900', status: 1, locationId: 79 } } });
+      listObjId = 999999;
+      assert.equal((await fetchMaintenanceTicket('SGN889900')).status, 'contract_mismatch');
+      listObjId = 889900;
+
+      // Micro auth/offline/quyền/GraphQL/Data!=null/message khác/malformed KHÔNG được fallback Core
+      const nonFallbackMicros = [
+        (_req, respond) => respond(401, { Message: 'Unauthorized' }),
+        (_req, respond) => respond(500, { Message: 'Server Error' }),
+        (_req, respond) => respond(200, { Succeeded: false, Message: 'Permission denied', Data: null }),
+        (_req, respond) => respond(200, { Succeeded: false, Message: 'Không có quyền truy cập', Data: null }),
+        (_req, respond) =>
+          respond(200, {
+            errors: [{ message: 'GraphQL error' }],
+            Succeeded: false,
+            Message: 'Có lỗi phát sinh, vui lòng liên hệ ISC-OSU04 để được hỗ trợ',
+            Data: null,
+          }),
+        (_req, respond) =>
+          respond(200, {
+            Succeeded: false,
+            Message: 'Có lỗi phát sinh, vui lòng liên hệ ISC-OSU04 để được hỗ trợ',
+            Data: { unexpected: true },
+          }),
+        (_req, respond) => respond(200, { Succeeded: false, Message: 'Lỗi nghiệp vụ khác', Data: null }),
+        (_req, respond) => respond(200, null),
+        (_req, respond) => respond(200, 'not-json'),
+        () => {
+          throw new Error('offline');
+        },
+      ];
+      for (const fn of nonFallbackMicros) {
+        env.calls.length = 0;
+        microHandler = fn;
+        const r = await fetchMaintenanceTicket('SGN889900');
+        assert.notEqual(r.status, 'ok');
+        assert.equal(env.calls.some((c) => c.url === MAINT_ENDPOINTS.getContractInfo), false);
+      }
+
+      // Tiền kiểm write (addMaintenanceDiscussion -> maintReadAuthoritativeTarget) phải giữ fail-closed khi Micro trả ISC-OSU04
+      env.calls.length = 0;
+      microHandler = (_req, respond) =>
+        respond(200, {
+          Succeeded: false,
+          Message: 'Có lỗi phát sinh, vui lòng liên hệ ISC-OSU04 để được hỗ trợ',
+          Data: null,
+        });
+      const writeBlocked = await addMaintenanceDiscussion({
+        objId: 889900,
+        supId: 6601,
+        contract: 'SGN889900',
+        expectedContract: 'SGN889900',
+        logonUser: 'demo.ktv',
+        note: 'Kiểm tra preflight fail-closed',
+        code: MAINT_DISCUSSION_CODES.TICKET_NOTE,
+      });
+      assert.notEqual(writeBlocked.status, 'ok');
+      assert.equal(writeBlocked.mutationAttempted, false);
+      assert.equal(env.calls.some((c) => c.url === MAINT_ENDPOINTS.getContractInfo), false);
+      assert.equal(env.calls.some((c) => c.url === MAINT_ENDPOINTS.updateDiscussion), false);
     } finally {
       env.restore();
     }

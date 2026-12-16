@@ -1,14 +1,17 @@
 :host,
 .ri-root {
-  --bg-canvas: #F2F4F7;
+  --bg-canvas: #EEF2F6;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #E9EEF4;
-  --ink-primary: #141B24;
-  --ink-muted: #526072;
-  --accent-signal: #E85D04;
-  --accent-signal-hover: #C94E02;
+  --bg-subtle: #E5EBF2;
+  --ink-primary: #111827;
+  --ink-muted: #4B5565;
+  --accent-signal: #CA4800;
+  --accent-signal-hover: #AD3B00;
   --accent-signal-soft: #FFF3EB;
-  --border-crisp: #D5DCE4;
+  --accent-border: #F6BD92;
+  --border-crisp: #D1D9E2;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.04);
+  --shadow-sheet: 0 -4px 24px rgba(15, 23, 42, 0.14);
   --state-ok: #0F8A5F;
   --state-ok-soft: #E9F7F1;
   --state-warn: #B45309;
@@ -34,6 +37,15 @@
 
 .ri-root button,
 .ri-root input,
+.ri-root select,
+.ri-root textarea,
+.ri-root a {
+  scroll-margin-top: 64px;
+  scroll-margin-bottom: 24px;
+}
+
+.ri-root button,
+.ri-root input,
 .ri-root select {
   font-family: inherit;
   font-size: inherit;
@@ -42,8 +54,9 @@
 .ri-root button:focus-visible,
 .ri-root input:focus-visible,
 .ri-root select:focus-visible,
+.ri-root textarea:focus-visible,
 .ri-root a:focus-visible {
-  outline: 2px solid var(--accent-signal);
+  outline: 2.5px solid var(--accent-signal);
   outline-offset: 2px;
 }
 
@@ -96,12 +109,14 @@
   }
 }
 
-.ri-wide-btn {
+.ri-wide-btn,
+.ri-icon-btn.ri-wide-btn {
   display: none;
 }
 
 @media (min-width: 640px) {
-  .ri-wide-btn {
+  .ri-wide-btn,
+  .ri-icon-btn.ri-wide-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -117,9 +132,12 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  min-height: 52px;
-  background: var(--bg-surface);
+  min-height: 54px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border-crisp);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   padding: 8px 12px;
   display: flex;
   align-items: center;
@@ -135,19 +153,39 @@
 }
 
 .ri-brand-mark {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
   background: var(--accent-signal);
+  box-shadow: 0 0 0 3px var(--accent-signal-soft);
   flex-shrink: 0;
 }
 
 .ri-brand-title {
   margin: 0;
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
   color: var(--ink-primary);
   white-space: nowrap;
+}
+
+.ri-brand-ver {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-crisp);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 429px) {
+  .ri-brand-ver {
+    display: none;
+  }
 }
 
 .ri-topbar-actions {
@@ -212,16 +250,21 @@
 }
 
 .ri-icon-btn {
-  min-height: 34px;
+  min-height: 36px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid var(--border-crisp);
   background: var(--bg-surface);
   color: var(--ink-primary);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .ri-icon-btn:hover {
@@ -230,6 +273,36 @@
 
 .ri-icon-btn:active {
   transform: translateY(1px);
+}
+
+.ri-icon-btn.ri-update-btn {
+  border-color: var(--accent-border);
+  background: var(--accent-signal-soft);
+  color: var(--accent-signal-hover);
+  font-weight: 700;
+}
+
+.ri-icon-btn.ri-update-btn:hover {
+  background: #FFE5D3;
+}
+
+@media (max-width: 429px) {
+  .ri-topbar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .ri-topbar-actions {
+    gap: 5px;
+  }
+
+  .ri-status-pill {
+    padding: 4px 8px;
+  }
+
+  .ri-icon-btn {
+    padding: 5px 9px;
+  }
 }
 
 .ri-main {
@@ -242,17 +315,33 @@
 .ri-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-crisp);
-  border-radius: 12px;
-  padding: 12px;
+  border-radius: 14px;
+  padding: 14px;
+  box-shadow: var(--shadow-card);
 }
 
 /* Khu nhap Ma Hop Dong dung chung */
+.ri-contract-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
 .ri-contract-label {
   display: block;
   font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.ri-contract-hint {
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--ink-muted);
-  margin-bottom: 6px;
+  white-space: nowrap;
 }
 
 .ri-contract-row {
@@ -278,13 +367,14 @@
 
 .ri-contract-input::placeholder {
   font-weight: 400;
-  color: #7D8B9C;
+  color: #5F6E80;
 }
 
 .ri-contract-input:focus {
   outline: none;
   border-color: var(--accent-signal);
   background: var(--bg-surface);
+  box-shadow: 0 0 0 3px var(--accent-signal-soft);
 }
 
 .ri-input-tool {
@@ -298,10 +388,22 @@
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.ri-input-tool:hover {
+.ri-input-tool:hover:not(:disabled) {
   background: var(--bg-subtle);
+}
+
+.ri-input-tool.is-accent {
+  border-color: var(--accent-border);
+  background: var(--accent-signal-soft);
+  color: var(--accent-signal-hover);
+  font-weight: 700;
+}
+
+.ri-input-tool.is-accent:hover:not(:disabled) {
+  background: #FFE5D3;
 }
 
 .ri-recent-wrap {
@@ -344,9 +446,9 @@
 }
 
 .ri-chip {
-  min-height: 36px;
-  padding: 6px 11px;
-  border-radius: 8px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 9px;
   border: 1px solid var(--border-crisp);
   background: var(--bg-canvas);
   color: var(--ink-primary);
@@ -366,9 +468,12 @@
 /* Thanh 5 tab cong cu */
 .ri-tabs {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   overflow-x: auto;
-  padding: 2px 0;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border-crisp);
+  background: var(--bg-subtle);
   scrollbar-width: none;
 }
 
@@ -379,9 +484,9 @@
 .ri-tab {
   min-height: 44px;
   padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border-crisp);
-  background: var(--bg-surface);
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--ink-muted);
   font-size: 14px;
   font-weight: 600;
@@ -391,13 +496,14 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .ri-tab.is-active {
-  border-color: var(--accent-signal);
+  border-color: var(--border-crisp);
   background: var(--bg-surface);
   color: var(--ink-primary);
-  box-shadow: inset 0 -2.5px 0 var(--accent-signal);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), inset 0 -2.5px 0 var(--accent-signal);
 }
 
 .ri-tab.is-planned {
@@ -495,16 +601,18 @@
   min-height: 50px;
   padding: 12px 16px;
   border: none;
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--accent-signal);
   color: #FFFFFF;
   font-size: 15px;
   font-weight: 700;
+  box-shadow: 0 2px 6px rgba(202, 72, 0, 0.24);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .ri-primary-btn:hover:not(:disabled) {
@@ -524,7 +632,7 @@
 .ri-ops-pad {
   margin-top: 12px;
   padding: 10px;
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--bg-canvas);
   border: 1px solid var(--border-crisp);
 }
@@ -545,7 +653,7 @@
 .ri-action-btn {
   min-height: 48px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: 11px;
   border: 1px solid var(--border-crisp);
   background: var(--bg-surface);
   color: var(--ink-primary);
@@ -593,26 +701,74 @@
 
 .ri-secondary-btn {
   flex: 1;
-  min-height: 44px;
+  min-height: 46px;
   padding: 8px 12px;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid var(--border-crisp);
   background: var(--bg-surface);
   color: var(--ink-primary);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  text-align: center;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .ri-secondary-btn:hover:not(:disabled) {
   background: var(--bg-subtle);
 }
 
+.ri-secondary-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
 .ri-secondary-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.ri-secondary-btn.ri-update-surface-btn {
+  border-color: var(--accent-border);
+  background: var(--accent-signal-soft);
+  color: var(--accent-signal-hover);
+  font-weight: 700;
+}
+
+.ri-secondary-btn.ri-update-surface-btn:hover:not(:disabled) {
+  background: #FFE5D3;
+}
+
+.ri-ghost-danger-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--state-danger-border);
+  background: var(--bg-surface);
+  color: var(--state-danger);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.ri-ghost-danger-btn:hover:not(:disabled) {
+  background: var(--state-danger-soft);
+}
+
+.ri-ghost-danger-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.ri-ghost-danger-btn:disabled {
   opacity: 0.48;
   cursor: not-allowed;
 }
@@ -937,16 +1093,28 @@
 }
 
 .ri-sheet {
+  position: relative;
   width: 100%;
   max-width: 480px;
   max-height: 88dvh;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   background: var(--bg-surface);
-  border-top-left-radius: 16px;
-  border-top-right-radius: 16px;
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
   border: 1px solid var(--border-crisp);
-  padding: 16px 14px max(18px, env(safe-area-inset-bottom));
+  box-shadow: var(--shadow-sheet);
+  padding: 20px 14px max(18px, env(safe-area-inset-bottom));
+}
+
+.ri-sheet::before {
+  content: '';
+  display: block;
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-crisp);
+  margin: -8px auto 12px;
 }
 
 @media (min-width: 560px) {
@@ -956,8 +1124,13 @@
   }
 
   .ri-sheet {
-    border-radius: 14px;
+    border-radius: 16px;
+    box-shadow: 0 12px 36px rgba(15, 23, 42, 0.22);
     padding: 18px;
+  }
+
+  .ri-sheet::before {
+    display: none;
   }
 }
 
@@ -1204,15 +1377,16 @@
 
 .ri-sheet-status {
   margin: 10px 0;
-  padding: 12px;
-  border-radius: 10px;
+  padding: 12px 13px;
+  border-radius: 12px;
   border: 1px solid var(--border-crisp);
   background: var(--bg-canvas);
   color: var(--ink-primary);
-  font-size: 13px;
+  font-size: 13.5px;
+  line-height: 1.45;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .ri-sheet-status.is-loading {
@@ -1294,15 +1468,16 @@
 }
 
 .ri-mode-btn {
-  min-height: 44px;
+  min-height: 46px;
   padding: 8px 12px;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1.5px solid var(--border-crisp);
   background: var(--bg-canvas);
   color: var(--ink-primary);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .ri-mode-btn:hover {
@@ -1456,12 +1631,13 @@
   min-height: 48px;
   padding: 10px 14px;
   border: none;
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--state-danger);
   color: #FFFFFF;
   font-size: 15px;
   font-weight: 700;
   cursor: pointer;
+  transition: background-color 0.14s ease;
 }
 
 .ri-danger-btn:hover:not(:disabled) {
@@ -2014,12 +2190,13 @@
 
 /* Android FPT Internal Portal Login Gate */
 .ri-shell.ri-auth-gate-shell {
-  max-width: 520px;
+  max-width: 460px;
   margin: 0 auto;
+  justify-content: center;
 }
 
 .ri-auth-gate {
-  padding: 20px 16px 22px;
+  padding: 20px 16px max(24px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -2028,7 +2205,26 @@
 .ri-auth-gate-head {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+}
+
+.ri-auth-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ri-auth-ver-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-crisp);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ri-auth-gate-sub {
@@ -2037,16 +2233,58 @@
   color: var(--ink-muted);
 }
 
+.ri-auth-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-crisp);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ri-auth-card .ri-sheet-status {
+  margin: 0;
+}
+
+.ri-auth-status-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
 .ri-auth-gate-detail {
-  margin-top: 6px;
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--ink-muted);
 }
 
 .ri-auth-gate-actions {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+
+.ri-auth-secondary-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.ri-auth-gate-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.ri-auth-privacy {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  text-align: center;
+  padding: 0 6px;
 }
 
 /* Phieu bao tri & Chuyen Cloud Camera */
@@ -2137,9 +2375,21 @@
     animation: none;
     border-style: dotted;
   }
+  .ri-icon-btn,
+  .ri-input-tool,
+  .ri-tab,
+  .ri-primary-btn,
+  .ri-secondary-btn,
+  .ri-mode-btn,
+  .ri-danger-btn,
+  .ri-ghost-danger-btn {
+    transition: none;
+  }
   .ri-icon-btn:active,
   .ri-primary-btn:active,
-  .ri-action-btn:active {
+  .ri-secondary-btn:active,
+  .ri-action-btn:active,
+  .ri-ghost-danger-btn:active {
     transform: none;
   }
 }

@@ -159,13 +159,13 @@ jobs:
           ## Remote Inside ${TAG} (${{ steps.pkg.outputs.build_kind }})
 
           - **iPhone 15+ (Safari 1 chạm — Khuyên dùng, miễn phí, không cần máy tính):** Mở trang hướng dẫn tương tác https://lenamtest4-dot.github.io/remote-inside/ios.html trên Safari (hoặc tải \`remote-inside-ios-setup.html\` / \`remote-inside-ios-icon.mobileconfig\` bên dưới).
-          - **App Android (.apk):** Tải \`remote-inside-${TAG}.apk\` bên dưới về điện thoại Android để cài đặt trực tiếp. Từ \`v0.18.2\`, bấm **"Kiểm tra / Tải bản mới (.apk)"** trong menu Tiện ích để tự kiểm tra, tải và xác thực chữ ký rồi mở trình cài đặt (cần cấp quyền nguồn cài và xác nhận; file tạm tự xóa khi mở bản mới). Bản \`v0.18.1\` trở xuống cần mở GitHub Releases để cài lần đầu.
+          - **App Android (.apk):** Tải \`remote-inside-${TAG}.apk\` bên dưới về điện thoại Android để cài đặt trực tiếp. Từ \`v0.18.4\`, có thể bấm **"Cập nhật ứng dụng"** ngay ngoài màn hình đăng nhập, nút **"Cập nhật"** trên thanh đỉnh hoặc **"Kiểm tra / Tải bản mới (.apk)"** trong menu Tiện ích để tự kiểm tra, tải và xác thực chữ ký rồi mở trình cài đặt (file tạm tự xóa khi mở bản mới; bản \`v0.18.2\`–\`v0.18.3\` cập nhật tự động qua menu Tiện ích, bản \`v0.18.1\` trở xuống cần mở GitHub Releases để cài lần đầu).
           - **App iPhone / iOS (.ipa):** Tải \`remote-inside-${TAG}-ios.ipa\` (build không ký, cài miễn phí bằng SideStore / Sideloadly / AltStore / TrollStore).
           - **Bản PC (Userscript 1-link tự cập nhật):** \`dist/remote-inside.user.js\`
-          - **Cập nhật nổi bật (\`v0.18.3\`):**
-            - Phiếu Thi công (\`TK\`): mở lại sửa **SĐT CMR (\`Type=96\`)** có kiểm soát an toàn (bắt buộc đúng 1 dòng \`Type=96\` có token + \`HĐ Bình thường\` + \`BBĐT Signed\`, gửi đúng 1 lần không retry, chờ 15 giây rồi gọi \`reveal-phone\` đối chiếu đủ chữ số; lệch thì khóa auto-retry) kèm hiển thị điều kiện & chi tiết vật tư/trạng thái
-            - Phiếu Bảo trì (\`BT\`): hiển thị chỉ đọc \`AccountReplace\`, \`CheckReplace=1/2\`, ghi nhận mẫu Partner khóa Camera & vật tư phụ độc lập (\`CheckReplace=0\`), báo rõ thiếu quyền \`IsReturnStatus=false\`
-            - Ghi chú \`v0.18.2\`: sửa mở BT (\`ObjId=0\` + \`ISC-OSU04\` fallback Core) và bổ sung kiểm tra/cài đặt cập nhật APK trong app
+          - **Cập nhật nổi bật (\`v0.18.4\`):**
+            - Đưa nút cập nhật ra ngoài màn hình đăng nhập (\`Cập nhật ứng dụng\`, kể cả lúc đang kiểm tra phiên/chưa bật VPN) và thanh đỉnh màn hình chính (\`Cập nhật\`)
+            - Tối ưu giao diện & UX/UI 1 tay chuẩn WCAG 2.2: gom thẻ đăng nhập cân đối giữa màn hình, tách nút xóa phiên/đổi tài khoản dạng viền đỏ nhẹ, thanh đỉnh 1 hàng gọn (ẩn nút \`Mở rộng\` trên màn hình \`< 640px\`), nổi bật nút \`Dán\` mã HĐ, thanh 5 tab dạng segmented rail và bottom-sheet có thanh nắm kéo
+            - Kế thừa \`v0.18.3\`: sửa SĐT CMR (\`Type=96\`) có kiểm soát an toàn trên Phiếu Thi công (\`TK\`), hiển thị chỉ đọc BT/TK và tự tải/cài/dọn APK từ \`v0.18.2\`
           - **Tính năng đã chạy thật (đã xếp lên đầu tab):**
             - Đăng nhập IAM (Azure AD) **1 lần duy nhất** và tự đồng bộ phiên SSO sang toàn bộ cổng Inside, Partner/FOX-ERP, Port, Vật tư, Radius
             - Inside: Tra thông tin HĐ, xem Phiếu triển khai (kèm Clear MAC, Ký BBĐT, Phân tuyến, Cập nhật Online & Sửa SĐT CMR có kiểm soát) / Phiếu bảo trì FOX-ERP (các thao tác rủi ro cao như đóng/hoàn tất/trả phiếu, lưu vật tư/Camera BT, gửi lỗi BT & Phân tuyến/Ưu tiên/Tích hẹn BT hiện tiếp tục khóa an toàn), ByPass, Reset MAC Modem/Box (+ Lịch sử), Kill Session, Clear OSP

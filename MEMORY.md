@@ -1,11 +1,11 @@
-# MEMORY.md — Remote Inside (v0.18.3)
+# MEMORY.md — Remote Inside (v0.18.4)
 
 - **Mục tiêu:** Gom các cổng nội bộ FPT (`Inside`, `FOX-ERP`/`Partner`, `Port`, `Vật tư`, `Radius`, v.v.) về giao diện 1 tay gọn nhẹ cho **Android (`.apk`)**, **iPhone (`.ipa`/Safari)** và **MacBook/PC**.
-- **Đã triển khai ở `v0.18.3` (kế thừa `v0.18.2`):**
-  - **Mở lại sửa SĐT CMR (`TK`, `update-number-phone-camera`):** Yêu cầu đúng 1 dòng `Type=96` có `PhoneToken`, `StatusContract=1`, `BBĐT Signed` toàn bộ (`get-e-contract-record`), khớp `Contract`/`ObjId`/`SupId`; `beforeDispatch` chặn sau mọi `await` preflight; gửi đúng **1 lần không retry**; chờ cố định **15s** rồi gọi `get-contract-phone` + `reveal-phone` đối chiếu khớp tuyệt đối chữ số (lệch trả `unknown` & khóa auto-retry). `IsUpdateNumberPhone` chỉ tham khảo (app không đọc DOM `mdi-pencil`, FOX-ERP kiểm tra quyền cuối cùng).
+- **Đã phát hành ở `v0.18.4` (kế thừa `v0.18.3` & `v0.18.2`):**
+  - **Đưa nút cập nhật ra ngoài:** Thêm `Cập nhật ứng dụng` ngay trên màn hình khóa đăng nhập `renderAuthGatePanel` (kể cả khi `checking`/`syncing`) và nút `Cập nhật` trên thanh đỉnh `renderTopBar` ở app Android/iOS (`triggerNativeAppUpdate()` zero-arg `checkForAppUpdate()`, fallback link release), đồng thời giữ nguyên menu trong `Tiện ích`.
+  - **Tối ưu UX/UI & WCAG 2.2:** Nâng cấp thẻ Auth Gate gọn, phân cấp rõ trạng thái + hàng 2 nút phụ + tách nút xóa phiên/đổi tài khoản dạng ghost-danger; sửa `.ri-icon-btn.ri-wide-btn` ẩn nút `Mở rộng` trên `< 640px` giữ thanh đỉnh 1 hàng gọn; nâng cấp `.ri-tabs` dạng segmented rail, topbar mờ nhẹ, nút `Dán` mã HĐ nổi bật, bottom-sheet có tay nắm, tương phản cam `#CA4800` (>= 4.7:1 với chữ trắng), `:focus-visible` & `scroll-margin-top: 64px`; bổ sung test `T2.30`.
+- **Đã phát hành từ `v0.18.3`:**
+  - **Mở lại sửa SĐT CMR (`TK`, `update-number-phone-camera`):** Đúng 1 dòng `Type=96` có `PhoneToken`, `StatusContract=1`, `BBĐT Signed` toàn bộ (`get-e-contract-record`), khớp `Contract`/`ObjId`/`SupId`; `beforeDispatch` chặn sau mọi `await` preflight; gửi đúng **1 lần không retry**; chờ **15s** đối chiếu `get-contract-phone` + `reveal-phone`.
   - **Hiển thị chỉ đọc BT/TK:** BT hiện `AccountReplace`, `CheckReplace=1/2`, giữ độc lập vật tư phụ (`CheckReplace=0`), báo rõ `IsReturnStatus=false`. TK hiện đầy đủ loại dòng SĐT (`Type=96`/`94`), thẻ điều kiện CMR, `DeviceTypeDesc`/`CauseReturnDesc`/`PolicyCode`/`WarrantyPeriod` và `describeDeploymentCompletionState`.
-  - **Đã xác nhận ở `v0.18.2`:** Người dùng xác nhận mở được phiếu BT trên điện thoại; `v0.18.3` giúp thử luôn luồng tự kiểm tra/tải/cài/dọn APK của `v0.18.2`.
-- **Khảo sát trực tiếp (`2026-12-12`–`16`, đã che PII):**
-  - Đã thu schema live TK (`Type=96` `"Số ĐT CMR"` + nút `mdi-pencil` mở ô inline `input` + `✓`/`✕` khi `BBĐT Signed` & `IsUpdateNumberPhone: true`) và BT (`CheckReplace: 1 -> 2` + `AccountReplace`, `IsReturnStatus: false` trên user hiện tại). Chưa thấy `Phiếu tạo KTC` có dữ liệu, BT `Trả tình trạng` bật / `Đã xử lý đang theo dõi` mở trên FOX-ERP, `Onsite`, dropdown `TicketUrgentProgressStatus` chưa xử lý.
 - **Khóa an toàn (giữ nguyên):** Khóa ghi vật tư/Camera BT, đóng/hoàn tất/trả tình trạng (`TK`/`BT`), live `save_errors`, `reply-discussion`, `update-assign-manual-gw-v2`, gửi Tích hẹn/Ưu tiên BT, tải Tích hẹn live, giữ `PORTALS.camera.locked = true`.
-- **Kiểm chứng & Bảo mật:** Bộ test Node (`npm run build`, `npm test`, `T1`, `T2`) kiểm chứng cục bộ trên mock/static (chưa thử sửa SĐT CMR live); không ghi PII, cookie, token, mật khẩu hay mã HĐ vào repo.
+- **Kiểm chứng & Bảo mật:** Bộ test Node (`npm run build`, `npm test`, `T1`, `T2` gồm `T2.30`) & chụp kiểm tra 390×844 Chrome headless từ `dist/android-app.html`; không ghi PII, cookie, token, mật khẩu hay mã HĐ vào repo.

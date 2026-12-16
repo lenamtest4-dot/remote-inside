@@ -341,6 +341,7 @@ function createTicketUiHarness(overrides = {}) {
   vm.runInContext(`${helpersPart}\n${bodyPart}`, vmCtx);
   vmCtx.mountRemoteInside({
     rootContainer,
+    standalone: Boolean(overrides.standalone),
     pageWindow: fakeWindow,
     pageDocument: fakeDoc,
   });
@@ -3000,6 +3001,122 @@ export async function runTicketUiSafetyTests() {
       findNodes(maintCompTree, (n) => (n.textContent || '').includes('IsReturnStatus=false')).length >= 1,
       'BT complete tab must explicitly mention lack of IsReturnStatus permission'
     );
+  }
+
+  // T2.30: Exposed update buttons on Auth Gate (locked + checking) and main Top Bar (Android/iOS vs Desktop)
+  {
+    const runExposedUpdateScenario = async ({ isIos, hasCheckFn, standalone = true, isAndroidEnv = true }) => {
+      let checkCalls = 0;
+      const openedUrls = [];
+      const fakeBridge = {
+        openExternalBrowser(url) {
+          openedUrls.push(String(url || ''));
+        },
+      };
+      if (hasCheckFn) {
+        fakeBridge.checkForAppUpdate = (...args) => {
+          assert.equal(args.length, 0, 'Exposed checkForAppUpdate must remain zero-arg');
+          checkCalls += 1;
+        };
+      }
+      const api = createTicketUiHarness({
+        standalone,
+        remoteInsideNative: isAndroidEnv ? fakeBridge : undefined,
+        adapters: {
+          isAndroidAppEnv: () => Boolean(isAndroidEnv),
+          isIosAppEnv: () => Boolean(isIos),
+          checkPortalSession: async () => ({
+            state: 'offline',
+            label: 'Offline',
+            detail: 'Không chạm tới được inside.fpt.net.',
+          }),
+        },
+      });
+      // Let initial standalone bootstrapAndroidAuthGate promise settle
+      await new Promise((r) => setTimeout(r, 0));
+
+      if (standalone && isAndroidEnv) {
+        // 1) Auth Gate locked state
+        api.state.authGate = 'locked';
+        api.state.authGateReason = 'offline';
+        api.render();
+        const gateUpdateBtn = findNodes(
+          api.rootContainer,
+          (n) => n.tagName === 'BUTTON' && (n.textContent || '').trim() === 'Cập nhật ứng dụng'
+        )[0];
+        assert.ok(gateUpdateBtn, 'Auth Gate locked screen must expose "Cập nhật ứng dụng" button');
+        assert.ok(
+          findNodes(
+            api.rootContainer,
+            (n) => n.tagName === 'BUTTON' && (n.textContent || '').trim() === 'Đăng nhập cổng nội bộ FPT'
+          ).length >= 1,
+          'Auth Gate must preserve primary login CTA'
+        );
+        assert.ok(
+          findNodes(
+            api.rootContainer,
+            (n) => n.tagName === 'BUTTON' && (n.className || '').includes('ri-ghost-danger-btn')
+          ).length >= 1,
+          'Auth Gate session reset button must use calm ghost danger style'
+        );
+        gateUpdateBtn.dispatchEvent('click');
+
+        // 2) Auth Gate checking/busy state still exposes update
+        api.state.authGate = 'checking';
+        api.render();
+        const busyUpdateBtn = findNodes(
+          api.rootContainer,
+          (n) => n.tagName === 'BUTTON' && (n.textContent || '').trim() === 'Cập nhật ứng dụng'
+        )[0];
+        assert.ok(busyUpdateBtn, 'Auth Gate checking state must still expose "Cập nhật ứng dụng"');
+        busyUpdateBtn.dispatchEvent('click');
+      }
+
+      // 3) Main Top Bar when unlocked
+      api.state.authGate = 'unlocked';
+      api.state.isOpen = true;
+      api.render();
+      const topbarUpdateBtn = findNodes(
+        api.rootContainer,
+        (n) =>
+          n.tagName === 'BUTTON' &&
+          (n.className || '').includes('ri-update-btn') &&
+          (n.textContent || '').trim() === 'Cập nhật'
+      )[0];
+
+      if (isAndroidEnv) {
+        assert.ok(topbarUpdateBtn, 'Main Top Bar must expose "Cập nhật" button in native Android/iOS env');
+        topbarUpdateBtn.dispatchEvent('click');
+      } else {
+        assert.equal(topbarUpdateBtn, undefined, 'Desktop userscript Top Bar must not render native update button');
+      }
+
+      return { checkCalls, openedUrls };
+    };
+
+    const androidExposed = await runExposedUpdateScenario({ isIos: false, hasCheckFn: true });
+    assert.equal(androidExposed.checkCalls, 3);
+    assert.deepEqual(androidExposed.openedUrls, []);
+
+    const legacyExposed = await runExposedUpdateScenario({ isIos: false, hasCheckFn: false });
+    assert.equal(legacyExposed.checkCalls, 0);
+    assert.equal(legacyExposed.openedUrls.length, 3);
+    assert.ok(
+      legacyExposed.openedUrls.every((u) => u === 'https://github.com/lenamtest4-dot/remote-inside/releases')
+    );
+
+    const iosExposed = await runExposedUpdateScenario({ isIos: true, hasCheckFn: true });
+    assert.equal(iosExposed.checkCalls, 0);
+    assert.equal(iosExposed.openedUrls.length, 3);
+
+    const desktopBar = await runExposedUpdateScenario({
+      isIos: false,
+      hasCheckFn: false,
+      standalone: false,
+      isAndroidEnv: false,
+    });
+    assert.equal(desktopBar.checkCalls, 0);
+    assert.deepEqual(desktopBar.openedUrls, []);
   }
 
   console.log('   OK: UI Ticket Lifecycle & Concurrency Tests (T2) passed.');

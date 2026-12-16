@@ -9137,7 +9137,19 @@ export function mountRemoteInside({
           },
         });
 
-    const rightControls = [pill, wideBtn, scanBtn];
+    const appVersion =
+      typeof __REMOTE_INSIDE_VERSION__ !== 'undefined' ? __REMOTE_INSIDE_VERSION__ : '0.18.4';
+    const updateBtn = isAndroid
+      ? el('button', {
+          type: 'button',
+          className: 'ri-icon-btn ri-update-btn',
+          text: 'Cập nhật',
+          'aria-label': 'Kiểm tra và tải bản cập nhật ứng dụng',
+          onClick: () => triggerNativeAppUpdate(),
+        })
+      : null;
+
+    const rightControls = [pill, wideBtn, updateBtn, scanBtn].filter(Boolean);
     if (!standalone) {
       rightControls.push(
         el('button', {
@@ -9153,6 +9165,7 @@ export function mountRemoteInside({
       el('div', { className: 'ri-brand' }, [
         el('span', { className: 'ri-brand-mark' }),
         el('h1', { className: 'ri-brand-title', text: 'Remote Inside' }),
+        el('span', { className: 'ri-brand-ver', text: `v${appVersion}` }),
       ]),
       el('div', { className: 'ri-topbar-actions' }, rightControls),
     ]);
@@ -9228,7 +9241,7 @@ export function mountRemoteInside({
 
     const pasteBtn = el('button', {
       type: 'button',
-      className: 'ri-input-tool',
+      className: 'ri-input-tool is-accent',
       disabled: dockBusy,
       text: 'Dán',
       onClick: handlePasteContract,
@@ -9248,11 +9261,17 @@ export function mountRemoteInside({
     });
 
     const blocks = [
-      el('label', {
-        className: 'ri-contract-label',
-        for: 'ri-contract-field',
-        text: 'Mã hợp đồng (dùng chung cho cả 5 công cụ)',
-      }),
+      el('div', { className: 'ri-contract-head' }, [
+        el('label', {
+          className: 'ri-contract-label',
+          for: 'ri-contract-field',
+          text: 'Mã hợp đồng',
+        }),
+        el('span', {
+          className: 'ri-contract-hint',
+          text: 'Dùng chung 5 cổng',
+        }),
+      ]),
       el('div', { className: 'ri-contract-row' }, [input, pasteBtn, clearBtn]),
     ];
 
@@ -19169,6 +19188,24 @@ export function mountRemoteInside({
     ]);
   }
 
+  function triggerNativeAppUpdate() {
+    const win = pageWindow || (typeof window !== 'undefined' ? window : null);
+    const nativeBridge = win ? win.RemoteInsideNative : null;
+    if (!nativeBridge) return;
+    if (
+      !isIosAppEnv() &&
+      typeof nativeBridge.checkForAppUpdate === 'function'
+    ) {
+      nativeBridge.checkForAppUpdate();
+      return;
+    }
+    if (typeof nativeBridge.openExternalBrowser === 'function') {
+      nativeBridge.openExternalBrowser(
+        'https://github.com/lenamtest4-dot/remote-inside/releases'
+      );
+    }
+  }
+
   function renderAndroidAppMenuSheet() {
     const versionStr =
       typeof __REMOTE_INSIDE_VERSION__ !== 'undefined' ? __REMOTE_INSIDE_VERSION__ : '0.10.0';
@@ -19236,27 +19273,11 @@ export function mountRemoteInside({
             type: 'button',
             className: 'ri-secondary-btn',
             text: isIosAppEnv() ? 'Kiểm tra / Tải bản mới (.ipa)' : 'Kiểm tra / Tải bản mới (.apk)',
-            onClick: () => {
-              const nativeBridge =
-                typeof window !== 'undefined' ? window.RemoteInsideNative : null;
-              if (!nativeBridge) return;
-              if (
-                !isIosAppEnv() &&
-                typeof nativeBridge.checkForAppUpdate === 'function'
-              ) {
-                nativeBridge.checkForAppUpdate();
-                return;
-              }
-              if (typeof nativeBridge.openExternalBrowser === 'function') {
-                nativeBridge.openExternalBrowser(
-                  'https://github.com/lenamtest4-dot/remote-inside/releases'
-                );
-              }
-            },
+            onClick: () => triggerNativeAppUpdate(),
           }),
           el('button', {
             type: 'button',
-            className: 'ri-danger-btn',
+            className: 'ri-ghost-danger-btn',
             text: 'Đăng xuất & Đổi tài khoản FPT',
             onClick: () => handleAndroidLogout({ openLoginAfter: false }),
           }),
@@ -19495,45 +19516,56 @@ export function mountRemoteInside({
 
   function renderAuthGatePanel() {
     const appVersion =
-      typeof __REMOTE_INSIDE_VERSION__ !== 'undefined' ? __REMOTE_INSIDE_VERSION__ : '0.14.3';
+      typeof __REMOTE_INSIDE_VERSION__ !== 'undefined' ? __REMOTE_INSIDE_VERSION__ : '0.18.4';
     const isBusy = state.authGate === 'checking' || state.authGateSyncing;
+    const isOffline = state.authGateReason === 'offline';
     const statusText = state.authGateSyncing
       ? state.iamSyncText || 'Đang đồng bộ phiên sang các cổng FPT…'
       : state.authGateDetail || 'Đang kiểm tra phiên đăng nhập cổng nội bộ FPT…';
 
-    const bodyParts = [
-      el('div', { className: 'ri-auth-gate-head' }, [
-        el('div', { className: 'ri-brand' }, [
-          el('span', { className: 'ri-brand-mark' }),
-          el('h1', { className: 'ri-brand-title', text: `Remote Inside v${appVersion}` }),
-        ]),
-        el('div', { className: 'ri-auth-gate-sub', text: 'Cổng nội bộ FPT — Bắt buộc đăng nhập trước khi dùng tool' }),
-      ]),
-    ];
+    const updateButtonLabel = isIosAppEnv()
+      ? 'Kiểm tra / Tải bản mới (.ipa)'
+      : 'Kiểm tra / Tải bản mới (.apk)';
 
+    const cardChildren = [];
     if (isBusy) {
-      bodyParts.push(
+      cardChildren.push(
         el('div', { className: 'ri-sheet-status is-loading', 'aria-live': 'polite' }, [
           el('span', { className: 'ri-spinner' }),
           el('span', { text: statusText }),
+        ]),
+        el('div', { className: 'ri-auth-gate-actions' }, [
+          el('button', {
+            type: 'button',
+            className: 'ri-secondary-btn ri-update-surface-btn',
+            text: 'Cập nhật ứng dụng',
+            'aria-label': updateButtonLabel,
+            onClick: () => triggerNativeAppUpdate(),
+          }),
         ])
       );
     } else {
-      bodyParts.push(
+      cardChildren.push(
         el(
           'div',
           {
             className: 'ri-sheet-status',
-            'data-tone': state.authGateReason === 'offline' ? 'error' : 'warn',
+            'data-tone': isOffline ? 'error' : 'warn',
             'aria-live': 'polite',
           },
           [
             el('div', {
-              text: 'Đăng nhập trên trang nội bộ FPT (inside.fpt.net → IAM / Azure AD) bằng tài khoản chính chủ của bạn trước khi sử dụng công cụ. Ứng dụng không lưu mật khẩu hay cài sẵn tài khoản mặc định.',
+              className: 'ri-auth-status-title',
+              text: isOffline
+                ? 'Chưa kết nối mạng nội bộ FPT'
+                : 'Phiên đăng nhập IAM chưa sẵn sàng',
             }),
-            state.authGateDetail
-              ? el('div', { className: 'ri-auth-gate-detail', text: state.authGateDetail })
-              : null,
+            el('div', {
+              className: 'ri-auth-gate-detail',
+              text:
+                state.authGateDetail ||
+                'Bật VPN công ty và đăng nhập tài khoản FPT chính chủ trên inside.fpt.net trước khi thao tác.',
+            }),
           ]
         ),
         el('div', { className: 'ri-auth-gate-actions' }, [
@@ -19543,18 +19575,55 @@ export function mountRemoteInside({
             text: 'Đăng nhập cổng nội bộ FPT',
             onClick: () => openFptInternalLoginGate(),
           }),
+          el('div', { className: 'ri-auth-secondary-row' }, [
+            el('button', {
+              type: 'button',
+              className: 'ri-secondary-btn',
+              text: 'Kiểm tra lại phiên',
+              onClick: () =>
+                bootstrapAndroidAuthGate({ autoOpenLogin: false, allowSsoWarmup: true }),
+            }),
+            el('button', {
+              type: 'button',
+              className: 'ri-secondary-btn ri-update-surface-btn',
+              text: 'Cập nhật ứng dụng',
+              'aria-label': updateButtonLabel,
+              onClick: () => triggerNativeAppUpdate(),
+            }),
+          ]),
+        ])
+      );
+    }
+
+    const bodyParts = [
+      el('div', { className: 'ri-auth-gate-head' }, [
+        el('div', { className: 'ri-auth-brand-row' }, [
+          el('div', { className: 'ri-brand' }, [
+            el('span', { className: 'ri-brand-mark' }),
+            el('h1', { className: 'ri-brand-title', text: 'Remote Inside' }),
+          ]),
+          el('span', { className: 'ri-auth-ver-pill', text: `v${appVersion}` }),
+        ]),
+        el('div', {
+          className: 'ri-auth-gate-sub',
+          text: 'Bảng điều khiển KTV FPT • Đăng nhập nội bộ',
+        }),
+      ]),
+      el('div', { className: 'ri-auth-card' }, cardChildren),
+    ];
+
+    if (!isBusy) {
+      bodyParts.push(
+        el('div', { className: 'ri-auth-gate-footer' }, [
           el('button', {
             type: 'button',
-            className: 'ri-secondary-btn',
-            text: 'Kiểm tra lại phiên',
-            onClick: () =>
-              bootstrapAndroidAuthGate({ autoOpenLogin: false, allowSsoWarmup: true }),
-          }),
-          el('button', {
-            type: 'button',
-            className: 'ri-danger-btn',
+            className: 'ri-ghost-danger-btn',
             text: 'Xóa sạch phiên cũ & Đổi tài khoản',
             onClick: () => handleAndroidLogout({ openLoginAfter: true }),
+          }),
+          el('div', {
+            className: 'ri-auth-privacy',
+            text: 'Ứng dụng không lưu mật khẩu hay tài khoản mặc định — chỉ dùng phiên IAM chính chủ trên inside.fpt.net.',
           }),
         ])
       );

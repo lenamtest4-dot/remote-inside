@@ -7792,6 +7792,66 @@ export function mountRemoteInside({
     renderConfirm();
   }
 
+  function runAfterPaint(fn) {
+    try {
+      const raf =
+        pageWindow && typeof pageWindow.requestAnimationFrame === 'function'
+          ? pageWindow.requestAnimationFrame.bind(pageWindow)
+          : typeof requestAnimationFrame === 'function'
+          ? requestAnimationFrame
+          : null;
+      if (raf) {
+        raf(() => fn());
+        return;
+      }
+    } catch {
+      // ignore
+    }
+    fn();
+  }
+
+  function scrollResultCardIntoView() {
+    runAfterPaint(() => {
+      try {
+        if (!mainLayer || typeof mainLayer.querySelector !== 'function') return;
+        const card = mainLayer.querySelector('.ri-result-card');
+        if (card && typeof card.scrollIntoView === 'function') {
+          const topbar = mainLayer.querySelector('.ri-topbar');
+          if (topbar && typeof topbar.getBoundingClientRect === 'function' && card.style) {
+            const h = Math.ceil(topbar.getBoundingClientRect().height || 0);
+            if (h > 0) {
+              card.style.scrollMarginTop = `${h + 12}px`;
+            }
+          }
+          card.scrollIntoView({
+            behavior: 'auto',
+            block: 'start',
+          });
+        }
+      } catch {
+        // ignore
+      }
+    });
+  }
+
+  function scrollActiveTabIntoView(containerEl, selector) {
+    runAfterPaint(() => {
+      try {
+        if (!containerEl || typeof containerEl.querySelector !== 'function') return;
+        const activeTab = containerEl.querySelector(selector);
+        if (activeTab && typeof activeTab.scrollIntoView === 'function') {
+          activeTab.scrollIntoView({
+            behavior: 'auto',
+            inline: 'center',
+            block: 'nearest',
+          });
+        }
+      } catch {
+        // ignore
+      }
+    });
+  }
+
   async function triggerAction(action) {
     if (state.isRunning || isAnyTicketWriteBusy()) return;
     const activePortal = PORTALS[state.activePortalId];
@@ -7807,6 +7867,7 @@ export function mountRemoteInside({
           message: check.error,
         };
         renderMain();
+        scrollResultCardIntoView();
         return;
       }
       state.contractInput = check.value;
@@ -7971,6 +8032,9 @@ export function mountRemoteInside({
       state.isRunning = false;
       state.runningActionId = '';
       render();
+      if (state.result) {
+        scrollResultCardIntoView();
+      }
     }
   }
 
@@ -9138,7 +9202,7 @@ export function mountRemoteInside({
         });
 
     const appVersion =
-      typeof __REMOTE_INSIDE_VERSION__ !== 'undefined' ? __REMOTE_INSIDE_VERSION__ : '0.18.4';
+      typeof __REMOTE_INSIDE_VERSION__ !== 'undefined' ? __REMOTE_INSIDE_VERSION__ : '0.18.5';
     const updateBtn = isAndroid
       ? el('button', {
           type: 'button',
@@ -10388,7 +10452,7 @@ export function mountRemoteInside({
             text: isInsideKill
               ? 'Kiểm tra đúng IP đang chạy bên dưới rồi chạm nút Kill để ngắt phiên (2 bước xác nhận ngay trên dòng).'
               : isInsideDeploy
-              ? 'Thao tác phiếu triển khai: xem thông số, phân tuyến KTV, đồng bộ Online, Clear MAC, lưu thi công & ký BBĐT (Hoàn tất và sửa SĐT CMR đang tạm khóa).'
+              ? 'Thao tác phiếu triển khai: xem thông số, phân tuyến KTV, đồng bộ Online, Clear MAC, lưu thi công, sửa SĐT CMR (có kiểm soát) & ký BBĐT (Hoàn tất đang tạm khóa).'
               : isInsideMaint
               ? 'Xem phiếu bảo trì, mở Chuyển Cloud (Partner), gửi ghi chú, lưu thông tin đại diện/cơ bản & đổi phiếu cuối (lưu vật tư/lỗi và đóng/trả phiếu đang tạm khóa).'
               : isRecallManage
@@ -13054,7 +13118,7 @@ export function mountRemoteInside({
         const topUtilityBtns = [
           el('button', {
             type: 'button',
-            className: 'ri-text-btn',
+            className: 'ri-sheet-mini-btn',
             disabled: isBusy,
             text: 'Tải lại phiếu',
             onClick: () => loadDeployTicketModal(contractId || summary.contract, ticket.supId),
@@ -13064,7 +13128,7 @@ export function mountRemoteInside({
           topUtilityBtns.unshift(
             el('button', {
               type: 'button',
-              className: 'ri-text-btn',
+              className: 'ri-sheet-mini-btn is-accent',
               text: 'Mở phiếu gốc',
               onClick: () => {
                 openExternalOrPortalUrl(state.deployTicketUrl, {
@@ -13079,78 +13143,98 @@ export function mountRemoteInside({
 
         sheetParts.push(
           el('div', { className: 'ri-confirm-input-wrap' }, [
-            el('div', { className: 'ri-inline-head' }, [
+            el('div', { className: 'ri-sheet-meta-bar' }, [
               el('span', {
-                className: 'ri-confirm-label',
+                className: 'ri-sheet-meta-title',
                 text: `${ticket.depCode} • ${ticket.statusDesc}`,
               }),
-              el('div', { className: 'ri-result-actions' }, topUtilityBtns),
+              el('div', { className: 'ri-sheet-mini-row' }, topUtilityBtns),
             ]),
-            el('div', { className: 'ri-mode-row' }, [
-              el('button', {
-                type: 'button',
-                className: `ri-mode-btn${state.deployTab === 'overview' ? ' is-active' : ''}`,
-                text: 'Tổng quan',
-                onClick: () => {
-                  state.deployTab = 'overview';
-                  state.deployArmedAction = '';
-                  renderConfirm();
-                },
-              }),
-              el('button', {
-                type: 'button',
-                className: `ri-mode-btn${state.deployTab === 'reassign' ? ' is-active' : ''}`,
-                text: 'Phân tuyến',
-                onClick: () => {
-                  state.deployTab = 'reassign';
-                  state.deployArmedAction = '';
-                  renderConfirm();
-                  loadDeployReassignData();
-                },
-              }),
-              el('button', {
-                type: 'button',
-                className: `ri-mode-btn${state.deployTab === 'equipment' ? ' is-active' : ''}`,
-                text: `Vật tư & MAC (${eq.importItems.length})`,
-                onClick: () => {
-                  state.deployTab = 'equipment';
-                  state.deployArmedAction = '';
-                  renderConfirm();
-                },
-              }),
-              el('button', {
-                type: 'button',
-                className: `ri-mode-btn${state.deployTab === 'complete' ? ' is-active' : ''}`,
-                text: 'Hoàn tất',
-                onClick: () => {
-                  state.deployTab = 'complete';
-                  state.deployArmedAction = '';
-                  renderConfirm();
-                },
-              }),
-              el('button', {
-                type: 'button',
-                className: `ri-mode-btn${state.deployTab === 'extras' ? ' is-active' : ''}`,
-                text: 'SĐT & BBĐT',
-                onClick: () => {
-                  state.deployTab = 'extras';
-                  state.deployArmedAction = '';
-                  renderConfirm();
-                  loadDeployExtrasForModal();
-                },
-              }),
-              el('button', {
-                type: 'button',
-                className: `ri-mode-btn ri-mode-btn--wide${state.deployTab === 'history' ? ' is-active' : ''}`,
-                text: 'Dịch vụ & Lịch sử',
-                onClick: () => {
-                  state.deployTab = 'history';
-                  state.deployArmedAction = '';
-                  renderConfirm();
-                  loadDeployLookupSection(state.deployLookupKind || 'discussion');
-                },
-              }),
-            ]),
+            el(
+              'div',
+              {
+                className: 'ri-sheet-tabs',
+                role: 'tablist',
+                'aria-label': 'Mục phiếu triển khai',
+              },
+              [
+                el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': state.deployTab === 'overview' ? 'true' : 'false',
+                  className: `ri-sheet-tab${state.deployTab === 'overview' ? ' is-active' : ''}`,
+                  text: 'Tổng quan',
+                  onClick: () => {
+                    state.deployTab = 'overview';
+                    state.deployArmedAction = '';
+                    renderConfirm();
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': state.deployTab === 'reassign' ? 'true' : 'false',
+                  className: `ri-sheet-tab${state.deployTab === 'reassign' ? ' is-active' : ''}`,
+                  text: 'Phân tuyến',
+                  onClick: () => {
+                    state.deployTab = 'reassign';
+                    state.deployArmedAction = '';
+                    renderConfirm();
+                    loadDeployReassignData();
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': state.deployTab === 'equipment' ? 'true' : 'false',
+                  className: `ri-sheet-tab${state.deployTab === 'equipment' ? ' is-active' : ''}`,
+                  text: `Vật tư & MAC (${eq.importItems.length})`,
+                  onClick: () => {
+                    state.deployTab = 'equipment';
+                    state.deployArmedAction = '';
+                    renderConfirm();
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': state.deployTab === 'complete' ? 'true' : 'false',
+                  className: `ri-sheet-tab${state.deployTab === 'complete' ? ' is-active' : ''}`,
+                  text: 'Hoàn tất',
+                  onClick: () => {
+                    state.deployTab = 'complete';
+                    state.deployArmedAction = '';
+                    renderConfirm();
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': state.deployTab === 'extras' ? 'true' : 'false',
+                  className: `ri-sheet-tab${state.deployTab === 'extras' ? ' is-active' : ''}`,
+                  text: 'SĐT & BBĐT',
+                  onClick: () => {
+                    state.deployTab = 'extras';
+                    state.deployArmedAction = '';
+                    renderConfirm();
+                    loadDeployExtrasForModal();
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': state.deployTab === 'history' ? 'true' : 'false',
+                  className: `ri-sheet-tab${state.deployTab === 'history' ? ' is-active' : ''}`,
+                  text: 'Dịch vụ & Lịch sử',
+                  onClick: () => {
+                    state.deployTab = 'history';
+                    state.deployArmedAction = '';
+                    renderConfirm();
+                    loadDeployLookupSection(state.deployLookupKind || 'discussion');
+                  },
+                }),
+              ]
+            ),
           ])
         );
 
@@ -14805,7 +14889,7 @@ export function mountRemoteInside({
           utilBtns.push(
             el('button', {
               type: 'button',
-              className: 'ri-text-btn',
+              className: 'ri-sheet-mini-btn is-accent',
               text: 'Mở Chuyển Cloud (Partner)',
               onClick: () =>
                 openExternalOrPortalUrl(state.maintPartnerUrl, {
@@ -14820,7 +14904,7 @@ export function mountRemoteInside({
           utilBtns.push(
             el('button', {
               type: 'button',
-              className: 'ri-text-btn',
+              className: 'ri-sheet-mini-btn',
               text: 'Mở FOX-ERP',
               onClick: () =>
                 openExternalOrPortalUrl(state.maintFoxUrl, {
@@ -14834,7 +14918,7 @@ export function mountRemoteInside({
         utilBtns.push(
           el('button', {
             type: 'button',
-            className: 'ri-text-btn',
+            className: 'ri-sheet-mini-btn',
             disabled: isBusy,
             text: 'Tải lại',
             onClick: () => loadMaintTicketModal(contract.contract || contractId, ticket.supId),
@@ -14843,70 +14927,88 @@ export function mountRemoteInside({
 
         sheetParts.push(
           el('div', { className: 'ri-confirm-input-wrap' }, [
-            el('div', { className: 'ri-inline-head' }, [
+            el('div', { className: 'ri-sheet-meta-bar' }, [
               el('span', {
-                className: 'ri-confirm-label',
+                className: 'ri-sheet-meta-title',
                 text: `${ticket.no} • ${ticket.statusName}${ticket.flag === 1 ? ' • Phiếu cuối' : ''}`,
               }),
-              el('div', { className: 'ri-result-actions' }, utilBtns),
+              el('div', { className: 'ri-sheet-mini-row' }, utilBtns),
             ]),
-            el('div', { className: 'ri-mode-row' }, [
-              el('button', {
-                type: 'button',
-                className: `ri-mode-btn${state.maintTab === 'overview' ? ' is-active' : ''}`,
-                text: 'Tổng quan',
-                onClick: () => {
-                  state.maintTab = 'overview';
-                  state.maintArmedAction = '';
-                  renderConfirm();
-                },
-              }),
-              el('button', {
-                type: 'button',
-                className: `ri-mode-btn${state.maintTab === 'materials' ? ' is-active' : ''}`,
-                text: `Vật tư & Cloud (${state.maintEditUse.length + state.maintEditReturn.length})`,
-                onClick: () => {
-                  state.maintTab = 'materials';
-                  state.maintArmedAction = '';
-                  renderConfirm();
-                  loadMaintMaterialCatalogs();
-                },
-              }),
-              el('button', {
-                type: 'button',
-                className: `ri-mode-btn${state.maintTab === 'service' ? ' is-active' : ''}`,
-                text: `Lỗi & Ghi chú (${state.maintEditErrors.length})`,
-                onClick: () => {
-                  state.maintTab = 'service';
-                  state.maintArmedAction = '';
-                  renderConfirm();
-                  if (state.maintErrServiceCode) {
-                    loadMaintErrorCatalogForService(state.maintErrServiceCode);
-                  }
-                },
-              }),
-              el('button', {
-                type: 'button',
-                className: `ri-mode-btn${state.maintTab === 'complete' ? ' is-active' : ''}`,
-                text: 'Thông tin & Đóng',
-                onClick: () => {
-                  state.maintTab = 'complete';
-                  state.maintArmedAction = '';
-                  renderConfirm();
-                },
-              }),
-              el('button', {
-                type: 'button',
-                className: `ri-mode-btn ri-mode-btn--wide${state.maintTab === 'lookup' ? ' is-active' : ''}`,
-                text: 'Tra cứu & Lịch sử',
-                onClick: () => {
-                  state.maintTab = 'lookup';
-                  state.maintArmedAction = '';
-                  renderConfirm();
-                  loadMaintLookupSection(state.maintLookupKind || 'appointment');
-                },
-              }),
-            ]),
+            el(
+              'div',
+              {
+                className: 'ri-sheet-tabs',
+                role: 'tablist',
+                'aria-label': 'Mục phiếu bảo trì',
+              },
+              [
+                el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': state.maintTab === 'overview' ? 'true' : 'false',
+                  className: `ri-sheet-tab${state.maintTab === 'overview' ? ' is-active' : ''}`,
+                  text: 'Tổng quan',
+                  onClick: () => {
+                    state.maintTab = 'overview';
+                    state.maintArmedAction = '';
+                    renderConfirm();
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': state.maintTab === 'materials' ? 'true' : 'false',
+                  className: `ri-sheet-tab${state.maintTab === 'materials' ? ' is-active' : ''}`,
+                  text: `Vật tư & Cloud (${state.maintEditUse.length + state.maintEditReturn.length})`,
+                  onClick: () => {
+                    state.maintTab = 'materials';
+                    state.maintArmedAction = '';
+                    renderConfirm();
+                    loadMaintMaterialCatalogs();
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': state.maintTab === 'service' ? 'true' : 'false',
+                  className: `ri-sheet-tab${state.maintTab === 'service' ? ' is-active' : ''}`,
+                  text: `Lỗi & Ghi chú (${state.maintEditErrors.length})`,
+                  onClick: () => {
+                    state.maintTab = 'service';
+                    state.maintArmedAction = '';
+                    renderConfirm();
+                    if (state.maintErrServiceCode) {
+                      loadMaintErrorCatalogForService(state.maintErrServiceCode);
+                    }
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': state.maintTab === 'complete' ? 'true' : 'false',
+                  className: `ri-sheet-tab${state.maintTab === 'complete' ? ' is-active' : ''}`,
+                  text: 'Thông tin & Đóng',
+                  onClick: () => {
+                    state.maintTab = 'complete';
+                    state.maintArmedAction = '';
+                    renderConfirm();
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': state.maintTab === 'lookup' ? 'true' : 'false',
+                  className: `ri-sheet-tab${state.maintTab === 'lookup' ? ' is-active' : ''}`,
+                  text: 'Tra cứu & Lịch sử',
+                  onClick: () => {
+                    state.maintTab = 'lookup';
+                    state.maintArmedAction = '';
+                    renderConfirm();
+                    loadMaintLookupSection(state.maintLookupKind || 'appointment');
+                  },
+                }),
+              ]
+            ),
           ])
         );
 
@@ -19051,7 +19153,9 @@ export function mountRemoteInside({
     if (showConfirmBtn) {
       sheetButtons.push(confirmBtn);
     }
-    finalSheetChildren.push(el('div', { className: 'ri-sheet-buttons' }, sheetButtons));
+    finalSheetChildren.push(
+      el('div', { className: `ri-sheet-buttons${showConfirmBtn ? '' : ' is-static'}` }, sheetButtons)
+    );
 
     return el('div', {
       className: 'ri-sheet-backdrop',
@@ -19374,7 +19478,7 @@ export function mountRemoteInside({
             }),
           ]),
         ]),
-        el('div', { className: 'ri-sheet-buttons' }, [
+        el('div', { className: 'ri-sheet-buttons is-static' }, [
           el('button', {
             type: 'button',
             className: 'ri-secondary-btn',
@@ -19502,7 +19606,7 @@ export function mountRemoteInside({
             },
           }),
         ]),
-        el('div', { className: 'ri-sheet-buttons' }, [
+        el('div', { className: 'ri-sheet-buttons is-static' }, [
           el('button', {
             type: 'button',
             className: 'ri-secondary-btn',
@@ -19516,7 +19620,7 @@ export function mountRemoteInside({
 
   function renderAuthGatePanel() {
     const appVersion =
-      typeof __REMOTE_INSIDE_VERSION__ !== 'undefined' ? __REMOTE_INSIDE_VERSION__ : '0.18.4';
+      typeof __REMOTE_INSIDE_VERSION__ !== 'undefined' ? __REMOTE_INSIDE_VERSION__ : '0.18.5';
     const isBusy = state.authGate === 'checking' || state.authGateSyncing;
     const isOffline = state.authGateReason === 'offline';
     const statusText = state.authGateSyncing
@@ -19711,6 +19815,7 @@ export function mountRemoteInside({
     }
 
     mainLayer.appendChild(frame);
+    scrollActiveTabIntoView(mainLayer, '.ri-tabs .ri-tab.is-active');
   }
 
   function renderConfirm() {
@@ -19802,6 +19907,7 @@ export function mountRemoteInside({
       if (nextSheet && prevScroll > 0) {
         nextSheet.scrollTop = prevScroll;
       }
+      scrollActiveTabIntoView(confirmLayer, '.ri-sheet-tabs .ri-sheet-tab.is-active');
     }
   }
 

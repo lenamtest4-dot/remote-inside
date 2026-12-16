@@ -3119,6 +3119,89 @@ export async function runTicketUiSafetyTests() {
     assert.deepEqual(desktopBar.openedUrls, []);
   }
 
+  // T2.31: TK/BT 1-row sheet sub-tabs, utility pills, updated TK copy, non-sticky single-Đóng footer, and safe scroll helpers
+  {
+    const api = createTicketUiHarness();
+
+    // Calling triggerAction without contract sets validation error cleanly when scrollIntoView/RAF are absent
+    api.state.isOpen = true;
+    api.state.activePortalId = 'inside';
+    api.state.contractInput = '';
+    await api.triggerAction({ id: 'lookup', label: 'Tra thông tin HĐ', requiresConfirm: false });
+    assert.equal(api.state.result && api.state.result.status, 'validation_error');
+
+    // TK modal assertions
+    seedOpenDeploy(api, { contract: 'SGN301000', objId: 3010, supId: 4010 });
+    api.state.deployTicketUrl = 'https://fox-erp.fpt.net/app/tkbt/tk/ticket?q=demo';
+    const tkTree = api.renderConfirmSheet();
+    const tkSub = findNodes(tkTree, (n) => (n.className || '').includes('ri-sheet-sub'))[0];
+    assert.ok(tkSub, 'TK modal must render subtitle');
+    assert.ok(
+      (tkSub.textContent || '').includes('sửa SĐT CMR (có kiểm soát)'),
+      'TK subtitle must reflect guarded CMR phone edit support'
+    );
+    assert.ok(
+      !(tkSub.textContent || '').includes('Hoàn tất và sửa SĐT CMR đang tạm khóa'),
+      'TK subtitle must not claim CMR phone edit is still locked'
+    );
+
+    const hasClass = (node, cls) =>
+      String((node && node.className) || '')
+        .split(/\s+/)
+        .includes(cls);
+
+    const tkTabList = findNodes(
+      tkTree,
+      (n) => hasClass(n, 'ri-sheet-tabs') && n.getAttribute('role') === 'tablist'
+    )[0];
+    assert.ok(tkTabList, 'TK modal must use compact horizontal .ri-sheet-tabs tablist');
+    const tkTabs = findNodes(tkTabList, (n) => n.tagName === 'BUTTON' && hasClass(n, 'ri-sheet-tab'));
+    assert.equal(tkTabs.length, 6, 'TK modal must preserve all 6 tabs inside .ri-sheet-tabs');
+
+    const tkMiniBtns = findNodes(tkTree, (n) => n.tagName === 'BUTTON' && hasClass(n, 'ri-sheet-mini-btn'));
+    assert.equal(tkMiniBtns.length, 2, 'TK modal header must render pill utility buttons');
+    assert.ok(
+      tkMiniBtns.some((b) => hasClass(b, 'is-accent') && (b.textContent || '').trim() === 'Mở phiếu gốc'),
+      'TK "Mở phiếu gốc" pill button must have accent styling'
+    );
+
+    const tkFooter = findNodes(tkTree, (n) => hasClass(n, 'ri-sheet-buttons'))[0];
+    assert.ok(
+      tkFooter && hasClass(tkFooter, 'is-static'),
+      'Single-Close TK modal footer must use .is-static so it does not cover scrolling content'
+    );
+    const tkCloseBtns = findNodes(tkTree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Đóng');
+    assert.ok(tkCloseBtns.length >= 2, 'TK modal must keep both header and footer Đóng buttons in DOM');
+
+    // BT modal assertions
+    seedOpenMaint(api, { contract: 'SGN301001', objId: 3011, supId: 4011 });
+    api.state.maintPartnerUrl = 'https://partner.fpt.net/tkbt/bt/ticket?q=demo';
+    api.state.maintFoxUrl = 'https://fox-erp.fpt.net/app/tkbt/bt/ticket?q=demo';
+    const btTree = api.renderConfirmSheet();
+    const btTabList = findNodes(
+      btTree,
+      (n) => hasClass(n, 'ri-sheet-tabs') && n.getAttribute('role') === 'tablist'
+    )[0];
+    assert.ok(btTabList, 'BT modal must use compact horizontal .ri-sheet-tabs tablist');
+    const btTabs = findNodes(btTabList, (n) => n.tagName === 'BUTTON' && hasClass(n, 'ri-sheet-tab'));
+    assert.equal(btTabs.length, 5, 'BT modal must preserve all 5 tabs inside .ri-sheet-tabs');
+
+    const btMiniBtns = findNodes(btTree, (n) => n.tagName === 'BUTTON' && hasClass(n, 'ri-sheet-mini-btn'));
+    assert.equal(btMiniBtns.length, 3, 'BT modal header must render Partner/FOX-ERP/Reload pill utility buttons');
+    assert.ok(
+      btMiniBtns.some(
+        (b) => hasClass(b, 'is-accent') && (b.textContent || '').trim() === 'Mở Chuyển Cloud (Partner)'
+      ),
+      'BT "Mở Chuyển Cloud (Partner)" pill button must have accent styling'
+    );
+
+    const btFooter = findNodes(btTree, (n) => hasClass(n, 'ri-sheet-buttons'))[0];
+    assert.ok(
+      btFooter && hasClass(btFooter, 'is-static'),
+      'Single-Close BT modal footer must use .is-static'
+    );
+  }
+
   console.log('   OK: UI Ticket Lifecycle & Concurrency Tests (T2) passed.');
 }
 

@@ -775,10 +775,12 @@
 
 /* Khung ket qua tra ve */
 .ri-result-card {
-  border-radius: 12px;
+  scroll-margin-top: 72px;
+  border-radius: 14px;
   border: 1px solid var(--border-crisp);
   background: var(--bg-surface);
-  padding: 12px;
+  padding: 13px;
+  box-shadow: var(--shadow-card);
 }
 
 .ri-result-card[data-tone="ok"] {
@@ -1626,6 +1628,108 @@
   z-index: 2;
 }
 
+.ri-sheet-buttons.is-static {
+  position: static;
+  bottom: auto;
+  padding-bottom: 0;
+}
+
+.ri-sheet-meta-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+.ri-sheet-meta-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.ri-sheet-mini-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ri-sheet-mini-btn {
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-crisp);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.ri-sheet-mini-btn:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.ri-sheet-mini-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.ri-sheet-mini-btn.is-accent {
+  border-color: var(--accent-border);
+  background: var(--accent-signal-soft);
+  color: var(--accent-signal-hover);
+  font-weight: 700;
+}
+
+.ri-sheet-mini-btn.is-accent:hover:not(:disabled) {
+  background: #FFE5D3;
+}
+
+.ri-sheet-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 4px;
+  border-radius: 11px;
+  border: 1px solid var(--border-crisp);
+  background: var(--bg-subtle);
+  scrollbar-width: none;
+}
+
+.ri-sheet-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ri-sheet-tab {
+  min-height: 40px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ri-sheet-tab.is-active {
+  border-color: var(--border-crisp);
+  background: var(--bg-surface);
+  color: var(--accent-signal-hover);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), inset 0 -2px 0 var(--accent-signal);
+}
+
 .ri-danger-btn {
   flex: 1;
   min-height: 48px;
@@ -2378,6 +2482,8 @@
   .ri-icon-btn,
   .ri-input-tool,
   .ri-tab,
+  .ri-sheet-mini-btn,
+  .ri-sheet-tab,
   .ri-primary-btn,
   .ri-secondary-btn,
   .ri-mode-btn,

@@ -311,6 +311,11 @@ export async function runTicketSafetyTests() {
     let eqRows = [{ EfId: 1, IdCode: 33096, TypeId: 1, IsMac: 1, Mac: '001122334455' }];
     let supportRows = [{ SupId: 900001, ObjId: 1000001, Contract: 'SGN123456', Flag: 1, Status: 0 }];
     let clearPostMode = 'ok';
+    let ecMode = 'signed';
+    let phonesMode = 'single_cmr';
+    let cmrRevealAfter = '0901234567';
+    let cmrPostOk = true;
+    let cmrUpdated = false;
     const env = createGmMockEnv((req, respond) => {
       if (req.url === DEPLOYMENT_ENDPOINTS.partnerGetContract) {
         return respond(200, { Succeeded: true, Data: [{ type: 'tk', url: 'https://fox-erp.fpt.net/app/tkbt/tk/ticket?q=Q1', isBackLog: false }] });
@@ -320,6 +325,41 @@ export async function runTicketSafetyTests() {
       }
       if (req.url === DEPLOYMENT_ENDPOINTS.getEquipmentOnDep) {
         return respond(200, { Succeeded: true, Data: eqRows });
+      }
+      if (req.url === DEPLOYMENT_ENDPOINTS.getEContractRecord) {
+        if (ecMode === 'error') return respond(500, { Succeeded: false, Message: 'Err EC' });
+        if (ecMode === 'empty') return respond(200, { Succeeded: true, Data: [] });
+        if (ecMode === 'pending') return respond(200, { Succeeded: true, Data: [{ Guid: 'G1', State: 'Pending' }] });
+        return respond(200, { Succeeded: true, Data: [{ Guid: 'G1', State: 'Signed' }] });
+      }
+      if (req.url === DEPLOYMENT_ENDPOINTS.getContractPhone) {
+        if (phonesMode === 'none') return respond(200, { Succeeded: true, Data: [{ ObjId: 1000001, Type: 5, PhoneToken: 'tok_5' }] });
+        if (phonesMode === 'dup') {
+          return respond(200, {
+            Succeeded: true,
+            Data: [
+              { ObjId: 1000001, Type: 96, PhoneToken: 'tok_cmr_1' },
+              { ObjId: 1000001, Type: 96, PhoneToken: 'tok_cmr_2' },
+            ],
+          });
+        }
+        return respond(200, {
+          Succeeded: true,
+          Data: [
+            { ObjId: 1000001, Type: 5, PhoneToken: 'tok_5' },
+            { ObjId: 1000001, Type: 96, PhoneToken: cmrUpdated ? 'tok_cmr_new' : 'tok_cmr' },
+          ],
+        });
+      }
+      if (req.url === DEPLOYMENT_ENDPOINTS.updateCameraPhone) {
+        cmrUpdated = true;
+        return cmrPostOk
+          ? respond(200, { Succeeded: true, Message: 'OK' })
+          : respond(200, { Succeeded: false, Message: 'Denied' });
+      }
+      if (req.url === DEPLOYMENT_ENDPOINTS.revealPhone) {
+        if (cmrRevealAfter === 'error') return respond(500, { Succeeded: false, Message: 'Reveal err' });
+        return respond(200, { Succeeded: true, Data: cmrRevealAfter });
       }
       if (req.url === DEPLOYMENT_ENDPOINTS.clearEquipment) {
         if (clearPostMode === 'ok') {
@@ -422,17 +462,55 @@ export async function runTicketSafetyTests() {
       assert.equal(abortedAfterEq.status, 'cancelled');
       assert.equal(abortedAfterEq.mutationAttempted, false);
 
-      // Gated CMR & Complete -> 0 mutation calls
-      const gatedCmr = await updateDeploymentCameraPhone({
+      // CMR preflight gates (BBĐT Pending/empty/error, missing/dup Type=96, stale token, beforeDispatch cancel) & gated Complete -> 0 mutation calls
+      const cmrBaseArgs = {
         objId: 1000001,
         supId: 900001,
         contract: 'SGN123456',
         expectedContract: 'SGN123456',
-        oldPhoneNumberToken: 'tok',
+        oldPhoneNumberToken: 'tok_cmr',
         phoneNumber: '0901234567',
+        readbackDelayMs: 0,
+      };
+      ecMode = 'pending';
+      assert.equal(
+        (await updateDeploymentCameraPhone({ ...cmrBaseArgs, oldPhoneNumberToken: '' })).reason,
+        'missing_old_phone_token'
+      );
+      const cmrEcPending = await updateDeploymentCameraPhone(cmrBaseArgs);
+      assert.equal(cmrEcPending.reason, 'econtract_not_signed');
+      assert.equal(cmrEcPending.mutationAttempted, false);
+
+      ecMode = 'empty';
+      assert.equal((await updateDeploymentCameraPhone(cmrBaseArgs)).reason, 'econtract_not_signed');
+
+      ecMode = 'error';
+      assert.equal((await updateDeploymentCameraPhone(cmrBaseArgs)).reason, 'preflight_econtract_failed');
+
+      ecMode = 'signed';
+      phonesMode = 'none';
+      assert.equal((await updateDeploymentCameraPhone(cmrBaseArgs)).reason, 'cmr_phone_not_found');
+
+      phonesMode = 'dup';
+      assert.equal((await updateDeploymentCameraPhone(cmrBaseArgs)).reason, 'ambiguous_cmr_phone');
+
+      phonesMode = 'single_cmr';
+      assert.equal(
+        (await updateDeploymentCameraPhone({ ...cmrBaseArgs, oldPhoneNumberToken: 'tok_old_stale' })).reason,
+        'stale_cmr_phone_token'
+      );
+
+      let sawCmrPreflight = false;
+      const abortedCmr = await updateDeploymentCameraPhone({
+        ...cmrBaseArgs,
+        beforeDispatch: () => {
+          sawCmrPreflight = env.calls.some((c) => c.url === DEPLOYMENT_ENDPOINTS.getContractPhone);
+          return false;
+        },
       });
-      assert.equal(gatedCmr.reason, 'unverified_cmr_protocol');
-      assert.equal(gatedCmr.mutationAttempted, false);
+      assert.equal(sawCmrPreflight, true);
+      assert.equal(abortedCmr.status, 'cancelled');
+      assert.equal(abortedCmr.mutationAttempted, false);
 
       const gatedComplete = await completeDeploymentTicket({
         objId: 1000001,
@@ -447,6 +525,47 @@ export async function runTicketSafetyTests() {
         env.calls.filter((c) => TK_MUTATION_URLS.has(c.url)).length,
         0,
         'No TK mutation endpoint may be called across blocked/cancelled scenarios'
+      );
+
+      // CMR single dispatch + readback match -> succeeded (1 write call)
+      cmrUpdated = false;
+      cmrRevealAfter = '0901234567';
+      const cmrOk = await updateDeploymentCameraPhone(cmrBaseArgs);
+      assert.equal(cmrOk.status, 'ok');
+      assert.equal(cmrOk.outcome, 'succeeded');
+      assert.equal(cmrOk.verification, 'readback_matched');
+      assert.equal(cmrOk.phone, '0901234567');
+      assert.equal(cmrOk.phoneToken, 'tok_cmr_new');
+      assert.equal(
+        env.calls.filter((c) => c.url === DEPLOYMENT_ENDPOINTS.updateCameraPhone).length,
+        1,
+        'CMR update must dispatch exactly once without retry'
+      );
+
+      // CMR readback mismatch & reveal error -> unknown (0 retry)
+      env.calls.length = 0;
+      cmrUpdated = false;
+      cmrRevealAfter = '0909999999';
+      const cmrMismatch = await updateDeploymentCameraPhone(cmrBaseArgs);
+      assert.equal(cmrMismatch.status, 'unknown');
+      assert.equal(cmrMismatch.verification, 'readback_mismatch');
+      assert.equal(cmrMismatch.mutationAttempted, true);
+      assert.equal(
+        env.calls.filter((c) => c.url === DEPLOYMENT_ENDPOINTS.updateCameraPhone).length,
+        1,
+        'CMR mismatch must never auto-retry'
+      );
+
+      env.calls.length = 0;
+      cmrUpdated = false;
+      cmrRevealAfter = 'error';
+      const cmrRevealErr = await updateDeploymentCameraPhone(cmrBaseArgs);
+      assert.equal(cmrRevealErr.status, 'unknown');
+      assert.equal(cmrRevealErr.verification, 'readback_reveal_failed');
+      assert.equal(cmrRevealErr.mutationAttempted, true);
+      assert.equal(
+        env.calls.filter((c) => c.url === DEPLOYMENT_ENDPOINTS.updateCameraPhone).length,
+        1
       );
 
       // Clear MAC: empty post-read -> unknown

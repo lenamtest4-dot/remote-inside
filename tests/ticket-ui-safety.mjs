@@ -1028,7 +1028,7 @@ export async function runTicketUiSafetyTests() {
 
     seedOpenDeploy(api);
     assert.equal(api.handleDeployComplete().reason, 'unverified_complete_protocol');
-    assert.equal((await api.handleDeployUpdateCameraPhone()).reason, 'unverified_cmr_phone_protocol');
+    assert.equal((await api.handleDeployUpdateCameraPhone()).reason, 'missing_cmr_phone_item');
 
     seedOpenMaint(api);
     assert.equal(api.handleMaintSaveMaterials().reason, 'unverified_material_update_protocol');
@@ -2638,6 +2638,368 @@ export async function runTicketUiSafetyTests() {
     assert.deepEqual(iosApp.openedUrls, [
       'https://github.com/lenamtest4-dot/remote-inside/releases',
     ]);
+  }
+
+  // T2.28: Read-only BT Camera CheckReplace=2 / AccountReplace / CheckReplace=1 / accessory independence + TK equipment/complete read-only displays & write locks
+  {
+    let maintEqWriteCalls = 0;
+    let deployCompleteCalls = 0;
+    const api = createTicketUiHarness({
+      adapters: {
+        isUserscriptEnv: () => true,
+        updateMaintenanceEquipments: async () => {
+          maintEqWriteCalls += 1;
+          return { status: 'error', reason: 'unverified_camera_material_protocol', mutationAttempted: false };
+        },
+        completeDeploymentTicket: async () => {
+          deployCompleteCalls += 1;
+          return { status: 'error', reason: 'unverified_complete_protocol', mutationAttempted: false };
+        },
+      },
+    });
+
+    // BT CheckReplace=2 pair + CheckReplace=0 accessory
+    seedOpenMaint(api, { contract: 'SGN991001', objId: 1001, supId: 2001 });
+    const matNormDone = maintenanceAdapter.normalizeMaintenanceMaterials({
+      lstUse: [
+        {
+          ID: 1,
+          CodeID: 4906,
+          EQuipmentName: 'FCAM-Play 4',
+          FunctionName: 'FPT Camera',
+          ParentName: 'FPT Camera',
+          Quantity: 1,
+          IsMac: 1,
+          MacAddress: 'CAM-NEW-2',
+          Type: 103,
+          CheckReplace: 2,
+          AccountReplace: 'demo.ktv1',
+        },
+        {
+          ID: 2,
+          CodeID: 99,
+          EQuipmentName: 'Day rut',
+          FunctionName: 'Vat tu phu khac',
+          ParentName: 'Vat tu phu khac',
+          Quantity: 2,
+          IsMac: 0,
+          MacAddress: '',
+          Type: 3,
+          CheckReplace: 0,
+          AccountReplace: '',
+        },
+      ],
+      lstReturn: [
+        {
+          ID: 3,
+          CodeID: 4907,
+          EQuipmentName: 'FCAM-Play 4',
+          ParentName: 'FPT Camera',
+          Quantity: 1,
+          IsMac: 1,
+          MacAddress: 'CAM-OLD-2',
+          Type: 0,
+          CauseReturn: 0,
+          CheckReplace: 2,
+          AccountReplace: 'demo.ktv1',
+        },
+      ],
+    });
+    api.state.maintMaterials = matNormDone;
+    api.state.maintEditUse = matNormDone.lstUse.map((r) => ({ ...r }));
+    api.state.maintEditReturn = matNormDone.lstReturn.map((r) => ({ ...r }));
+    api.state.maintMacPartners = [
+      { id: 4906, mac: 'CAM-NEW-2', deviceStatus: 103 },
+      { id: 4906, mac: 'CAM-STOCK-3', deviceStatus: 3 },
+    ];
+    api.state.maintTab = 'overview';
+    const maintOverviewTree = api.renderConfirmSheet();
+    assert.ok(
+      findNodes(maintOverviewTree, (n) => (n.textContent || '').includes('demo.ktv1')).length >= 1,
+      'BT overview must show AccountReplace when Camera CheckReplace=2'
+    );
+
+    api.state.maintTab = 'materials';
+    const maintMatTree = api.renderConfirmSheet();
+    assert.ok(
+      findNodes(maintMatTree, (n) => (n.textContent || '').includes('AccountReplace: demo.ktv1')).length >= 1,
+      'BT materials tab must show AccountReplace'
+    );
+    assert.ok(
+      findNodes(maintMatTree, (n) => (n.textContent || '').includes('người dùng nhận diện là hoàn tác, chưa xác minh')).length >= 1,
+      'BT return Camera CheckReplace=2 card must qualify Partner minus icon honestly'
+    );
+    assert.ok(
+      findNodes(maintMatTree, (n) => (n.textContent || '').includes('Vật tư không thuộc FPT Camera (CheckReplace=0, không khóa theo Camera)')).length >= 1,
+      'Non-camera accessory must show independent status when Camera is CheckReplace=2'
+    );
+
+    const matCards = findNodes(maintMatTree, (n) => String(n.className || '').split(/\s+/).includes('ri-mat-card'));
+    assert.equal(matCards.length, 3);
+    // Card 0: Camera use (locked)
+    const camUseSelects = findNodes(matCards[0], (n) => n.tagName === 'SELECT');
+    const camUseInputs = findNodes(matCards[0], (n) => n.tagName === 'INPUT');
+    assert.ok(camUseSelects.every((s) => s.disabled === true), 'CheckReplace=2 use selects must be disabled');
+    assert.ok(camUseInputs.every((i) => i.disabled === true), 'CheckReplace=2 use MAC input must be disabled');
+    const macOptions = findNodes(camUseSelects[1], (n) => n.tagName === 'OPTION').map((o) => o.textContent || '');
+    assert.ok(
+      macOptions.some((t) => t === 'CAM-STOCK-3') && !macOptions.some((t) => /Tồn kho|Đang gắn phiếu/.test(t)),
+      'MAC dropdown must not add unverified deviceStatus labels'
+    );
+    // Card 1: Accessory (unlocked)
+    const accInputs = findNodes(matCards[1], (n) => n.tagName === 'INPUT');
+    const accDeleteBtn = findNodes(matCards[1], (n) => n.tagName === 'BUTTON' && n.textContent === 'Xóa')[0];
+    assert.ok(accInputs[0] && accInputs[0].disabled === false, 'Non-camera accessory quantity must stay unlocked');
+    assert.ok(accDeleteBtn, 'Non-camera accessory must keep Xóa button');
+    // Card 2: Camera return (locked including CauseReturn)
+    const camRetSelects = findNodes(matCards[2], (n) => n.tagName === 'SELECT');
+    assert.ok(camRetSelects.every((s) => s.disabled === true), 'CheckReplace=2 return selects including CauseReturn must be disabled');
+
+    const saveMatBtn = findNodes(
+      maintMatTree,
+      (n) => n.tagName === 'BUTTON' && /Lưu vật tư \(Tạm khóa\)/.test(n.textContent || '')
+    )[0];
+    assert.ok(saveMatBtn && saveMatBtn.disabled === true, 'Live material save button must remain locked');
+    const matWriteRes = await api.handleMaintSaveMaterials();
+    assert.equal(matWriteRes.reason, 'unverified_material_update_protocol');
+    assert.equal(maintEqWriteCalls, 0);
+
+    // BT CheckReplace=1 & mixed state
+    const matNormPending = maintenanceAdapter.normalizeMaintenanceMaterials({
+      lstUse: [{ ID: 11, CodeID: 4906, EQuipmentName: 'FCAM-Play 4', ParentName: 'FPT Camera', IsMac: 1, MacAddress: 'CAM-1', CheckReplace: 1 }],
+      lstReturn: [{ ID: 12, CodeID: 4907, EQuipmentName: 'FCAM-Play 4', ParentName: 'FPT Camera', IsMac: 1, MacAddress: 'CAM-2', CheckReplace: 2 }],
+    });
+    api.state.maintMaterials = matNormPending;
+    api.state.maintEditUse = matNormPending.lstUse.map((r) => ({ ...r }));
+    api.state.maintEditReturn = matNormPending.lstReturn.map((r) => ({ ...r }));
+    const mixedMatTree = api.renderConfirmSheet();
+    assert.ok(
+      findNodes(mixedMatTree, (n) => (n.textContent || '').includes('Một số dòng có CheckReplace=2 (cần kiểm tra Partner)')).length >= 1,
+      'Mixed CheckReplace state must display factual Partner check label'
+    );
+    assert.ok(
+      findNodes(mixedMatTree, (n) => (n.textContent || '').includes('CheckReplace=1')).length >= 1 &&
+        findNodes(mixedMatTree, (n) => /Chờ replace/i.test(n.textContent || '')).length === 0,
+      'CheckReplace=1 must render code without claiming pending status'
+    );
+
+    // TK read-only equipment (deviceTypeDesc / policyName / causeReturnDesc / missing fields) & complete state hint
+    const deploySum = seedOpenDeploy(api, { contract: 'SGN991002', objId: 1002, supId: 2002 });
+    deploySum.ticket.status = 97;
+    api.state.deployEquipments = deploymentAdapter.normalizeEquipmentList([
+      { Name: 'Router Demo', Quantity: 1, TypeId: 1, IsMac: 1, Mac: 'AA11', DeviceTypeDesc: 'Trang bị', PolicyName: 'Chính sách A' },
+      { Name: 'Box Thu hồi', Quantity: 1, TypeId: 2, IsMac: 1, Mac: '', CauseReturn: 3, CauseReturnDesc: 'Hỏng' },
+      { Name: 'Dây cáp', Quantity: 5, TypeId: 3, IsMac: 0 },
+    ]);
+    api.state.deployTab = 'equipment';
+    const deployEqTree = api.renderConfirmSheet();
+    assert.ok(findNodes(deployEqTree, (n) => (n.textContent || '').includes('Trang bị')).length >= 1);
+    assert.ok(findNodes(deployEqTree, (n) => (n.textContent || '').includes('Chính sách: Chính sách A')).length >= 1);
+    assert.ok(findNodes(deployEqTree, (n) => (n.textContent || '').includes('Nguyên nhân không thu hồi: Hỏng')).length >= 1);
+
+    api.state.deployTab = 'complete';
+    const deployCompReceivedTree = api.renderConfirmSheet();
+    assert.ok(
+      findNodes(deployCompReceivedTree, (n) => (n.textContent || '').includes('Đã nhận ca') && (n.textContent || '').includes('kết quả thực tế có thể khác')).length >= 1
+    );
+    deploySum.ticket.status = undefined;
+    const deployCompMissingTree = api.renderConfirmSheet();
+    assert.equal(
+      findNodes(deployCompMissingTree, (n) => /Đã quan sát trên mẫu trạng thái/.test(n.textContent || '')).length,
+      0,
+      'Missing TK status must not fall back to status=0 hint'
+    );
+    const completeBtn = findNodes(
+      deployCompMissingTree,
+      (n) => n.tagName === 'BUTTON' && /Hoàn tất trực tiếp \(Tạm khóa\)/.test(n.textContent || '')
+    )[0];
+    assert.ok(completeBtn && completeBtn.disabled === true, 'TK complete button must remain disabled');
+    const compRes = await api.handleDeployComplete();
+    assert.equal(compRes.reason, 'unverified_complete_protocol');
+    assert.equal(deployCompleteCalls, 0);
+  }
+
+  // T2.29: TK Type=96 CMR phone single-dispatch safe edit, BBĐT Signed/Error distinction, userInfo stale guard & unknown lock + BT IsReturnStatus=false hint
+  {
+    let cmrWriteCalls = 0;
+    let userFetchCount = 0;
+    let cmrReturnUnknown = false;
+    const staleExtrasDef = createDeferred();
+    let eContractsShouldErr = false;
+    let eContractsPending = false;
+    const api = createTicketUiHarness({
+      userscriptMode: true,
+      adapters: {
+        isUserscriptEnv: () => true,
+        fetchDeploymentPhones: async () => ({
+          status: 'ok',
+          rows: [
+            { ObjId: 3001, Type: 5, Phone: '090****111', PhoneToken: 'tok_5', DescriptionVn: 'so chinh chu' },
+            { ObjId: 3001, Type: 94, Phone: '090****222', PhoneToken: 'tok_94', DescriptionVn: '' },
+            { ObjId: 3001, Type: 96, Phone: '090****333', PhoneToken: 'tok_96', DescriptionVn: 'Số ĐT CMR' },
+            { ObjId: 3001, Type: 97, Phone: '090****444', PhoneToken: 'tok_97', DescriptionVn: 'Số ĐT FPT Play' },
+          ],
+        }),
+        fetchDeploymentEContracts: async () =>
+          eContractsShouldErr
+            ? { status: 'error', message: 'Lỗi mạng BBĐT' }
+            : {
+                status: 'ok',
+                rows: [{ Id: 1, Code: 'EC-3001', State: eContractsPending ? 'Pending' : 'Signed', Name: 'BBĐT' }],
+              },
+        fetchDeploymentUserInfo: async () => {
+          userFetchCount += 1;
+          if (userFetchCount === 2) return staleExtrasDef.promise;
+          return { status: 'ok', userInfo: { canUpdateNumberPhone: true, locations: [] } };
+        },
+        updateDeploymentCameraPhone: async (args) => {
+          cmrWriteCalls += 1;
+          if (args.beforeDispatch && !args.beforeDispatch({ contract: args.contract, objId: args.objId, supId: args.supId })) {
+            return { status: 'cancelled', outcome: 'cancelled', mutationAttempted: false };
+          }
+          if (cmrReturnUnknown) {
+            return {
+              status: 'unknown',
+              outcome: 'unknown',
+              reason: 'readback_mismatch',
+              mutationAttempted: true,
+              message: 'Số đọc lại chưa khớp.',
+            };
+          }
+          return {
+            status: 'ok',
+            outcome: 'succeeded',
+            verification: 'readback_matched',
+            mutationAttempted: true,
+            phone: args.phoneNumber,
+            phoneToken: 'tok_96_new',
+            rows: [
+              { ObjId: 3001, Type: 5, Phone: '090****111', PhoneToken: 'tok_5', DescriptionVn: 'so chinh chu' },
+              { ObjId: 3001, Type: 94, Phone: '090****222', PhoneToken: 'tok_94', DescriptionVn: '' },
+              { ObjId: 3001, Type: 96, Phone: '090****776', PhoneToken: 'tok_96_new', DescriptionVn: 'Số ĐT CMR' },
+              { ObjId: 3001, Type: 97, Phone: '090****444', PhoneToken: 'tok_97', DescriptionVn: 'Số ĐT FPT Play' },
+            ],
+            message: `Đã cập nhật và đối chiếu SĐT CMR: ${args.phoneNumber}.`,
+          };
+        },
+      },
+    });
+
+    const sum29 = seedOpenDeploy(api, { contract: 'SGN300100', objId: 3001, supId: 4001 });
+    sum29.statusContract = 1;
+    await api.loadDeployExtrasForModal({ forceReload: true });
+    assert.equal(api.state.deployPhonesLoaded, true);
+    assert.equal(api.state.deployEContractsLoaded, true);
+    assert.equal(api.state.deployUserInfo.canUpdateNumberPhone, true);
+
+    api.state.deployTab = 'extras';
+    const extrasTree = api.renderConfirmSheet();
+    assert.ok(findNodes(extrasTree, (n) => (n.textContent || '').includes('Type=96 • Dòng SĐT CMR')).length === 1);
+    assert.ok(findNodes(extrasTree, (n) => (n.textContent || '').includes('Type=94')).length === 1);
+    assert.ok(findNodes(extrasTree, (n) => (n.textContent || '').includes('Chưa có mô tả')).length >= 1);
+    assert.ok(
+      findNodes(extrasTree, (n) => (n.textContent || '').includes('Đủ điều kiện nền (Có thể sửa SĐT CMR)')).length >= 1
+    );
+    assert.ok(findNodes(extrasTree, (n) => (n.textContent || '').includes('Đã ký (Signed)')).length >= 1);
+    assert.ok(findNodes(extrasTree, (n) => (n.textContent || '').includes('Có (true — tham khảo)')).length >= 1);
+
+    // Without statusContract = 1, must report incomplete rather than ready and disable button
+    sum29.statusContract = undefined;
+    const extrasNoContractTree = api.renderConfirmSheet();
+    assert.ok(
+      findNodes(extrasNoContractTree, (n) => (n.textContent || '').includes('Chưa đủ điều kiện nền sửa SĐT CMR')).length >= 1
+    );
+    const noContractBtn = findNodes(
+      extrasNoContractTree,
+      (n) => n.tagName === 'BUTTON' && (n.textContent || '').includes('Sửa SĐT CMR (Chưa đủ điều kiện)')
+    )[0];
+    assert.ok(noContractBtn && noContractBtn.disabled === true);
+    api.state.deployEditingPhoneValue = '0908887776';
+    const blockedNoContract = await api.handleDeployUpdateCameraPhone(api.state.deployPhones[2]);
+    assert.equal(blockedNoContract.reason, 'cmr_phone_not_ready');
+    assert.equal(blockedNoContract.mutationAttempted, false);
+    assert.equal(cmrWriteCalls, 0);
+    sum29.statusContract = 1;
+
+    // Ready state: open CMR editor, submit 2-step arm -> 1 write call & readback update
+    const readyEditBtn = findNodes(
+      extrasTree,
+      (n) => n.tagName === 'BUTTON' && (n.textContent || '').trim() === 'Sửa SĐT CMR'
+    )[0];
+    assert.ok(readyEditBtn && readyEditBtn.disabled === false, 'Ready Sửa SĐT CMR button must be enabled');
+    readyEditBtn.dispatchEvent('click');
+    const editingTree = api.renderConfirmSheet();
+    const saveArmBtn = findNodes(
+      editingTree,
+      (n) => n.tagName === 'BUTTON' && (n.textContent || '').trim() === 'Lưu SĐT CMR'
+    )[0];
+    assert.ok(saveArmBtn && saveArmBtn.disabled === false);
+    saveArmBtn.dispatchEvent('click');
+    const armedTree = api.renderConfirmSheet();
+    const confirmCmrBtn = findNodes(
+      armedTree,
+      (n) => n.tagName === 'BUTTON' && (n.textContent || '').includes('Xác nhận đổi SĐT CMR (1 lần)')
+    )[0];
+    assert.ok(confirmCmrBtn && confirmCmrBtn.disabled === false);
+    api.state.deployEditingPhoneValue = '0908887776';
+    confirmCmrBtn.dispatchEvent('click');
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    assert.equal(cmrWriteCalls, 1);
+    assert.equal(api.state.deployRevealedPhones.tok_96_new, '0908887776');
+    assert.equal(api.state.deployEditingPhoneToken, '');
+
+    // Pending eContract blocks UI edit & handler with 0 extra calls
+    eContractsPending = true;
+    await api.loadDeployExtrasForModal({ forceReload: true });
+    api.state.deployEditingPhoneValue = '0908887776';
+    const pendingRes = await api.handleDeployUpdateCameraPhone(api.state.deployPhones[2]);
+    assert.equal(pendingRes.reason, 'cmr_phone_not_ready');
+    assert.equal(cmrWriteCalls, 1);
+    eContractsPending = false;
+
+    // Error loading eContracts must NOT look like Signed or empty
+    eContractsShouldErr = true;
+    await api.loadDeployExtrasForModal({ forceReload: true });
+    assert.equal(api.state.deployEContractsLoaded, false);
+    const extrasErrTree = api.renderConfirmSheet();
+    assert.ok(
+      findNodes(extrasErrTree, (n) => (n.textContent || '').includes('Lỗi tải Biên bản điện tử — chưa đủ dữ liệu kiểm tra')).length >= 1
+    );
+
+    // Unknown outcome locks session & blocks retry with 0 adapter calls
+    eContractsShouldErr = false;
+    await api.loadDeployExtrasForModal({ forceReload: true });
+    cmrReturnUnknown = true;
+    api.state.deployEditingPhoneValue = '0907776665';
+    const unkRes = await api.handleDeployUpdateCameraPhone(api.state.deployPhones[2]);
+    assert.equal(unkRes.status, 'unknown');
+    assert.equal(cmrWriteCalls, 2);
+    const blockedRetry = await api.handleDeployUpdateCameraPhone(api.state.deployPhones[2]);
+    assert.equal(blockedRetry.reason, 'persisted_unknown');
+    assert.equal(blockedRetry.mutationAttempted, false);
+    assert.equal(cmrWriteCalls, 2);
+
+    // Stale userInfo from previous contract must not overwrite new context
+    api.state.deployUserInfo = null;
+    eContractsShouldErr = false;
+    const pStale = api.loadDeployExtrasForModal({ forceReload: true });
+    seedOpenDeploy(api, { contract: 'SGN300200', objId: 3002, supId: 4002 });
+    staleExtrasDef.resolve({ status: 'ok', userInfo: { canUpdateNumberPhone: false, locations: [] } });
+    await pStale;
+    assert.equal(api.state.deployUserInfo, null, 'Stale userInfo must not apply to switched ticket context');
+
+    // BT complete tab shows IsReturnStatus=false hint accurately
+    const maintFx = seedOpenMaint(api, { contract: 'SGN300300', objId: 3003, supId: 4003 });
+    maintFx.maintTicket.statusBucket = 'complete';
+    maintFx.maintTicket.finalStatus = 1;
+    api.state.maintPermissions = { IsReturnStatus: 0, IsUpdateCompleteAndFollowing: true };
+    api.state.maintReimbursementStatus = 0;
+    api.state.maintTab = 'complete';
+    const maintCompTree = api.renderConfirmSheet();
+    assert.ok(
+      findNodes(maintCompTree, (n) => (n.textContent || '').includes('IsReturnStatus=false')).length >= 1,
+      'BT complete tab must explicitly mention lack of IsReturnStatus permission'
+    );
   }
 
   console.log('   OK: UI Ticket Lifecycle & Concurrency Tests (T2) passed.');

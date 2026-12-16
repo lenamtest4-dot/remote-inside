@@ -665,7 +665,10 @@ export function evaluateMaintenanceCameraCloud(lstUse = [], lstReturn = []) {
       countsMatch: true,
       allMacsFilled: false,
       transferredCount: 0,
+      pendingReplaceCount: 0,
+      hasPartialTransfer: false,
       allTransferred: false,
+      replacedAccounts: [],
       readyForPartnerCloud: false,
       statusCode: 'none',
       statusLabel: 'Chưa gắn thiết bị FPT Camera trên phiếu',
@@ -682,9 +685,16 @@ export function evaluateMaintenanceCameraCloud(lstUse = [], lstReturn = []) {
   const allCamRows = [...useCams, ...retCams];
   const transferredRows = allCamRows.filter((c) => Number(c.CheckReplace || 0) === 2);
   const transferredCount = transferredRows.length;
+  const pendingReplaceCount = allCamRows.filter((c) => Number(c.CheckReplace || 0) === 1).length;
   const allTransferred = allCamRows.length > 0 && transferredCount === allCamRows.length;
+  const hasPartialTransfer = transferredCount > 0 && !allTransferred;
+  const replacedAccounts = [
+    ...new Set(transferredRows.map((c) => String(c.AccountReplace || '').trim()).filter(Boolean)),
+  ];
 
   if (transferredCount > 0 && allTransferred) {
+    const accountPrefix =
+      replacedAccounts.length > 0 ? `AccountReplace: ${replacedAccounts.join(', ')}. ` : '';
     return {
       hasCameras: true,
       useCameraCount: useCams.length,
@@ -692,11 +702,33 @@ export function evaluateMaintenanceCameraCloud(lstUse = [], lstReturn = []) {
       countsMatch,
       allMacsFilled,
       transferredCount,
+      pendingReplaceCount,
+      hasPartialTransfer: false,
       allTransferred: true,
+      replacedAccounts,
       readyForPartnerCloud: false,
       statusCode: 'transferred',
       statusLabel: 'Đã chuyển Cloud (MAC Camera đã khóa)',
-      hint: 'Hệ thống đánh dấu CheckReplace=2 (đã chuyển Cloud xong). Không xóa dòng thu hồi vì sẽ báo lỗi yêu cầu thao tác trên app Camera.',
+      hint: `${accountPrefix}Hệ thống đánh dấu CheckReplace=2 (đã chuyển Cloud xong). Trên mẫu đã khảo sát, Partner khóa chỉnh sửa cặp Camera và hiện icon dấu gạch (−) ở dòng thu hồi (người dùng nhận diện là hoàn tác, chưa bấm xác minh); thao tác hoàn tác và xóa dòng vẫn đang khóa trong app.`,
+    };
+  }
+
+  if (hasPartialTransfer) {
+    return {
+      hasCameras: true,
+      useCameraCount: useCams.length,
+      returnCameraCount: retCams.length,
+      countsMatch,
+      allMacsFilled,
+      transferredCount,
+      pendingReplaceCount,
+      hasPartialTransfer: true,
+      allTransferred: false,
+      replacedAccounts,
+      readyForPartnerCloud: false,
+      statusCode: 'incomplete',
+      statusLabel: 'Một số dòng có CheckReplace=2 (cần kiểm tra Partner)',
+      hint: 'Một số dòng Camera có CheckReplace=2 nhưng các dòng còn lại chưa ở CheckReplace=2. Cần kiểm tra trực tiếp trên Partner trước khi thao tác tiếp.',
     };
   }
 
@@ -708,7 +740,10 @@ export function evaluateMaintenanceCameraCloud(lstUse = [], lstReturn = []) {
       countsMatch: true,
       allMacsFilled: true,
       transferredCount,
+      pendingReplaceCount,
+      hasPartialTransfer: false,
       allTransferred: false,
+      replacedAccounts,
       readyForPartnerCloud: true,
       statusCode: 'ready',
       statusLabel: `Sẵn sàng Chuyển Cloud (${useCams.length} giao / ${retCams.length} thu hồi)`,
@@ -730,7 +765,10 @@ export function evaluateMaintenanceCameraCloud(lstUse = [], lstReturn = []) {
     countsMatch,
     allMacsFilled,
     transferredCount,
+    pendingReplaceCount,
+    hasPartialTransfer: false,
     allTransferred: false,
+    replacedAccounts,
     readyForPartnerCloud: false,
     statusCode: 'incomplete',
     statusLabel: 'Chưa đủ điều kiện Chuyển Cloud',

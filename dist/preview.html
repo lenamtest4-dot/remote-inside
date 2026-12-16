@@ -18,7 +18,7 @@
   <script>
 (function () {
   'use strict';
-  const __REMOTE_INSIDE_VERSION__ = "0.18.2";
+  const __REMOTE_INSIDE_VERSION__ = "0.18.3";
   const __REMOTE_INSIDE_CSS__ = ":host,\n.ri-root {\n  --bg-canvas: #F2F4F7;\n  --bg-surface: #FFFFFF;\n  --bg-subtle: #E9EEF4;\n  --ink-primary: #141B24;\n  --ink-muted: #526072;\n  --accent-signal: #E85D04;\n  --accent-signal-hover: #C94E02;\n  --accent-signal-soft: #FFF3EB;\n  --border-crisp: #D5DCE4;\n  --state-ok: #0F8A5F;\n  --state-ok-soft: #E9F7F1;\n  --state-warn: #B45309;\n  --state-warn-soft: #FEF6E7;\n  --state-danger: #C81E1E;\n  --state-danger-soft: #FDECEC;\n  --state-danger-border: #F5B8B8;\n\n  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Roboto', 'Segoe UI', sans-serif;\n  font-size: 15px;\n  line-height: 1.45;\n  color: var(--ink-primary);\n  box-sizing: border-box;\n  -webkit-font-smoothing: antialiased;\n  -webkit-text-size-adjust: 100%;\n}\n\n.ri-root *,\n.ri-root *::before,\n.ri-root *::after {\n  box-sizing: border-box;\n}\n\n.ri-root button,\n.ri-root input,\n.ri-root select {\n  font-family: inherit;\n  font-size: inherit;\n}\n\n.ri-root button:focus-visible,\n.ri-root input:focus-visible,\n.ri-root select:focus-visible,\n.ri-root a:focus-visible {\n  outline: 2px solid var(--accent-signal);\n  outline-offset: 2px;\n}\n\n/* Nen boc khi mo dang hop thoai tren trang FPT (Userscript mode) */\n.ri-overlay {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483640;\n  background: rgba(20, 27, 36, 0.45);\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  overflow-y: auto;\n  -webkit-overflow-scrolling: touch;\n  padding: 0;\n}\n\n/* Khung doc lap khi chay tren preview.html */\n.ri-standalone-wrap {\n  min-height: 100dvh;\n  background: var(--bg-canvas);\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  padding: 0;\n}\n\n.ri-shell {\n  width: 100%;\n  max-width: 480px;\n  min-height: 100dvh;\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  padding-bottom: max(20px, env(safe-area-inset-bottom));\n}\n\n@media (min-width: 560px) {\n  .ri-overlay,\n  .ri-standalone-wrap {\n    padding: 20px 16px;\n  }\n\n  .ri-shell {\n    min-height: auto;\n    border: 1px solid var(--border-crisp);\n    border-radius: 14px;\n    overflow: hidden;\n    box-shadow: 0 8px 28px rgba(20, 27, 36, 0.12);\n  }\n}\n\n.ri-wide-btn {\n  display: none;\n}\n\n@media (min-width: 640px) {\n  .ri-wide-btn {\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n  }\n\n  .ri-shell.is-wide {\n    max-width: 960px;\n  }\n}\n\n/* Thanh top-bar 52px dinh co dinh */\n.ri-topbar {\n  position: sticky;\n  top: 0;\n  z-index: 20;\n  min-height: 52px;\n  background: var(--bg-surface);\n  border-bottom: 1px solid var(--border-crisp);\n  padding: 8px 12px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-brand {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.ri-brand-mark {\n  width: 10px;\n  height: 10px;\n  border-radius: 2px;\n  background: var(--accent-signal);\n  flex-shrink: 0;\n}\n\n.ri-brand-title {\n  margin: 0;\n  font-size: 16px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  white-space: nowrap;\n}\n\n.ri-topbar-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n}\n\n.ri-status-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 32px;\n  padding: 4px 10px;\n  border-radius: 999px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.ri-status-dot {\n  width: 7px;\n  height: 7px;\n  border-radius: 999px;\n  background: var(--ink-muted);\n}\n\n.ri-status-pill[data-state=\"ok\"] {\n  background: var(--state-ok-soft);\n  border-color: #B4E2D0;\n  color: var(--state-ok);\n}\n\n.ri-status-pill[data-state=\"ok\"] .ri-status-dot {\n  background: var(--state-ok);\n}\n\n.ri-status-pill[data-state=\"iam_expired\"] {\n  background: var(--state-warn-soft);\n  border-color: #F3D19E;\n  color: var(--state-warn);\n}\n\n.ri-status-pill[data-state=\"iam_expired\"] .ri-status-dot {\n  background: var(--state-warn);\n}\n\n.ri-status-pill[data-state=\"offline\"] {\n  background: var(--state-danger-soft);\n  border-color: var(--state-danger-border);\n  color: var(--state-danger);\n}\n\n.ri-status-pill[data-state=\"offline\"] .ri-status-dot {\n  background: var(--state-danger);\n}\n\n.ri-icon-btn {\n  min-height: 34px;\n  padding: 6px 10px;\n  border-radius: 8px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.ri-icon-btn:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-icon-btn:active {\n  transform: translateY(1px);\n}\n\n.ri-main {\n  padding: 12px;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.ri-card {\n  background: var(--bg-surface);\n  border: 1px solid var(--border-crisp);\n  border-radius: 12px;\n  padding: 12px;\n}\n\n/* Khu nhap Ma Hop Dong dung chung */\n.ri-contract-label {\n  display: block;\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  margin-bottom: 6px;\n}\n\n.ri-contract-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-contract-input {\n  flex: 1;\n  min-width: 0;\n  min-height: 48px;\n  padding: 10px 12px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 17px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  letter-spacing: 0.02em;\n}\n\n.ri-contract-input::placeholder {\n  font-weight: 400;\n  color: #7D8B9C;\n}\n\n.ri-contract-input:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n}\n\n.ri-input-tool {\n  min-height: 48px;\n  min-width: 56px;\n  padding: 0 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.ri-input-tool:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-recent-wrap {\n  margin-top: 10px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-recent-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  font-size: 12px;\n  color: var(--ink-muted);\n}\n\n.ri-text-btn {\n  background: transparent;\n  border: none;\n  padding: 4px 6px;\n  color: var(--ink-muted);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  border-radius: 6px;\n}\n\n.ri-text-btn:hover {\n  background: var(--bg-subtle);\n  color: var(--ink-primary);\n}\n\n.ri-recent-chips {\n  display: flex;\n  gap: 6px;\n  overflow-x: auto;\n  padding-bottom: 2px;\n  scrollbar-width: thin;\n}\n\n.ri-chip {\n  min-height: 36px;\n  padding: 6px 11px;\n  border-radius: 8px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.ri-chip.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n/* Thanh 5 tab cong cu */\n.ri-tabs {\n  display: flex;\n  gap: 6px;\n  overflow-x: auto;\n  padding: 2px 0;\n  scrollbar-width: none;\n}\n\n.ri-tabs::-webkit-scrollbar {\n  display: none;\n}\n\n.ri-tab {\n  min-height: 44px;\n  padding: 8px 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-muted);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex-shrink: 0;\n}\n\n.ri-tab.is-active {\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  box-shadow: inset 0 -2.5px 0 var(--accent-signal);\n}\n\n.ri-tab.is-planned {\n  opacity: 0.72;\n  border-style: dashed;\n}\n\n.ri-tab.is-planned.is-active {\n  opacity: 1;\n  border-style: solid;\n}\n\n.ri-tab.is-locked,\n.ri-tab:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n  background: var(--bg-subtle);\n  border-style: dashed;\n}\n\n.ri-tab-sep {\n  width: 1px;\n  align-self: stretch;\n  margin: 6px 2px;\n  background: var(--border-crisp);\n  flex-shrink: 0;\n}\n\n.ri-tab-badge {\n  font-size: 11px;\n  font-weight: 600;\n  padding: 2px 6px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-tab.is-active .ri-tab-badge[data-tier=\"priority\"] {\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-tab.is-active .ri-tab-badge[data-tier=\"in_progress\"] {\n  background: #FEF3C7;\n  color: var(--state-warn);\n}\n\n/* Bang nut lenh thao tac */\n.ri-portal-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: flex-start;\n  gap: 8px;\n  margin-bottom: 12px;\n}\n\n.ri-portal-name {\n  margin: 0;\n  font-size: 16px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-portal-desc {\n  margin: 2px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-portal-host {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  border-radius: 6px;\n  padding: 3px 8px;\n  white-space: nowrap;\n}\n\n.ri-planned-note {\n  margin: 0 0 10px;\n  padding: 9px 11px;\n  border-radius: 9px;\n  background: #FFFBEB;\n  border: 1px solid #FDE68A;\n  color: #92400E;\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 1.4;\n}\n\n.ri-primary-btn {\n  width: 100%;\n  min-height: 50px;\n  padding: 12px 16px;\n  border: none;\n  border-radius: 10px;\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-size: 15px;\n  font-weight: 700;\n  cursor: pointer;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n}\n\n.ri-primary-btn:hover:not(:disabled) {\n  background: var(--accent-signal-hover);\n}\n\n.ri-primary-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-primary-btn:disabled,\n.ri-action-btn:disabled {\n  opacity: 0.6;\n  cursor: not-allowed;\n}\n\n.ri-ops-pad {\n  margin-top: 12px;\n  padding: 10px;\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n}\n\n.ri-ops-label {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  margin-bottom: 8px;\n}\n\n.ri-action-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-action-btn {\n  min-height: 48px;\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n  text-align: center;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n}\n\n.ri-action-btn.is-primary {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-action-btn.is-primary:hover:not(:disabled) {\n  background: #FFE8D6;\n}\n\n.ri-action-btn.is-danger {\n  border-color: var(--state-danger-border);\n  color: var(--state-danger);\n}\n\n.ri-action-btn.is-danger:hover:not(:disabled) {\n  background: var(--state-danger-soft);\n  border-color: var(--state-danger);\n}\n\n.ri-action-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-utility-row {\n  margin-top: 10px;\n  padding-top: 10px;\n  border-top: 1px solid var(--border-crisp);\n  display: flex;\n  gap: 8px;\n}\n\n.ri-secondary-btn {\n  flex: 1;\n  min-height: 44px;\n  padding: 8px 12px;\n  border-radius: 9px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n}\n\n.ri-secondary-btn:hover:not(:disabled) {\n  background: var(--bg-subtle);\n}\n\n.ri-secondary-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n/* Khung ket qua tra ve */\n.ri-result-card {\n  border-radius: 12px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  padding: 12px;\n}\n\n.ri-result-card[data-tone=\"ok\"] {\n  border-color: #B4E2D0;\n}\n\n.ri-result-card[data-tone=\"warn\"] {\n  border-color: #F3D19E;\n  background: var(--state-warn-soft);\n}\n\n.ri-result-card[data-tone=\"error\"] {\n  border-color: var(--state-danger-border);\n  background: var(--state-danger-soft);\n}\n\n.ri-result-title {\n  margin: 0;\n  font-size: 15px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-result-msg {\n  margin: 4px 0 0;\n  font-size: 14px;\n  color: var(--ink-primary);\n}\n\n.ri-result-hint {\n  margin: 6px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-result-actions {\n  margin-top: 10px;\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.ri-kv-list {\n  margin: 10px 0 0;\n  padding: 0;\n  list-style: none;\n  border-top: 1px solid var(--border-crisp);\n}\n\n.ri-kv-item {\n  display: flex;\n  justify-content: space-between;\n  align-items: baseline;\n  gap: 12px;\n  padding: 8px 0;\n  border-bottom: 1px solid #EEF2F6;\n  font-size: 13px;\n}\n\n.ri-kv-item:last-child {\n  border-bottom: none;\n  padding-bottom: 0;\n}\n\n.ri-kv-key {\n  color: var(--ink-muted);\n  flex-shrink: 0;\n}\n\n.ri-kv-val {\n  color: var(--ink-primary);\n  font-weight: 600;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-sub-section-title {\n  margin: 12px 0 4px;\n  padding-top: 10px;\n  border-top: 1px solid var(--border-crisp);\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-muted);\n}\n\n/* Cac khoi nhung chi tiet 5 muc tu he thong */\n.ri-embed-group {\n  margin-top: 14px;\n  padding-top: 12px;\n  border-top: 1px solid var(--border-crisp);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-embed-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-toolbar-title {\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-embed-toolbar-btns {\n  display: flex;\n  gap: 4px;\n}\n\n.ri-embed-card {\n  border: 1px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  overflow: hidden;\n}\n\n.ri-embed-head {\n  min-height: 44px;\n  padding: 6px 10px;\n  background: var(--bg-surface);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-title-wrap {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.ri-embed-title {\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-embed-badge {\n  font-size: 11px;\n  font-weight: 600;\n  padding: 2px 6px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  white-space: nowrap;\n}\n\n.ri-embed-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-open-link,\n.ri-embed-toggle {\n  min-height: 32px;\n  padding: 4px 9px;\n  border-radius: 7px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.ri-embed-open-link:hover,\n.ri-embed-toggle:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-embed-toggle.is-open {\n  border-color: var(--accent-signal);\n  color: var(--accent-signal-hover);\n  background: var(--accent-signal-soft);\n}\n\n.ri-embed-body {\n  border-top: 1px solid var(--border-crisp);\n  background: #FFFFFF;\n}\n\n.ri-embed-frame {\n  width: 100%;\n  border: 0;\n  display: block;\n  background: #FFFFFF;\n}\n\n.ri-embed-demo {\n  padding: 12px;\n  font-size: 13px;\n  color: var(--ink-muted);\n  background: var(--bg-canvas);\n}\n\n/* Nhat ky thao tac */\n.ri-log-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  margin-bottom: 6px;\n}\n\n.ri-section-title {\n  margin: 0;\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-log-empty {\n  margin: 6px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-log-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n}\n\n.ri-log-item {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 10px;\n  padding: 8px 0;\n  border-bottom: 1px solid #EEF2F6;\n  font-size: 13px;\n}\n\n.ri-log-item:last-child {\n  border-bottom: none;\n  padding-bottom: 0;\n}\n\n.ri-log-main {\n  min-width: 0;\n}\n\n.ri-log-action {\n  font-weight: 600;\n  color: var(--ink-primary);\n}\n\n.ri-log-contract {\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-muted);\n  margin-left: 6px;\n}\n\n.ri-log-meta {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-shrink: 0;\n}\n\n.ri-badge {\n  font-size: 11px;\n  font-weight: 700;\n  padding: 2px 7px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-badge[data-status=\"ok\"] {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-badge[data-status=\"warn\"] {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-badge[data-status=\"error\"] {\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-log-time {\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n/* Hop thoai xac nhan & Ngan quet cau truc */\n.ri-sheet-backdrop {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483645;\n  background: rgba(20, 27, 36, 0.52);\n  display: flex;\n  align-items: flex-end;\n  justify-content: center;\n  padding: 0;\n}\n\n.ri-sheet {\n  width: 100%;\n  max-width: 480px;\n  max-height: 88dvh;\n  overflow-y: auto;\n  -webkit-overflow-scrolling: touch;\n  background: var(--bg-surface);\n  border-top-left-radius: 16px;\n  border-top-right-radius: 16px;\n  border: 1px solid var(--border-crisp);\n  padding: 16px 14px max(18px, env(safe-area-inset-bottom));\n}\n\n@media (min-width: 560px) {\n  .ri-sheet-backdrop {\n    align-items: center;\n    padding: 16px;\n  }\n\n  .ri-sheet {\n    border-radius: 14px;\n    padding: 18px;\n  }\n}\n\n.ri-sheet-title {\n  margin: 0;\n  font-size: 17px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-sheet-sub {\n  margin: 6px 0 0;\n  font-size: 14px;\n  color: var(--ink-muted);\n}\n\n.ri-confirm-contract {\n  margin: 12px 0;\n  padding: 10px 12px;\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n}\n\n.ri-confirm-code {\n  font-size: 18px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-primary);\n}\n\n.ri-confirm-meta {\n  margin-top: -6px;\n  margin-bottom: 10px;\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-confirm-input-wrap {\n  margin: 10px 0 4px;\n}\n\n.ri-confirm-label {\n  display: block;\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  margin-bottom: 6px;\n}\n\n.ri-confirm-input {\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 11px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-confirm-input:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n}\n\n.ri-inline-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 6px;\n}\n\n.ri-inline-head .ri-confirm-label {\n  margin-bottom: 0;\n}\n\n.ri-select {\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 11px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.ri-select:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n}\n\n.ri-field-hint {\n  margin-top: 6px;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-field-hint[data-state=\"ok\"] {\n  color: var(--state-ok);\n}\n\n.ri-field-hint[data-state=\"warn\"] {\n  color: var(--state-warn);\n}\n\n.ri-field-hint[data-state=\"error\"] {\n  color: var(--state-danger);\n}\n\n.ri-modem-info {\n  margin: 10px 0 6px;\n  padding: 11px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n}\n\n.ri-modem-mac {\n  margin-top: 4px;\n  font-size: 16px;\n  font-weight: 800;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  letter-spacing: 0.02em;\n  word-break: break-all;\n}\n\n.ri-history-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  max-height: 280px;\n  overflow-y: auto;\n}\n\n.ri-history-card {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.ri-history-macs {\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-history-meta {\n  font-size: 12px;\n  color: var(--ink-muted);\n  word-break: break-word;\n}\n\n.ri-conn-box {\n  margin: 10px 0 4px;\n}\n\n.ri-olt-detected {\n  margin: 8px 0 4px;\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid #B4E2D0;\n  background: var(--state-ok-soft);\n  color: #0B6A49;\n}\n\n.ri-olt-detected-title {\n  font-size: 13px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-olt-detected-sub {\n  margin-top: 2px;\n  font-size: 12px;\n  font-weight: 600;\n}\n\n.ri-session-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  max-height: 300px;\n  overflow-y: auto;\n  margin-bottom: 4px;\n}\n\n.ri-session-card {\n  padding: 11px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.ri-session-ip {\n  font-size: 15px;\n  font-weight: 800;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-session-meta {\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-session-actions {\n  margin-top: 6px;\n  display: flex;\n  gap: 8px;\n}\n\n.ri-session-kill-btn {\n  min-height: 44px;\n}\n\n.ri-sheet-status {\n  margin: 10px 0;\n  padding: 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13px;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-sheet-status.is-loading {\n  flex-direction: row;\n  align-items: center;\n  gap: 10px;\n}\n\n.ri-sheet-status[data-tone=\"error\"] {\n  border-color: var(--state-danger-border);\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-sheet-status[data-tone=\"warn\"] {\n  border-color: #F3D19E;\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-box-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-box-item {\n  width: 100%;\n  min-height: 52px;\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-box-item:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-box-item.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n}\n\n.ri-box-item-main {\n  min-width: 0;\n}\n\n.ri-box-mac {\n  font-size: 15px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-box-sub {\n  margin-top: 2px;\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-box-item.is-selected .ri-tab-badge {\n  background: var(--accent-signal);\n  color: #FFFFFF;\n}\n\n.ri-mode-row {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-mode-btn {\n  min-height: 44px;\n  padding: 8px 12px;\n  border-radius: 9px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.ri-mode-btn:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-mode-btn.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-mode-btn--wide {\n  grid-column: 1 / -1;\n}\n\n.ri-reassign-results {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  margin-top: 8px;\n  max-height: 220px;\n  overflow-y: auto;\n}\n\n.ri-reassign-emp-btn {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 2px;\n  width: 100%;\n  min-height: 44px;\n  padding: 8px 10px;\n  border-radius: 9px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-reassign-emp-btn:hover {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n}\n\n.ri-reassign-emp-btn.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  box-shadow: inset 0 0 0 1px var(--accent-signal);\n}\n\n.ri-reassign-emp-title {\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-reassign-emp-meta {\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--ink-muted);\n}\n\n.ri-reassign-preview {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 1.4;\n}\n\n.ri-port-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-port-chip {\n  min-height: 44px;\n  padding: 6px 4px;\n  border-radius: 9px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  cursor: pointer;\n  text-align: center;\n}\n\n.ri-port-chip:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-port-chip.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-weight: 700;\n}\n\n.ri-port-chip.is-busy,\n.ri-port-chip:disabled {\n  background: #F4F5F7;\n  color: #9AA5B4;\n  border-color: #E2E7EE;\n  text-decoration: line-through;\n  cursor: not-allowed;\n  opacity: 0.72;\n}\n\n.ri-textarea {\n  width: 100%;\n  min-height: 70px;\n  padding: 10px 12px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 10px;\n  font-family: inherit;\n  font-size: 14px;\n  color: var(--ink-primary);\n  background: var(--bg-surface);\n  resize: vertical;\n}\n\n.ri-textarea:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n}\n\n.ri-sheet-buttons {\n  margin-top: 14px;\n  display: flex;\n  gap: 8px;\n  position: sticky;\n  bottom: -18px;\n  background: var(--bg-surface);\n  padding-top: 10px;\n  padding-bottom: 4px;\n  border-top: 1px solid var(--border-crisp);\n  z-index: 2;\n}\n\n.ri-danger-btn {\n  flex: 1;\n  min-height: 48px;\n  padding: 10px 14px;\n  border: none;\n  border-radius: 10px;\n  background: var(--state-danger);\n  color: #FFFFFF;\n  font-size: 15px;\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.ri-danger-btn:hover:not(:disabled) {\n  background: #A81818;\n}\n\n.ri-danger-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n.ri-summary-toggle {\n  cursor: pointer;\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-secondary);\n  padding: 6px 2px;\n  user-select: none;\n}\n\n.ri-menu-switch-toggle {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 40px;\n  margin: 6px 0 4px;\n  padding: 6px 8px;\n  border-radius: 8px;\n  background: var(--bg-subtle);\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--ink-primary);\n  cursor: pointer;\n}\n\n.ri-menu-switch-toggle input[type=\"checkbox\"] {\n  width: 17px;\n  height: 17px;\n  flex-shrink: 0;\n  accent-color: var(--accent-signal);\n}\n\n.ri-privacy-note {\n  margin: 10px 0;\n  padding: 10px;\n  border-radius: 9px;\n  background: var(--state-ok-soft);\n  border: 1px solid #B4E2D0;\n  color: #0B6A49;\n  font-size: 13px;\n}\n\n.ri-scan-stats {\n  margin-top: 10px;\n  padding: 10px;\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  font-size: 13px;\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 8px;\n  text-align: center;\n}\n\n.ri-scan-stat strong {\n  display: block;\n  font-size: 18px;\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-primary);\n}\n\n/* Nut noi goc phai duoi trong Userscript mode */\n.ri-fab {\n  position: fixed;\n  right: 16px;\n  bottom: 16px;\n  z-index: 2147483642;\n  min-height: 46px;\n  padding: 10px 15px;\n  border-radius: 999px;\n  border: 1.5px solid #FFFFFF;\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-size: 14px;\n  font-weight: 700;\n  box-shadow: 0 4px 14px rgba(20, 27, 36, 0.25);\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.ri-fab.is-recording {\n  background: var(--state-danger);\n}\n\n.ri-fab.is-return {\n  background: var(--state-ok);\n}\n\n.ri-recall-toolbar {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.ri-recall-toolbar > button {\n  flex: 1 1 140px;\n}\n\n.ri-recall-card.is-accessory {\n  margin-left: 12px;\n  border-left: 3px solid var(--accent-signal);\n}\n\n.ri-recall-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 8px;\n  border-radius: 6px;\n  font-size: 11px;\n  font-weight: 700;\n  white-space: nowrap;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-recall-badge[data-tone=\"ok\"] {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-recall-badge[data-tone=\"danger\"] {\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-recall-badge[data-tone=\"warn\"] {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-box-item .ri-tab-badge {\n  white-space: nowrap;\n  flex-shrink: 0;\n}\n\n.ri-recall-card .ri-session-actions {\n  flex-wrap: wrap;\n}\n\n.ri-recall-card .ri-session-actions > button {\n  flex: 1 1 110px;\n  width: auto;\n  white-space: nowrap;\n}\n\n.ri-recall-list {\n  max-height: 360px;\n}\n\n.ri-recall-staff-panel {\n  padding: 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--accent-signal);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.ri-recall-staff-search-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-recall-staff-search-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-recall-staff-search-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding-left: 14px;\n  padding-right: 14px;\n}\n\n.ri-recall-note-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-recall-note-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-recall-note-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding-left: 16px;\n  padding-right: 16px;\n}\n\n.ri-debt-topbar {\n  margin-top: 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-debt-meta-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-debt-picker {\n  margin-top: 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-debt-picker .ri-select,\n.ri-debt-picker .ri-confirm-input {\n  min-height: 40px;\n  padding: 7px 10px;\n}\n\n.ri-debt-filter-row {\n  display: flex;\n  gap: 6px;\n  align-items: stretch;\n}\n\n.ri-debt-filter-row .ri-select {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-debt-chip {\n  flex: 0 0 auto;\n  min-height: 40px;\n  padding: 6px 11px;\n  font-size: 13px;\n  white-space: nowrap;\n}\n\n.ri-debt-search-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.ri-debt-search-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-debt-match-count {\n  flex-shrink: 0;\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n  padding: 0 4px;\n}\n\n.ri-debt-summary-bar {\n  margin-top: 10px;\n  padding: 9px 11px;\n  border-radius: 9px;\n  border: 1.5px solid #B4E2D0;\n  background: var(--state-ok-soft);\n  color: #0B5B3E;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-debt-summary-info {\n  min-width: 0;\n}\n\n.ri-debt-summary-title {\n  font-size: 14px;\n  font-weight: 800;\n  line-height: 1.25;\n  word-break: break-word;\n}\n\n.ri-debt-summary-metric {\n  margin-top: 2px;\n  font-size: 12px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-debt-summary-actions {\n  display: flex;\n  gap: 6px;\n  flex-shrink: 0;\n}\n\n.ri-debt-pill-btn {\n  min-height: 36px;\n  padding: 6px 11px;\n  border-radius: 8px;\n  border: 1px solid #96C9B6;\n  background: #FFFFFF;\n  color: #0B5B3E;\n  font-size: 12px;\n  font-weight: 700;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.ri-debt-pill-btn:hover:not(:disabled) {\n  background: #F4FBF8;\n}\n\n.ri-debt-pill-btn.is-accent {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal);\n  color: #FFFFFF;\n}\n\n.ri-debt-pill-btn.is-accent:hover:not(:disabled) {\n  background: var(--accent-signal-hover);\n}\n\n.ri-debt-pill-btn:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.ri-debt-list {\n  display: flex;\n  flex-direction: column;\n  max-height: 380px;\n  overflow-y: auto;\n  margin-top: 8px;\n  border: 1px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-surface);\n}\n\n.ri-debt-row {\n  width: 100%;\n  min-height: 44px;\n  padding: 8px 11px;\n  border: none;\n  border-bottom: 1px solid #EEF2F6;\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-debt-row:nth-child(even) {\n  background: #F9FAFC;\n}\n\n.ri-debt-row:last-child {\n  border-bottom: none;\n}\n\n.ri-debt-row:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-debt-rank {\n  flex-shrink: 0;\n  min-width: 24px;\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-debt-row-main {\n  min-width: 0;\n  flex: 1 1 auto;\n}\n\n.ri-debt-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  word-break: break-word;\n}\n\n.ri-debt-sub {\n  font-size: 11px;\n  color: var(--ink-muted);\n}\n\n.ri-debt-qty {\n  flex-shrink: 0;\n  min-width: 44px;\n  padding: 3px 10px;\n  border-radius: 999px;\n  background: var(--accent-signal-soft);\n  color: #B44302;\n  font-size: 14px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  text-align: center;\n}\n\n.ri-fab.is-left {\n  right: auto;\n  left: 16px;\n  background: #334155;\n}\n\n.ri-fab-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 999px;\n  background: #FFFFFF;\n}\n\n/* Spinner don gian */\n.ri-spinner {\n  width: 16px;\n  height: 16px;\n  border: 2px solid currentColor;\n  border-right-color: transparent;\n  border-radius: 999px;\n  display: inline-block;\n  animation: ri-spin 0.7s linear infinite;\n}\n\n@keyframes ri-spin {\n  to {\n    transform: rotate(360deg);\n  }\n}\n\n/* Radius IPNAT & IPv6 edit controls */\n.ri-radius-badges {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin: 6px 0;\n}\n\n.ri-radius-card {\n  margin-top: 10px;\n  padding: 12px;\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-radius-card-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-radius-card-head .ri-confirm-label {\n  margin: 0;\n}\n\n.ri-radius-diff {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 8px;\n  border-radius: 999px;\n  font-size: 11px;\n  font-weight: 700;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  white-space: nowrap;\n}\n\n.ri-radius-diff.is-changed {\n  background: var(--accent-signal-soft);\n  color: #B44302;\n}\n\n.ri-radius-note-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-radius-note-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-radius-note-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding: 0 12px;\n}\n\n.ri-radius-presets {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.ri-radius-chip {\n  min-height: 34px;\n  padding: 5px 10px;\n  border-radius: 8px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.ri-radius-chip.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: #B44302;\n}\n\n.ri-radius-err {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--state-danger);\n}\n\n/* Android FPT Internal Portal Login Gate */\n.ri-shell.ri-auth-gate-shell {\n  max-width: 520px;\n  margin: 0 auto;\n}\n\n.ri-auth-gate {\n  padding: 20px 16px 22px;\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n}\n\n.ri-auth-gate-head {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.ri-auth-gate-sub {\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ink-muted);\n}\n\n.ri-auth-gate-detail {\n  margin-top: 6px;\n  font-size: 12px;\n  color: var(--ink-muted);\n}\n\n.ri-auth-gate-actions {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n/* Phieu bao tri & Chuyen Cloud Camera */\n.ri-cloud-card {\n  padding: 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-cloud-hint {\n  font-size: 13px;\n  line-height: 1.4;\n  color: var(--ink-muted);\n}\n\n.ri-cloud-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 3px 9px;\n  border-radius: 999px;\n  font-size: 11.5px;\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.ri-cloud-badge.is-done {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-cloud-badge.is-ready {\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-cloud-badge.is-pending {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-mat-add-row {\n  display: flex;\n  gap: 6px;\n  align-items: stretch;\n}\n\n.ri-mat-add-row .ri-select {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-mat-qty {\n  width: 68px !important;\n  flex: 0 0 68px;\n  text-align: center;\n}\n\n.ri-mat-add-btn {\n  flex: 0 0 auto;\n  width: auto !important;\n  white-space: nowrap;\n  padding-left: 12px !important;\n  padding-right: 12px !important;\n}\n\n.ri-mat-card {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-mat-row-grid {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .ri-spinner {\n    animation: none;\n    border-style: dotted;\n  }\n  .ri-icon-btn:active,\n  .ri-primary-btn:active,\n  .ri-action-btn:active {\n    transform: none;\n  }\n}\n\n/* Prevent iOS Safari / WKWebView auto-zoom when focusing inputs < 16px */\n@supports (-webkit-touch-callout: none) {\n  .ri-root input,\n  .ri-root select,\n  .ri-root textarea {\n    font-size: 16px;\n  }\n}\n";
 
 // --- config/portals.js ---
@@ -8214,11 +8214,16 @@ function normalizeEquipmentList(rows) {
       isDeploy: Number(r.IsDeploy ?? 0) === 1,
       returnStatus: Number(r.ReturnStatus ?? 0),
       causeReturn: Number(r.CauseReturn ?? 0),
+      causeReturnDesc: String(r.CauseReturnDesc || r.CauseReturnName || '').trim(),
+      deviceStatus: Number(r.DeviceStatus ?? 0),
+      deviceTypeDesc: String(r.DeviceTypeDesc || '').trim(),
       isMac,
       mac,
       functionName: String(r.FunctionName || '').trim(),
       serviceName: String(r.ServiceName || '').trim(),
       policy: String(r.Policy || '').trim(),
+      policyCode: String(r.PolicyCode || '').trim(),
+      warrantyPeriod: String(r.WarrantyPeriod || '').trim(),
       tranId: Number(r.TranId ?? 0),
       serviceId: Number(r.ServiceId ?? 0),
       unitName: String(r.UnitName || '').trim(),
@@ -8237,6 +8242,29 @@ function normalizeEquipmentList(rows) {
   const macCount = mapped.filter((item) => !item.isRevoke && item.isMac && item.mac).length;
 
   return { importItems, revokeItems, macCount };
+}
+
+/**
+ * Mô tả điều kiện chuyển trạng thái chỉ đọc quan sát được trên mẫu FOX-ERP TK.
+ */
+function describeDeploymentCompletionState(ticket) {
+  const status = ticketSafetyParseStrictInt(ticket && ticket.status);
+  if (status === null) {
+    return 'Tạm khóa Hoàn tất trực tiếp: chưa xác minh quy trình chuyển trạng thái trên FOX-ERP.';
+  }
+  if (status === DEPLOYMENT_TICKET_STATUS.RECEIVED) {
+    return 'Đã quan sát trên mẫu trạng thái "Đã nhận ca": menu Thay đổi tình trạng FOX-ERP chỉ mở "Đang xử lý" và "Chờ xác minh" (kết quả thực tế có thể khác theo phiếu).';
+  }
+  if (status === DEPLOYMENT_TICKET_STATUS.PROCESSING) {
+    return 'Đã quan sát trên mẫu trạng thái "Đang xử lý": FOX-ERP mở "Đã xử lý đang theo dõi", "Hoàn tất" và "Chờ xác minh" (kết quả thực tế có thể khác; nút Hoàn tất trên app vẫn tạm khóa chờ kiểm chứng payload/readback).';
+  }
+  if (status === DEPLOYMENT_TICKET_STATUS.COMPLETED) {
+    return 'Phiếu đang ở trạng thái Hoàn tất.';
+  }
+  if (status === DEPLOYMENT_TICKET_STATUS.PENDING_VERIFICATION) {
+    return 'Phiếu đang ở trạng thái Chờ xác minh.';
+  }
+  return 'Tạm khóa Hoàn tất trực tiếp: chưa xác minh quy trình chuyển trạng thái trên FOX-ERP.';
 }
 
 /**
@@ -8667,6 +8695,9 @@ const DEMO_USER_INFO = {
       Deployment: {
         IsAssign: true,
         IsTransferPartner: false,
+        IsUpdateNumberPhone: true,
+        IsViewCustomerNumberPhone: true,
+        IsRemoveCustomerNumberPhone: false,
       },
     },
     Locations: [
@@ -9778,18 +9809,36 @@ async function fetchDeploymentModemMetrics({ contract, grant = '', forceDemo = f
 }
 async function fetchDeploymentPhones({ contract, objId, grant = '', forceDemo = false } = {}) {
   if (!isUserscriptEnv() || forceDemo) {
-    return { status: 'ok', mode: 'demo', rows: DEMO_PHONES };
+    return { status: 'ok', mode: 'demo', hasValidList: true, rows: DEMO_PHONES };
   }
   const res = await postFoxJson(
     DEPLOYMENT_ENDPOINTS.getContractPhone,
     { Contract: normalizeContractId(contract), ContractId: Number(objId) || 0 },
     { grant }
   );
-  if (res.status !== 'ok') return res;
-  if (!res.json.Succeeded) {
-    return { status: 'error', message: res.json.Message || 'Không tải được danh sách SĐT User.' };
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag: true,
+    requireData: true,
+    fallbackMessage: 'Không tải được danh sách SĐT User.',
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      hasValidList: false,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
   }
-  return { status: 'ok', mode: 'live', rows: Array.isArray(res.json.Data) ? res.json.Data : [] };
+  if (!Array.isArray(env.data)) {
+    return {
+      status: 'error',
+      hasValidList: false,
+      reason: 'invalid_phone_list_schema',
+      message: 'Danh sách SĐT User trả về không đúng định dạng mảng.',
+    };
+  }
+  return { status: 'ok', mode: 'live', hasValidList: true, rows: env.data };
 }
 async function revealDeploymentPhone({ token, objId, supId, grant = '', forceDemo = false } = {}) {
   if (!isUserscriptEnv() || forceDemo) {
@@ -9800,11 +9849,29 @@ async function revealDeploymentPhone({ token, objId, supId, grant = '', forceDem
     { Token: String(token || ''), ObjId: Number(objId) || 0, SupId: Number(supId) || 0 },
     { grant }
   );
-  if (res.status !== 'ok') return res;
-  if (!res.json.Succeeded || !res.json.Data) {
-    return { status: 'error', message: res.json.Message || 'Không giải mã được số điện thoại.' };
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag: true,
+    requireData: true,
+    fallbackMessage: 'Không giải mã được số điện thoại.',
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
   }
-  return { status: 'ok', mode: 'live', phone: String(res.json.Data) };
+  const phoneStr =
+    typeof env.data === 'string' || typeof env.data === 'number' ? String(env.data).trim() : '';
+  if (!phoneStr) {
+    return {
+      status: 'error',
+      reason: 'empty_revealed_phone',
+      message: 'Không giải mã được số điện thoại hợp lệ.',
+    };
+  }
+  return { status: 'ok', mode: 'live', phone: phoneStr };
 }
 function normalizePaymentInfo(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -9855,6 +9922,168 @@ function validateCameraPhoneNumber(raw) {
   }
   return { valid: true, value, error: '' };
 }
+
+function deployParseStrictOptionalBool(val) {
+  return typeof val === 'boolean' ? val : null;
+}
+
+/**
+ * Chuẩn hóa thông tin hiển thị chỉ đọc cho 1 dòng trong bảng Số điện thoại User (get-contract-phone).
+ */
+function describeDeploymentPhoneRow(phoneItem) {
+  const item = phoneItem && typeof phoneItem === 'object' ? phoneItem : {};
+  const type = ticketSafetyParseStrictInt(item.Type);
+  const description = String(item.DescriptionVn ?? '').trim();
+  const isCameraPhone = type === DEPLOYMENT_CAMERA_PHONE_TYPE;
+  const label = description || (isCameraPhone ? 'Số ĐT CMR' : 'Chưa có mô tả');
+  const typeTag = type !== null ? `Type=${type}` : 'Type=?';
+  const tokenStr = typeof item.PhoneToken === 'string' ? item.PhoneToken.trim() : '';
+  return {
+    type,
+    description,
+    label,
+    typeTag,
+    isCameraPhone,
+    hasPhoneToken: Boolean(tokenStr || (typeof item.PhoneToken === 'number' && item.PhoneToken > 0)),
+  };
+}
+
+/**
+ * Đánh giá điều kiện nền chỉ đọc cho dòng Số ĐT CMR (Type=96) từ bằng chứng khảo sát FOX-ERP.
+ * Không thay thế kiểm tra nút bút sửa mdi-pencil trực tiếp trên FOX-ERP và không mở khóa ghi.
+ */
+function evaluateDeploymentCameraPhoneReadiness({
+  phones = [],
+  summary = null,
+  eContracts = [],
+  eContractsLoaded = false,
+  eContractsError = '',
+  userInfo = null,
+} = {}) {
+  const phoneRows = Array.isArray(phones) ? phones.map((p) => describeDeploymentPhoneRow(p)) : [];
+  const cmrRows = phoneRows.filter((p) => p.isCameraPhone);
+  const cmrCount = cmrRows.length;
+  const hasUniqueCmrRow = cmrCount === 1;
+  const hasCmrPhoneToken = hasUniqueCmrRow && cmrRows[0].hasPhoneToken;
+
+  const statusContract = ticketSafetyParseStrictInt(summary && summary.statusContract);
+  const isNormalContract = statusContract === 1;
+  const supId = ticketSafetyParseStrictInt(summary && summary.ticket && summary.ticket.supId);
+  const hasSupId = supId !== null && supId > 0;
+
+  const cleanErr = String(eContractsError || '').trim();
+  const recs = Array.isArray(eContracts) ? eContracts : [];
+  let eContractState = 'loading';
+  if (cleanErr) {
+    eContractState = 'error';
+  } else if (eContractsLoaded === true) {
+    if (recs.length === 0) {
+      eContractState = 'empty';
+    } else {
+      const signedCount = recs.filter(
+        (r) => String((r && r.State) || '').trim().toLowerCase() === 'signed'
+      ).length;
+      if (signedCount === recs.length) {
+        eContractState = 'all_signed';
+      } else if (signedCount > 0) {
+        eContractState = 'partial_signed';
+      } else {
+        eContractState = 'not_signed';
+      }
+    }
+  }
+
+  const permissionUpdatePhone = deployParseStrictOptionalBool(
+    userInfo && userInfo.canUpdateNumberPhone
+  );
+
+  const base = {
+    cmrCount,
+    hasUniqueCmrRow,
+    hasCmrPhoneToken,
+    statusContract,
+    isNormalContract,
+    eContractState,
+    permissionUpdatePhone,
+  };
+
+  if (cmrCount > 1) {
+    return {
+      ...base,
+      eligibleByObservedCriteria: false,
+      statusCode: 'duplicate_cmr_row',
+      statusLabel: 'Có nhiều hơn 1 dòng Type=96 (cần kiểm tra FOX-ERP)',
+      hint: `Tìm thấy ${cmrCount} dòng Type=96 nên không xác định được dòng CMR duy nhất. Mở phiếu gốc FOX-ERP để kiểm tra nút bút sửa.`,
+    };
+  }
+
+  if (cmrCount === 0) {
+    return {
+      ...base,
+      eligibleByObservedCriteria: false,
+      statusCode: 'no_cmr_row',
+      statusLabel: 'Chưa có dòng Số ĐT CMR (Type=96)',
+      hint: 'Bảng SĐT User hiện không có dòng Type=96 (thường gặp khi chưa ký/cập nhật dịch vụ Camera hoặc hợp đồng chưa phát sinh dòng CMR).',
+    };
+  }
+
+  if (eContractState === 'error') {
+    return {
+      ...base,
+      eligibleByObservedCriteria: false,
+      statusCode: 'econtract_error',
+      statusLabel: 'Lỗi tải Biên bản điện tử — chưa đủ dữ liệu kiểm tra',
+      hint: 'Không đọc được danh sách Biên bản điện tử nên chưa xác minh được trạng thái BBĐT. Hãy bấm Tải lại hoặc mở phiếu gốc.',
+    };
+  }
+
+  if (eContractState === 'loading') {
+    return {
+      ...base,
+      eligibleByObservedCriteria: false,
+      statusCode: 'loading',
+      statusLabel: 'Đang kiểm tra Biên bản điện tử…',
+      hint: 'Chờ tải xong Biên bản điện tử để đối chiếu trạng thái ký.',
+    };
+  }
+
+  const missingReasons = [];
+  if (!hasCmrPhoneToken) missingReasons.push('thiếu PhoneToken ở dòng Type=96');
+  if (!isNormalContract) missingReasons.push('trạng thái hợp đồng chưa Bình thường (StatusContract=1)');
+  if (!hasSupId) missingReasons.push('thiếu SupId phiếu hợp lệ');
+  if (eContractState !== 'all_signed') {
+    missingReasons.push(
+      eContractState === 'empty'
+        ? 'chưa có Biên bản điện tử'
+        : 'Biên bản điện tử chưa ký đủ (Signed)'
+    );
+  }
+
+  if (missingReasons.length > 0) {
+    return {
+      ...base,
+      eligibleByObservedCriteria: false,
+      statusCode: 'incomplete',
+      statusLabel: 'Chưa đủ điều kiện nền sửa SĐT CMR',
+      hint: `Còn thiếu: ${missingReasons.join('; ')}. (Kết quả kiểm tra trên app chỉ tham khảo theo mẫu đã khảo sát; nút ghi vẫn đang khóa.)`,
+    };
+  }
+
+  const permNote =
+    permissionUpdatePhone === false
+      ? ' Lưu ý: user/info báo IsUpdateNumberPhone=false (tham khảo, vẫn cần kiểm tra nút bút sửa trực tiếp trên FOX-ERP).'
+      : permissionUpdatePhone === null
+      ? ' Chưa có cờ IsUpdateNumberPhone từ user/info (tham khảo).'
+      : ' Quyền tham khảo IsUpdateNumberPhone=true.';
+
+  return {
+    ...base,
+    eligibleByObservedCriteria: true,
+    statusCode: 'ready',
+    statusLabel: 'Đủ điều kiện nền (Có thể sửa SĐT CMR)',
+    hint: `Đã đủ 1 dòng Type=96 có token, HĐ Bình thường và BBĐT Signed.${permNote} Remote Inside không kiểm tra trực tiếp icon mdi-pencil trên DOM FOX-ERP nên máy chủ sẽ kiểm tra quyền cuối cùng; khi lưu app chỉ gửi 1 lần duy nhất (không retry), chờ 15 giây rồi gọi reveal-phone đọc lại đủ chữ số để xác nhận.`,
+  };
+}
 function canEditDeploymentCameraPhone(phoneItem, summary) {
   if (!phoneItem || !summary) return false;
   return (
@@ -9869,9 +10098,12 @@ async function updateDeploymentCameraPhone({
   supId,
   contract,
   expectedContract = '',
+  hash = '',
   oldPhoneNumberToken,
   phoneNumber,
   grant = '',
+  beforeDispatch = null,
+  readbackDelayMs = 15000,
   forceDemo = false,
 } = {}) {
   const check = validateCameraPhoneNumber(phoneNumber);
@@ -9882,24 +10114,204 @@ async function updateDeploymentCameraPhone({
     return {
       status: 'ok',
       mode: 'demo',
+      outcome: 'succeeded',
+      mutationAttempted: true,
+      verification: 'demo',
+      phone: check.value,
       message: `Đã cập nhật SĐT CMR sang ${check.value} (mẫu mô phỏng).`,
     };
   }
-  const guard = ticketSafetyValidateWriteContext({
+  const cleanOldToken = String(oldPhoneNumberToken || '').trim();
+  if (!cleanOldToken) {
+    return {
+      status: 'error',
+      outcome: 'needs_info',
+      reason: 'missing_old_phone_token',
+      mutationAttempted: false,
+      message: 'Thiếu token SĐT CMR hiện tại.',
+    };
+  }
+  const preflight = await foxPreflightAuthoritativeWrite({
     objId,
     supId,
     contract,
     expectedContract,
+    hash,
+    grant,
     actionLabel: 'Cập nhật SĐT CMR',
   });
-  if (!guard.ok) return guard;
+  if (!preflight.ok) return preflight;
 
-  return ticketSafetyBuildBlockedResult({
-    status: 'error',
-    reason: 'unverified_cmr_protocol',
-    message:
-      'Tạm khóa sửa SĐT CMR trực tiếp: cần đủ điều kiện BBĐT Signed, nút sửa hiển thị thực tế và quy trình gửi 1 lần chờ đọc lại đủ chữ số trên FOX-ERP.',
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+
+  const preEc = await fetchDeploymentEContracts({ objId: numObjId, grant });
+  if (preEc.status !== 'ok' || !preEc.hasValidList) {
+    return {
+      ...ticketSafetyBuildBlockedResult({
+        status: preEc.status || 'error',
+        reason: 'preflight_econtract_failed',
+        message: preEc.message || 'Không kiểm tra được Biên bản điện tử trước khi sửa SĐT CMR.',
+      }),
+      ...(preEc.loginUrl ? { loginUrl: preEc.loginUrl } : {}),
+    };
+  }
+  if (
+    preEc.rows.length === 0 ||
+    !preEc.rows.every((r) => String((r && r.State) || '').trim().toLowerCase() === 'signed')
+  ) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      outcome: 'needs_info',
+      reason: 'econtract_not_signed',
+      message:
+        preEc.rows.length === 0
+          ? 'Hợp đồng chưa có Biên bản điện tử (BBĐT) nên chưa mở sửa SĐT CMR.'
+          : 'Biên bản điện tử (BBĐT) chưa ở trạng thái Signed hoàn toàn nên đã chặn sửa SĐT CMR.',
+    });
+  }
+
+  const prePhones = await fetchDeploymentPhones({
+    contract: preflight.normContract,
+    objId: numObjId,
+    grant,
   });
+  if (prePhones.status !== 'ok' || !prePhones.hasValidList) {
+    return {
+      ...ticketSafetyBuildBlockedResult({
+        status: prePhones.status || 'error',
+        reason: 'preflight_phones_failed',
+        message: prePhones.message || 'Không kiểm tra được danh sách SĐT User trước khi sửa SĐT CMR.',
+      }),
+      ...(prePhones.loginUrl ? { loginUrl: prePhones.loginUrl } : {}),
+    };
+  }
+  const preCmrRows = prePhones.rows.filter(
+    (r) => r && ticketSafetyParseStrictInt(r.Type) === DEPLOYMENT_CAMERA_PHONE_TYPE
+  );
+  if (preCmrRows.length === 0) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'cmr_phone_not_found',
+      message: 'Không tìm thấy dòng SĐT CMR (Type=96) trên hợp đồng.',
+    });
+  }
+  if (preCmrRows.length > 1) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'ambiguous_cmr_phone',
+      message: `Phát hiện ${preCmrRows.length} dòng SĐT CMR (Type=96); đã chặn để tránh sửa nhầm.`,
+    });
+  }
+  const curCmrToken = String(preCmrRows[0].PhoneToken || '').trim();
+  if (!curCmrToken || curCmrToken !== cleanOldToken) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'stale_cmr_phone_token',
+      message: 'Token dòng SĐT CMR (Type=96) đã thay đổi hoặc không hợp lệ. Vui lòng tải lại trước khi sửa.',
+    });
+  }
+
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Cập nhật SĐT CMR', {
+    action: 'edit_cmr_phone',
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+    oldPhoneNumberToken: cleanOldToken,
+    phoneNumber: check.value,
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await postFoxJson(
+    DEPLOYMENT_ENDPOINTS.updateCameraPhone,
+    {
+      ObjId: numObjId,
+      SupId: numSupId,
+      Contract: preflight.normContract,
+      OldPhoneNumberToken: cleanOldToken,
+      PhoneNumber: check.value,
+    },
+    { grant }
+  );
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(res, 'Cập nhật SĐT CMR', check.value);
+  }
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Cập nhật SĐT CMR',
+    'Không cập nhật được SĐT CMR.',
+    { allowPositiveData: false, targetLabel: check.value }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const parsedDelay = ticketSafetyParseStrictInt(readbackDelayMs);
+  const effectiveDelayMs =
+    parsedDelay !== null && parsedDelay >= 0 && parsedDelay <= 30000 ? parsedDelay : 15000;
+  if (effectiveDelayMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, effectiveDelayMs));
+  }
+
+  const postPhones = await fetchDeploymentPhones({
+    contract: preflight.normContract,
+    objId: numObjId,
+    grant,
+  });
+  if (postPhones.status !== 'ok' || !postPhones.hasValidList) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật SĐT CMR',
+      'readback_failed',
+      `Máy chủ đã nhận yêu cầu sửa SĐT CMR (${check.value}), nhưng không đọc lại được danh sách SĐT User sau khi chờ.`,
+      check.value
+    );
+  }
+  const postCmrRows = postPhones.rows.filter(
+    (r) => r && ticketSafetyParseStrictInt(r.Type) === DEPLOYMENT_CAMERA_PHONE_TYPE
+  );
+  const postToken = postCmrRows.length === 1 ? String(postCmrRows[0].PhoneToken || '').trim() : '';
+  if (!postToken) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật SĐT CMR',
+      'readback_mismatch',
+      'Máy chủ đã nhận yêu cầu sửa SĐT CMR, nhưng không tìm thấy duy nhất dòng Type=96 có PhoneToken khi đọc lại.',
+      check.value
+    );
+  }
+
+  const revRes = await revealDeploymentPhone({
+    token: postToken,
+    objId: numObjId,
+    supId: numSupId,
+    grant,
+  });
+  if (revRes.status !== 'ok') {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật SĐT CMR',
+      'readback_reveal_failed',
+      'Máy chủ đã nhận yêu cầu sửa SĐT CMR, nhưng không giải mã được SĐT mới để đối chiếu đủ chữ số.',
+      check.value
+    );
+  }
+  const revealedDigits = String(revRes.phone || '').trim().replace(/\D/g, '');
+  if (revealedDigits !== check.value) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật SĐT CMR',
+      'readback_mismatch',
+      `Đã gửi đổi SĐT CMR nhưng số đọc lại (${revealedDigits || 'trống'}) chưa khớp ${check.value}. Không tự gửi lại, hãy mở phiếu gốc kiểm tra.`,
+      check.value
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    rows: postPhones.rows,
+    phone: revealedDigits,
+    phoneToken: postToken,
+    message: ack.message || `Đã cập nhật và đối chiếu SĐT CMR: ${revealedDigits}.`,
+  };
 }
 async function fetchDeploymentEContracts({ objId, grant = '', forceDemo = false } = {}) {
   if (!isUserscriptEnv() || forceDemo) {
@@ -10368,6 +10780,9 @@ async function fetchDeploymentUserInfo({ grant = '', forceDemo = false } = {}) {
         locations: DEMO_USER_INFO.Permissions.Locations.map((l) => ({ ...l })),
         canAssign: Boolean(permDep.IsAssign),
         canTransferPartner: Boolean(permDep.IsTransferPartner),
+        canUpdateNumberPhone: deployParseStrictOptionalBool(permDep.IsUpdateNumberPhone),
+        canViewCustomerNumberPhone: deployParseStrictOptionalBool(permDep.IsViewCustomerNumberPhone),
+        canRemoveCustomerNumberPhone: deployParseStrictOptionalBool(permDep.IsRemoveCustomerNumberPhone),
       },
     };
   }
@@ -10396,6 +10811,9 @@ async function fetchDeploymentUserInfo({ grant = '', forceDemo = false } = {}) {
       locations,
       canAssign: deployPerm.IsAssign !== undefined ? Boolean(deployPerm.IsAssign) : null,
       canTransferPartner: Boolean(deployPerm.IsTransferPartner),
+      canUpdateNumberPhone: deployParseStrictOptionalBool(deployPerm.IsUpdateNumberPhone),
+      canViewCustomerNumberPhone: deployParseStrictOptionalBool(deployPerm.IsViewCustomerNumberPhone),
+      canRemoveCustomerNumberPhone: deployParseStrictOptionalBool(deployPerm.IsRemoveCustomerNumberPhone),
     },
   };
 }
@@ -11941,7 +12359,10 @@ function evaluateMaintenanceCameraCloud(lstUse = [], lstReturn = []) {
       countsMatch: true,
       allMacsFilled: false,
       transferredCount: 0,
+      pendingReplaceCount: 0,
+      hasPartialTransfer: false,
       allTransferred: false,
+      replacedAccounts: [],
       readyForPartnerCloud: false,
       statusCode: 'none',
       statusLabel: 'Chưa gắn thiết bị FPT Camera trên phiếu',
@@ -11958,9 +12379,16 @@ function evaluateMaintenanceCameraCloud(lstUse = [], lstReturn = []) {
   const allCamRows = [...useCams, ...retCams];
   const transferredRows = allCamRows.filter((c) => Number(c.CheckReplace || 0) === 2);
   const transferredCount = transferredRows.length;
+  const pendingReplaceCount = allCamRows.filter((c) => Number(c.CheckReplace || 0) === 1).length;
   const allTransferred = allCamRows.length > 0 && transferredCount === allCamRows.length;
+  const hasPartialTransfer = transferredCount > 0 && !allTransferred;
+  const replacedAccounts = [
+    ...new Set(transferredRows.map((c) => String(c.AccountReplace || '').trim()).filter(Boolean)),
+  ];
 
   if (transferredCount > 0 && allTransferred) {
+    const accountPrefix =
+      replacedAccounts.length > 0 ? `AccountReplace: ${replacedAccounts.join(', ')}. ` : '';
     return {
       hasCameras: true,
       useCameraCount: useCams.length,
@@ -11968,11 +12396,33 @@ function evaluateMaintenanceCameraCloud(lstUse = [], lstReturn = []) {
       countsMatch,
       allMacsFilled,
       transferredCount,
+      pendingReplaceCount,
+      hasPartialTransfer: false,
       allTransferred: true,
+      replacedAccounts,
       readyForPartnerCloud: false,
       statusCode: 'transferred',
       statusLabel: 'Đã chuyển Cloud (MAC Camera đã khóa)',
-      hint: 'Hệ thống đánh dấu CheckReplace=2 (đã chuyển Cloud xong). Không xóa dòng thu hồi vì sẽ báo lỗi yêu cầu thao tác trên app Camera.',
+      hint: `${accountPrefix}Hệ thống đánh dấu CheckReplace=2 (đã chuyển Cloud xong). Trên mẫu đã khảo sát, Partner khóa chỉnh sửa cặp Camera và hiện icon dấu gạch (−) ở dòng thu hồi (người dùng nhận diện là hoàn tác, chưa bấm xác minh); thao tác hoàn tác và xóa dòng vẫn đang khóa trong app.`,
+    };
+  }
+
+  if (hasPartialTransfer) {
+    return {
+      hasCameras: true,
+      useCameraCount: useCams.length,
+      returnCameraCount: retCams.length,
+      countsMatch,
+      allMacsFilled,
+      transferredCount,
+      pendingReplaceCount,
+      hasPartialTransfer: true,
+      allTransferred: false,
+      replacedAccounts,
+      readyForPartnerCloud: false,
+      statusCode: 'incomplete',
+      statusLabel: 'Một số dòng có CheckReplace=2 (cần kiểm tra Partner)',
+      hint: 'Một số dòng Camera có CheckReplace=2 nhưng các dòng còn lại chưa ở CheckReplace=2. Cần kiểm tra trực tiếp trên Partner trước khi thao tác tiếp.',
     };
   }
 
@@ -11984,7 +12434,10 @@ function evaluateMaintenanceCameraCloud(lstUse = [], lstReturn = []) {
       countsMatch: true,
       allMacsFilled: true,
       transferredCount,
+      pendingReplaceCount,
+      hasPartialTransfer: false,
       allTransferred: false,
+      replacedAccounts,
       readyForPartnerCloud: true,
       statusCode: 'ready',
       statusLabel: `Sẵn sàng Chuyển Cloud (${useCams.length} giao / ${retCams.length} thu hồi)`,
@@ -12006,7 +12459,10 @@ function evaluateMaintenanceCameraCloud(lstUse = [], lstReturn = []) {
     countsMatch,
     allMacsFilled,
     transferredCount,
+    pendingReplaceCount,
+    hasPartialTransfer: false,
     allTransferred: false,
+    replacedAccounts,
     readyForPartnerCloud: false,
     statusCode: 'incomplete',
     statusLabel: 'Chưa đủ điều kiện Chuyển Cloud',
@@ -25535,11 +25991,13 @@ function mountRemoteInside({
     deployEquipments: { importItems: [], revokeItems: [], macCount: 0 },
     deployModemMetrics: null,
     deployPhonesLoading: false,
+    deployPhonesLoaded: false,
     deployPhonesError: '',
     deployPhones: [],
     deployRevealedPhones: {},
     deployRevealingToken: '',
     deployEContractsLoading: false,
+    deployEContractsLoaded: false,
     deployEContractsError: '',
     deployEContracts: [],
     deployOutDoorReUsed: '0',
@@ -26300,6 +26758,7 @@ function mountRemoteInside({
     state.deployPayment = null;
     state.deployModemMetrics = null;
     state.deployPhonesLoading = false;
+    state.deployPhonesLoaded = false;
     state.deployPhonesError = '';
     state.deployPhones = [];
     state.deployRevealedPhones = {};
@@ -26307,6 +26766,7 @@ function mountRemoteInside({
     state.deployEditingPhoneToken = '';
     state.deployEditingPhoneValue = '';
     state.deployEContractsLoading = false;
+    state.deployEContractsLoaded = false;
     state.deployEContractsError = '';
     state.deployEContracts = [];
     state.deployOutDoorReUsed = '0';
@@ -27034,7 +27494,7 @@ function mountRemoteInside({
     const summary = state.deploySummary;
     const ticket = summary && summary.ticket ? summary.ticket : null;
     if (!summary || !summary.objId || !ticket || !ticket.supId) return;
-    if (!forceReload && state.deployPhones.length > 0 && state.deployEContracts.length > 0) {
+    if (!forceReload && state.deployPhonesLoaded && state.deployEContractsLoaded) {
       return;
     }
 
@@ -27060,6 +27520,10 @@ function mountRemoteInside({
           ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) === expectedSupId
       );
 
+    if (forceReload) {
+      state.deployPhonesLoaded = false;
+      state.deployEContractsLoaded = false;
+    }
     state.deployPhonesLoading = true;
     state.deployPhonesError = '';
     state.deployEContractsLoading = true;
@@ -27067,9 +27531,10 @@ function mountRemoteInside({
     renderConfirm();
 
     const grant = state.deployGrant || '';
+    const needUserInfo = !state.deployUserInfo;
     let resultSummary = { ok: false, stale: true, eContractError: '' };
     try {
-      const [phoneRes, recRes] = await Promise.all([
+      const [phoneRes, recRes, userRes] = await Promise.all([
         fetchDeploymentPhones({
           contract: expectedContract,
           objId: expectedObjId,
@@ -27079,22 +27544,32 @@ function mountRemoteInside({
           objId: expectedObjId,
           grant,
         }),
+        needUserInfo ? fetchDeploymentUserInfo({ grant }).catch(() => null) : Promise.resolve(null),
       ]);
       if (!stillSameContext()) return { ok: false, stale: true };
 
       state.deployPhonesLoading = false;
       if (phoneRes.status === 'ok') {
+        state.deployPhonesLoaded = true;
         state.deployPhones = Array.isArray(phoneRes.rows) ? phoneRes.rows : [];
       } else {
+        state.deployPhonesLoaded = false;
         state.deployPhonesError = phoneRes.message || 'Không tải được danh sách SĐT User.';
       }
 
       state.deployEContractsLoading = false;
       if (recRes.status === 'ok') {
+        state.deployEContractsLoaded = true;
         state.deployEContracts = Array.isArray(recRes.rows) ? recRes.rows : [];
       } else {
+        state.deployEContractsLoaded = false;
         state.deployEContractsError = recRes.message || 'Không tải được Biên bản điện tử.';
       }
+
+      if (needUserInfo && !state.deployUserInfo && userRes && userRes.status === 'ok' && userRes.userInfo) {
+        state.deployUserInfo = userRes.userInfo;
+      }
+
       resultSummary = {
         ok: phoneRes.status === 'ok' && recRes.status === 'ok',
         stale: false,
@@ -28450,6 +28925,8 @@ function mountRemoteInside({
         if (!isCurrentOp()) return;
         if (Array.isArray(res.rows)) {
           state.deployEContracts = res.rows;
+          state.deployEContractsLoaded = true;
+          state.deployEContractsError = '';
           return;
         }
         const extraRes = await loadDeployExtrasForModal({ forceReload: true });
@@ -28460,7 +28937,7 @@ function mountRemoteInside({
     });
   }
 
-  async function handleDeployUpdateCameraPhone() {
+  async function handleDeployUpdateCameraPhone(item) {
     if (isAnyTicketWriteBusy()) {
       return {
         status: 'error',
@@ -28470,21 +28947,94 @@ function mountRemoteInside({
         message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
       };
     }
-    state.deployArmedAction = '';
-    state.deployEditingPhoneToken = '';
-    state.deployEditingPhoneValue = '';
-    const msg =
-      'Tạm khóa sửa SĐT CMR trên Remote: chưa xác minh nút sửa trực tiếp trên phiếu gốc và quy trình chờ đọc lại đủ chữ số. Hãy mở phiếu gốc để kiểm tra.';
-    state.deployNotice = msg;
-    state.deployNoticeTone = 'warn';
-    renderConfirm();
-    return {
-      status: 'error',
-      reason: 'unverified_cmr_phone_protocol',
-      outcome: 'failed',
-      mutationAttempted: false,
-      message: msg,
-    };
+    const frozenToken = String((item && item.PhoneToken) || '').trim();
+    if (!item || !frozenToken) {
+      const msg = 'Thiếu dòng SĐT CMR (Type=96) hoặc PhoneToken hợp lệ để cập nhật.';
+      state.deployArmedAction = '';
+      state.deployNotice = msg;
+      state.deployNoticeTone = 'warn';
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'missing_cmr_phone_item',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    const check = validateCameraPhoneNumber(state.deployEditingPhoneValue);
+    if (!check.valid) {
+      state.deployArmedAction = '';
+      state.deployNotice = check.error;
+      state.deployNoticeTone = 'error';
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'invalid_cmr_phone',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: check.error,
+      };
+    }
+    if (isUserscriptEnv()) {
+      const readiness = evaluateDeploymentCameraPhoneReadiness({
+        phones: state.deployPhones,
+        summary: state.deploySummary,
+        eContracts: state.deployEContracts,
+        eContractsLoaded:
+          !state.deployEContractsLoading &&
+          (state.deployEContractsLoaded || state.deployEContracts.length > 0),
+        eContractsError: state.deployEContractsError,
+        userInfo: state.deployUserInfo,
+      });
+      if (!readiness.eligibleByObservedCriteria) {
+        state.deployArmedAction = '';
+        state.deployNotice = readiness.hint || readiness.statusLabel;
+        state.deployNoticeTone = 'warn';
+        renderConfirm();
+        return {
+          status: 'error',
+          reason: 'cmr_phone_not_ready',
+          outcome: 'needs_info',
+          mutationAttempted: false,
+          message: state.deployNotice,
+        };
+      }
+    }
+    return runDeployMutation({
+      busyKey: 'edit_cmr_phone',
+      pendingText: 'Đang gửi đổi SĐT CMR (1 lần) và chờ 15s đọc lại đủ chữ số…',
+      fallbackErr: 'Không cập nhật được SĐT CMR.',
+      logAction: 'Đổi SĐT CMR phiếu TK',
+      fn: (snap, beforeDispatch) =>
+        updateDeploymentCameraPhone({
+          objId: snap.objId,
+          supId: snap.supId,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          hash: snap.hash,
+          oldPhoneNumberToken: frozenToken,
+          phoneNumber: check.value,
+          grant: snap.grant,
+          beforeDispatch,
+        }),
+      onOk: async (res, _snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        state.deployEditingPhoneToken = '';
+        state.deployEditingPhoneValue = '';
+        if (Array.isArray(res.rows)) {
+          state.deployPhones = res.rows;
+          state.deployPhonesLoaded = true;
+          state.deployPhonesError = '';
+        }
+        if (res.phoneToken && res.phone) {
+          state.deployRevealedPhones = {
+            ...state.deployRevealedPhones,
+            [res.phoneToken]: res.phone,
+          };
+        }
+      },
+    });
   }
 
   function handleDeployReassignSubmit() {
@@ -38213,12 +38763,30 @@ function mountRemoteInside({
                       className: 'ri-history-meta',
                       text: [
                         `SL: ${item.quantity}`,
+                        item.deviceTypeDesc || '',
                         item.serviceName || '',
                         item.functionName || '',
                       ]
                         .filter(Boolean)
                         .join(' • '),
                     }),
+                    item.policyName || item.policyCode || item.warrantyPeriod
+                      ? el('div', {
+                          className: 'ri-history-meta',
+                          text: [
+                            item.policyName || item.policyCode ? `Chính sách: ${item.policyName || item.policyCode}` : '',
+                            item.warrantyPeriod ? `BH: ${item.warrantyPeriod}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' • '),
+                        })
+                      : null,
+                    item.isRevoke && (item.causeReturn > 0 || item.causeReturnDesc)
+                      ? el('div', {
+                          className: 'ri-history-meta',
+                          text: `Nguyên nhân không thu hồi: ${item.causeReturnDesc || `Mã ${item.causeReturn}`}`,
+                        })
+                      : null,
                     item.isMac
                       ? el('div', {
                           className: 'ri-modem-mac',
@@ -38511,6 +39079,7 @@ function mountRemoteInside({
                 state.deployReasonUnuseCapLan = val;
               }
             ),
+            el('div', { className: 'ri-field-hint', text: describeDeploymentCompletionState(ticket) }),
             el('div', { className: 'ri-result-actions' }, [
               el('button', {
                 type: 'button',
@@ -38529,7 +39098,7 @@ function mountRemoteInside({
                 confirmLabel: 'Xác nhận hoàn tất ngay',
                 busyKey: 'complete',
                 disabled: true,
-                title: 'Tạm khóa Hoàn tất trực tiếp: chưa xác minh quy trình chuyển trạng thái trên FOX-ERP.',
+                title: describeDeploymentCompletionState(ticket),
                 onConfirm: handleDeployComplete,
               }),
             ])
@@ -38548,6 +39117,23 @@ function mountRemoteInside({
               ]),
             ])
           );
+
+          const canEvaluateCmr =
+            !state.deployPhonesLoading &&
+            !state.deployPhonesError &&
+            (state.deployPhonesLoaded || state.deployPhones.length > 0);
+          const cmrReadiness = canEvaluateCmr
+            ? evaluateDeploymentCameraPhoneReadiness({
+                phones: state.deployPhones,
+                summary,
+                eContracts: state.deployEContracts,
+                eContractsLoaded:
+                  !state.deployEContractsLoading &&
+                  (state.deployEContractsLoaded || state.deployEContracts.length > 0),
+                eContractsError: state.deployEContractsError,
+                userInfo: state.deployUserInfo,
+              })
+            : null;
 
           if (state.deployPhonesLoading) {
             sheetParts.push(
@@ -38569,18 +39155,23 @@ function mountRemoteInside({
               ])
             );
           } else {
-            const allEContractsSigned =
-              state.deployEContracts.length > 0 &&
-              state.deployEContracts.every(uiTicketIsExactEContractSigned);
-
             sheetParts.push(
               el(
                 'div',
                 { className: 'ri-session-list' },
                 state.deployPhones.map((item) => {
+                  const phoneInfo = describeDeploymentPhoneRow(item);
                   const revealed = item.PhoneToken ? state.deployRevealedPhones[item.PhoneToken] : '';
                   const isRevealing = item.PhoneToken && state.deployRevealingToken === item.PhoneToken;
-                  const canEditCmr = !isLiveEnv && canEditDeploymentCameraPhone(item, summary);
+                  const canEditCmr = isLiveEnv
+                    ? Boolean(
+                        phoneInfo.isCameraPhone &&
+                          cmrReadiness &&
+                          cmrReadiness.eligibleByObservedCriteria &&
+                          phoneInfo.hasPhoneToken &&
+                          !isDeployWriteBlocked
+                      )
+                    : canEditDeploymentCameraPhone(item, summary);
                   const isEditingCmr = canEditCmr && state.deployEditingPhoneToken === item.PhoneToken;
 
                   const phoneActions = [];
@@ -38626,14 +39217,18 @@ function mountRemoteInside({
                         },
                       })
                     );
-                  } else if (isLiveEnv && Number(item && item.Type) === 96) {
+                  } else if (isLiveEnv && phoneInfo.isCameraPhone && !isEditingCmr) {
                     phoneActions.push(
                       el('button', {
                         type: 'button',
                         className: 'ri-secondary-btn',
                         disabled: true,
-                        title: 'Tạm khóa sửa SĐT CMR trên Remote: chờ xác minh nút sửa thực tế và đọc lại đủ chữ số trên FOX-ERP.',
-                        text: 'Sửa SĐT CMR (Tạm khóa)',
+                        title:
+                          (cmrReadiness && cmrReadiness.statusLabel) ||
+                          'Chưa đủ điều kiện sửa SĐT CMR.',
+                        text: isDeployWriteBlocked
+                          ? 'Sửa SĐT CMR (Tạm khóa)'
+                          : 'Sửa SĐT CMR (Chưa đủ điều kiện)',
                       })
                     );
                   }
@@ -38661,13 +39256,11 @@ function mountRemoteInside({
                         text: 'Số điện thoại CMR mới',
                       }),
                       cmrInput,
-                      allEContractsSigned
-                        ? el('div', {
-                            className: 'ri-field-hint',
-                            'data-state': 'warn',
-                            text: 'Tất cả BBĐT đã ký — FOX-ERP vẫn mở sửa SĐT CMR khi HĐ bình thường; nếu máy chủ khóa sẽ báo chi tiết.',
-                          })
-                        : null,
+                      el('div', {
+                        className: 'ri-field-hint',
+                        'data-state': 'info',
+                        text: 'Gửi đúng 1 lần (không retry), chờ 15 giây rồi gọi reveal-phone đọc lại đủ chữ số. Remote Inside không đọc DOM mdi-pencil trên FOX-ERP nên máy chủ sẽ kiểm tra quyền cuối cùng.',
+                      }),
                       el('div', { className: 'ri-result-actions' }, [
                         el('button', {
                           type: 'button',
@@ -38683,12 +39276,11 @@ function mountRemoteInside({
                         }),
                         buildArmedConfirmRow({
                           armKey: `edit_cmr_phone:${item.PhoneToken}`,
-                          idleLabel: 'Lưu SĐT CMR (Tạm khóa)',
+                          idleLabel: 'Lưu SĐT CMR',
                           idleClass: 'ri-primary-btn',
-                          confirmLabel: 'Xác nhận đổi SĐT CMR',
+                          confirmLabel: 'Xác nhận đổi SĐT CMR (1 lần)',
                           busyKey: 'edit_cmr_phone',
-                          disabled: true,
-                          title: 'Tạm khóa sửa SĐT CMR: chưa xác minh quy trình đọc lại đủ chữ số trên phiếu gốc.',
+                          disabled: false,
                           onConfirm: () => handleDeployUpdateCameraPhone(item),
                         }),
                       ]),
@@ -38698,13 +39290,70 @@ function mountRemoteInside({
                   return el('div', { className: 'ri-session-card' }, [
                     el('div', {
                       className: 'ri-session-ip',
-                      text: `${item.DescriptionVn || 'Số điện thoại'}: ${revealed || item.Phone || '—'}`,
+                      text: `${phoneInfo.label}: ${revealed || item.Phone || '—'}`,
+                    }),
+                    el('div', {
+                      className: 'ri-history-meta',
+                      text: [phoneInfo.typeTag, phoneInfo.isCameraPhone ? 'Dòng SĐT CMR' : '']
+                        .filter(Boolean)
+                        .join(' • '),
                     }),
                     el('div', { className: 'ri-session-actions' }, phoneActions),
                     editCmrWrap,
                   ]);
                 })
               )
+            );
+          }
+
+          if (cmrReadiness) {
+            const cmrBadgeTone = cmrReadiness.statusCode === 'ready' ? 'is-ready' : 'is-pending';
+            const eContractLabelMap = {
+              error: 'Lỗi tải BBĐT',
+              loading: 'Đang tải…',
+              empty: 'Chưa có BBĐT',
+              all_signed: 'Đã ký (Signed)',
+              partial_signed: 'Ký một phần',
+              not_signed: 'Chưa ký',
+            };
+            const permLabel =
+              cmrReadiness.permissionUpdatePhone === true
+                ? 'Có (true — tham khảo)'
+                : cmrReadiness.permissionUpdatePhone === false
+                ? 'Không (false — tham khảo)'
+                : 'Chưa rõ (tham khảo)';
+
+            sheetParts.push(
+              el('div', { className: 'ri-cloud-card' }, [
+                el('div', { className: 'ri-inline-head' }, [
+                  el('span', { className: 'ri-confirm-label', text: 'Kiểm tra điều kiện SĐT CMR (Chỉ đọc)' }),
+                  el('span', {
+                    className: `ri-cloud-badge ${cmrBadgeTone}`,
+                    text: cmrReadiness.statusLabel,
+                  }),
+                ]),
+                buildDeployKvList([
+                  [
+                    'Dòng Type=96',
+                    cmrReadiness.cmrCount === 1
+                      ? cmrReadiness.hasCmrPhoneToken
+                        ? '1 dòng (có PhoneToken)'
+                        : '1 dòng (thiếu PhoneToken)'
+                      : `${cmrReadiness.cmrCount} dòng`,
+                  ],
+                  [
+                    'Trạng thái HĐ',
+                    cmrReadiness.statusContract === 1
+                      ? 'Bình thường (1)'
+                      : cmrReadiness.statusContract !== null
+                      ? `Mã ${cmrReadiness.statusContract}`
+                      : 'Chưa rõ',
+                  ],
+                  ['Biên bản điện tử', eContractLabelMap[cmrReadiness.eContractState] || 'Chưa rõ'],
+                  ['Quyền IsUpdateNumberPhone (tham khảo)', permLabel],
+                ]),
+                el('div', { className: 'ri-cloud-hint', text: cmrReadiness.hint }),
+              ])
             );
           }
 
@@ -39704,6 +40353,12 @@ function mountRemoteInside({
               ['Cảnh báo CL', clFlags],
               ['Ghi nhận C.L', ticket.initDesc || ticket.description],
               ['Camera Cloud', cloudSummary.statusLabel],
+              [
+                'AccountReplace (Camera)',
+                Array.isArray(cloudSummary.replacedAccounts) && cloudSummary.replacedAccounts.length > 0
+                  ? cloudSummary.replacedAccounts.join(', ')
+                  : '',
+              ],
             ])
           );
 
@@ -39872,6 +40527,12 @@ function mountRemoteInside({
                 }),
               ]),
               el('div', { className: 'ri-cloud-hint', text: cloudSummary.hint }),
+              Array.isArray(cloudSummary.replacedAccounts) && cloudSummary.replacedAccounts.length > 0
+                ? el('div', {
+                    className: 'ri-history-meta',
+                    text: `AccountReplace: ${cloudSummary.replacedAccounts.join(', ')}`,
+                  })
+                : null,
               el('div', { className: 'ri-result-actions' }, [
                 state.maintPartnerUrl
                   ? el('button', {
@@ -40019,7 +40680,9 @@ function mountRemoteInside({
                     'div',
                     { className: 'ri-history-list' },
                     rows.map((row, idx) => {
-                      const isLockedCloud = Number(row.CheckReplace || 0) === 2;
+                      const checkReplace = Number(row.CheckReplace || 0);
+                      const isLockedCloud = checkReplace === 2;
+                      const isCameraRow = String(row.ParentName || '').trim() === 'FPT Camera';
                       const macPool = isUse
                         ? (state.maintMacPartners || [])
                             .filter((m) => m && Number(m.id) === Number(row.CodeID))
@@ -40104,6 +40767,7 @@ function mountRemoteInside({
                           value: String(row.Quantity ?? 1),
                         });
                         qIn.value = String(row.Quantity ?? 1);
+                        qIn.disabled = isLockedCloud;
                         qIn.addEventListener('input', (e) => {
                           row.Quantity = Number(e.target.value) || 0;
                         });
@@ -40123,10 +40787,26 @@ function mountRemoteInside({
                           causeSel.appendChild(el('option', { value: cVal, text: c.title }));
                         }
                         causeSel.value = String(row.CauseReturn ?? 0);
+                        causeSel.disabled = isLockedCloud;
                         causeSel.addEventListener('change', (e) => {
                           row.CauseReturn = Number(e.target.value) || 0;
                         });
                         rowControls.push(causeSel);
+                      }
+
+                      const matMetaParts = [];
+                      if (isLockedCloud) {
+                        matMetaParts.push('Đã chuyển Cloud (CheckReplace=2)');
+                        if (row.AccountReplace) {
+                          matMetaParts.push(`AccountReplace: ${row.AccountReplace}`);
+                        }
+                        if (!isUse && isCameraRow) {
+                          matMetaParts.push('Trên mẫu Partner có icon (−) (người dùng nhận diện là hoàn tác, chưa xác minh — app đang khóa)');
+                        }
+                      } else if (checkReplace === 1) {
+                        matMetaParts.push('CheckReplace=1');
+                      } else if (!isCameraRow && Number(cloudSummary.transferredCount || 0) > 0) {
+                        matMetaParts.push('Vật tư không thuộc FPT Camera (CheckReplace=0, không khóa theo Camera)');
                       }
 
                       return el('div', { className: 'ri-mat-card' }, [
@@ -40151,6 +40831,12 @@ function mountRemoteInside({
                                 },
                               }),
                         ]),
+                        matMetaParts.length > 0
+                          ? el('div', {
+                              className: 'ri-history-meta',
+                              text: matMetaParts.join(' • '),
+                            })
+                          : null,
                         el('div', { className: 'ri-mat-row-grid' }, rowControls),
                       ]);
                     })
@@ -40669,7 +41355,12 @@ function mountRemoteInside({
                     })
                   : el('div', {
                       className: 'ri-field-hint',
-                      text: 'Phiếu đã kết thúc ngoài tháng hiện tại hoặc không phải phiếu cuối — không mở Trả tình trạng.',
+                      text:
+                        state.maintPermissions &&
+                        Object.prototype.hasOwnProperty.call(state.maintPermissions, 'IsReturnStatus') &&
+                        !state.maintPermissions.IsReturnStatus
+                          ? 'Tài khoản hiện tại không có quyền Trả tình trạng (IsReturnStatus=false).'
+                          : 'Phiếu đã kết thúc ngoài tháng hiện tại hoặc không phải phiếu cuối — không mở Trả tình trạng.',
                     }),
               ])
             );

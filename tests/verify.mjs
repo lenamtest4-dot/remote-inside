@@ -127,6 +127,9 @@ import {
   canEditDeploymentCameraPhone,
   clearDeploymentTicketMac,
   completeDeploymentTicket,
+  describeDeploymentCompletionState,
+  describeDeploymentPhoneRow,
+  evaluateDeploymentCameraPhoneReadiness,
   extractDeploymentTicketLink,
   extractHashFromLocation,
   fetchDeploymentAssignedEmps,
@@ -2732,15 +2735,51 @@ async function runTests() {
 
   const eqNorm = normalizeEquipmentList([
     { EfId: 1, IdCode: 500, Name: 'Day cap', Quantity: 50, TypeId: 3, IsMac: 0 },
-    { EfId: 2, IdCode: 100, Name: 'Modem Demo', Quantity: 1, TypeId: 1, IsMac: 1, Mac: '001122334455' },
-    { EfId: 3, IdCode: 900, Name: 'Box Thu hoi', Quantity: 1, TypeId: 2, IsMac: 1, Mac: 'AABBCCDDEEFF' },
+    {
+      EfId: 2,
+      IdCode: 100,
+      Name: 'Modem Demo',
+      Quantity: 1,
+      TypeId: 1,
+      IsMac: 1,
+      Mac: '001122334455',
+      DeviceStatus: 103,
+      DeviceTypeDesc: 'Mượn / Trang bị',
+      PolicyName: 'Chính sách chuẩn',
+      PolicyCode: 'POL-01',
+      WarrantyPeriod: '12 tháng',
+    },
+    {
+      EfId: 3,
+      IdCode: 900,
+      Name: 'Box Thu hoi',
+      Quantity: 1,
+      TypeId: 2,
+      IsMac: 1,
+      Mac: 'AABBCCDDEEFF',
+      CauseReturn: 3,
+      CauseReturnDesc: 'Khách hàng làm mất',
+    },
   ]);
   assert.equal(eqNorm.importItems.length, 2, 'TypeId 1 and 3 must both stay in deployed importItems');
   assert.equal(eqNorm.importItems[0].name, 'Modem Demo', 'MAC equipments must sort first');
+  assert.equal(eqNorm.importItems[0].deviceStatus, 103);
+  assert.equal(eqNorm.importItems[0].deviceTypeDesc, 'Mượn / Trang bị');
+  assert.equal(eqNorm.importItems[0].policyCode, 'POL-01');
+  assert.equal(eqNorm.importItems[0].warrantyPeriod, '12 tháng');
   assert.equal(eqNorm.importItems[1].name, 'Day cap', 'Extra deployed materials (TypeId=3) must not become revoke');
+  assert.equal(eqNorm.importItems[1].deviceTypeDesc, '');
   assert.equal(eqNorm.revokeItems.length, 1);
   assert.equal(eqNorm.revokeItems[0].name, 'Box Thu hoi');
+  assert.equal(eqNorm.revokeItems[0].causeReturn, 3);
+  assert.equal(eqNorm.revokeItems[0].causeReturnDesc, 'Khách hàng làm mất');
   assert.equal(eqNorm.macCount, 1);
+
+  assert.match(describeDeploymentCompletionState({ status: 97 }), /Đã nhận ca.*kết quả thực tế có thể khác/);
+  assert.match(describeDeploymentCompletionState({ status: 0 }), /Đang xử lý.*tạm khóa/);
+  assert.doesNotMatch(describeDeploymentCompletionState({}), /Đang xử lý|Đã nhận ca/);
+  assert.doesNotMatch(describeDeploymentCompletionState({ status: '' }), /Đang xử lý|Đã nhận ca/);
+  assert.doesNotMatch(describeDeploymentCompletionState({ status: null }), /Đang xử lý|Đã nhận ca/);
 
   const realShapeSummary = normalizeTicketSummary({
     ObjId: 1000001,
@@ -2805,6 +2844,104 @@ async function runTests() {
     false
   );
 
+  // describeDeploymentPhoneRow & evaluateDeploymentCameraPhoneReadiness (2026-12-16 FOX-ERP TK sample)
+  assert.deepEqual(describeDeploymentPhoneRow({ Type: 96, DescriptionVn: 'Số ĐT CMR', PhoneToken: 'tok_96' }), {
+    type: 96,
+    description: 'Số ĐT CMR',
+    label: 'Số ĐT CMR',
+    typeTag: 'Type=96',
+    isCameraPhone: true,
+    hasPhoneToken: true,
+  });
+  assert.deepEqual(describeDeploymentPhoneRow({ Type: 94, DescriptionVn: '', PhoneToken: 'tok_94' }), {
+    type: 94,
+    description: '',
+    label: 'Chưa có mô tả',
+    typeTag: 'Type=94',
+    isCameraPhone: false,
+    hasPhoneToken: true,
+  });
+  assert.equal(describeDeploymentPhoneRow({}).type, null);
+  assert.equal(describeDeploymentPhoneRow({}).typeTag, 'Type=?');
+
+  const cmrPhonesSample = [
+    { ObjId: 1, Type: 5, DescriptionVn: 'so chinh chu', PhoneToken: 't5' },
+    { ObjId: 1, Type: 94, DescriptionVn: '', PhoneToken: 't94' },
+    { ObjId: 1, Type: 96, DescriptionVn: 'Số ĐT CMR', PhoneToken: 't96' },
+    { ObjId: 1, Type: 97, DescriptionVn: 'Số ĐT FPT Play', PhoneToken: 't97' },
+  ];
+  const cmrReady = evaluateDeploymentCameraPhoneReadiness({
+    phones: cmrPhonesSample,
+    summary: realShapeSummary,
+    eContracts: [{ Code: 'EC1', State: 'Signed' }],
+    eContractsLoaded: true,
+    userInfo: { canUpdateNumberPhone: true },
+  });
+  assert.equal(cmrReady.statusCode, 'ready');
+  assert.equal(cmrReady.eligibleByObservedCriteria, true);
+  assert.equal(cmrReady.eContractState, 'all_signed');
+  assert.equal(cmrReady.permissionUpdatePhone, true);
+
+  const cmrPermFalse = evaluateDeploymentCameraPhoneReadiness({
+    phones: cmrPhonesSample,
+    summary: realShapeSummary,
+    eContracts: [{ Code: 'EC1', State: 'Signed' }],
+    eContractsLoaded: true,
+    userInfo: { canUpdateNumberPhone: false },
+  });
+  assert.equal(cmrPermFalse.statusCode, 'ready');
+  assert.equal(cmrPermFalse.permissionUpdatePhone, false);
+  assert.match(cmrPermFalse.hint, /IsUpdateNumberPhone=false.*tham khảo/);
+
+  assert.equal(
+    evaluateDeploymentCameraPhoneReadiness({
+      phones: [{ Type: 5, PhoneToken: 't5' }],
+      summary: realShapeSummary,
+      eContracts: [{ State: 'Signed' }],
+      eContractsLoaded: true,
+    }).statusCode,
+    'no_cmr_row'
+  );
+  assert.equal(
+    evaluateDeploymentCameraPhoneReadiness({
+      phones: [
+        { Type: 96, PhoneToken: 't96a' },
+        { Type: 96, PhoneToken: 't96b' },
+      ],
+      summary: realShapeSummary,
+      eContracts: [{ State: 'Signed' }],
+      eContractsLoaded: true,
+    }).statusCode,
+    'duplicate_cmr_row'
+  );
+  const cmrEcErr = evaluateDeploymentCameraPhoneReadiness({
+    phones: cmrPhonesSample,
+    summary: realShapeSummary,
+    eContracts: [],
+    eContractsLoaded: false,
+    eContractsError: 'Lỗi tải BBĐT',
+  });
+  assert.equal(cmrEcErr.statusCode, 'econtract_error');
+  assert.equal(cmrEcErr.eContractState, 'error');
+  assert.equal(
+    evaluateDeploymentCameraPhoneReadiness({
+      phones: cmrPhonesSample,
+      summary: realShapeSummary,
+      eContracts: [],
+      eContractsLoaded: false,
+    }).statusCode,
+    'loading'
+  );
+  assert.equal(
+    evaluateDeploymentCameraPhoneReadiness({
+      phones: cmrPhonesSample,
+      summary: { ...realShapeSummary, statusContract: 2 },
+      eContracts: [{ State: 'Pending' }],
+      eContractsLoaded: true,
+    }).statusCode,
+    'incomplete'
+  );
+
   assert.equal(validateConstructionUpdate({ outDoorReUsed: -1, descriptionRD: 'ok' }).valid, false);
   assert.equal(
     validateConstructionUpdate({ outDoorReUsed: 10, descriptionRD: 'a'.repeat(501) }).valid,
@@ -2866,6 +3003,7 @@ async function runTests() {
   const grantStore = new Map();
   const capturedFoxRequests = [];
   let clearedMac18 = false;
+  let updatedCmrPhone18 = false;
   try {
     globalThis.window = {
       RemoteInsideNative: {
@@ -2891,6 +3029,7 @@ async function runTests() {
                 ObjId: 1000001,
                 Contract: 'SGN123456',
                 FullName: 'NGUYEN VAN MAU',
+                StatusContract: 1,
                 Grant: 'Fe26.2**demo-grant-token',
                 DataFilter: sampleFilter,
                 SupportInfInfo: [
@@ -2923,9 +3062,29 @@ async function runTests() {
           } else if (parsed.url === DEPLOYMENT_ENDPOINTS.clearEquipment) {
             clearedMac18 = true;
             bodyObj = { Succeeded: true, Data: 1, Message: 'Clear OK' };
+          } else if (parsed.url === DEPLOYMENT_ENDPOINTS.getEContractRecord) {
+            bodyObj = { Succeeded: true, Data: [{ Id: 1, Code: 'EC-18', State: 'Signed' }] };
+          } else if (parsed.url === DEPLOYMENT_ENDPOINTS.getContractPhone) {
+            bodyObj = {
+              Succeeded: true,
+              Data: [
+                {
+                  ObjId: 1000001,
+                  Type: 96,
+                  Phone: updatedCmrPhone18 ? '090****567' : '090****009',
+                  PhoneToken: updatedCmrPhone18 ? 'tok_cmr_new' : 'tok_cmr',
+                  DescriptionVn: 'Số ĐT CMR',
+                },
+              ],
+            };
           } else if (parsed.url === DEPLOYMENT_ENDPOINTS.revealPhone) {
-            bodyObj = { Succeeded: true, Data: '0901000009' };
+            const reqBody = parsed.data ? JSON.parse(parsed.data) : {};
+            bodyObj = {
+              Succeeded: true,
+              Data: reqBody.Token === 'tok_cmr_new' ? '0901234567' : '0901000009',
+            };
           } else if (parsed.url === DEPLOYMENT_ENDPOINTS.updateCameraPhone) {
+            updatedCmrPhone18 = true;
             bodyObj = { Succeeded: true, Message: 'Phone updated OK' };
           } else if (parsed.url === DEPLOYMENT_ENDPOINTS.syncOnline) {
             bodyObj = { Succeeded: true, Message: 'Sync OK' };
@@ -2982,10 +3141,13 @@ async function runTests() {
       oldPhoneNumberToken: 'tok_cmr',
       phoneNumber: '0901234567',
       grant: liveTicket.grant,
+      readbackDelayMs: 0,
     });
-    assert.equal(updPhoneRes.status, 'error');
-    assert.equal(updPhoneRes.reason, 'unverified_cmr_protocol');
-    assert.equal(updPhoneRes.mutationAttempted, false);
+    assert.equal(updPhoneRes.status, 'ok');
+    assert.equal(updPhoneRes.verification, 'readback_matched');
+    assert.equal(updPhoneRes.phone, '0901234567');
+    assert.equal(updPhoneRes.phoneToken, 'tok_cmr_new');
+    assert.equal(updPhoneRes.mutationAttempted, true);
 
     const payRes = await fetchDeploymentPayment({ objId: 1000001, supId: 900001, grant: liveTicket.grant });
     assert.equal(payRes.paymentInfo.paymentStatusDesc, 'Đã thanh toán');
@@ -3017,6 +3179,7 @@ async function runTests() {
       DEPLOYMENT_ENDPOINTS.getPaymentInfo,
       DEPLOYMENT_ENDPOINTS.clearEquipment,
       DEPLOYMENT_ENDPOINTS.revealPhone,
+      DEPLOYMENT_ENDPOINTS.updateCameraPhone,
       DEPLOYMENT_ENDPOINTS.syncOnline,
     ]) {
       const req = capturedFoxRequests.find((r) => r.url === ep);
@@ -3024,9 +3187,9 @@ async function runTests() {
       assert.equal(req.headers['x-resource-grant'], 'Fe26.2**demo-grant-token', `Expected x-resource-grant on ${ep}`);
     }
     assert.equal(
-      capturedFoxRequests.some((r) => r.url === DEPLOYMENT_ENDPOINTS.updateCameraPhone),
-      false,
-      'Gated CMR phone update must make 0 HTTP calls'
+      capturedFoxRequests.filter((r) => r.url === DEPLOYMENT_ENDPOINTS.updateCameraPhone).length,
+      1,
+      'CMR phone update must make exactly 1 HTTP call (no retry)'
     );
     assert.equal(
       capturedFoxRequests.some((r) => r.url === DEPLOYMENT_ENDPOINTS.statusCompleted),
@@ -5562,6 +5725,9 @@ async function runTests() {
   const demoReassignUser = await fetchDeploymentUserInfo({ forceDemo: true });
   assert.equal(demoReassignUser.status, 'ok');
   assert.equal(demoReassignUser.userInfo.canAssign, true);
+  assert.equal(demoReassignUser.userInfo.canUpdateNumberPhone, true);
+  assert.equal(demoReassignUser.userInfo.canViewCustomerNumberPhone, true);
+  assert.equal(demoReassignUser.userInfo.canRemoveCustomerNumberPhone, false);
   assert.equal(demoReassignUser.userInfo.locations.length, 2);
 
   const demoPartnerRes = await fetchDeploymentPartnerData({ locationId: 64, forceDemo: true });
@@ -5819,6 +5985,7 @@ async function runTests() {
     assert.equal(liveUserRes.status, 'ok');
     assert.equal(liveUserRes.mode, 'live');
     assert.equal(liveUserRes.userInfo.canAssign, true);
+    assert.equal(liveUserRes.userInfo.canUpdateNumberPhone, null);
     assert.equal(liveUserRes.userInfo.locations[0].LocationId, 64);
 
     const livePartnerRes = await fetchDeploymentPartnerData({
@@ -6991,12 +7158,43 @@ async function runTests() {
   assert.equal(cloudReady.statusCode, 'ready');
   assert.equal(cloudReady.readyForPartnerCloud, true);
   const cloudDone = evaluateMaintenanceCameraCloud(
-    [{ ParentName: 'FPT Camera', MacAddress: 'CAM-NEW-1', CheckReplace: 2 }],
-    [{ ParentName: 'FPT Camera', MacAddress: 'CAM-OLD-1', CheckReplace: 2, CauseReturn: 0 }]
+    [
+      { ParentName: 'FPT Camera', MacAddress: 'CAM-NEW-1', CheckReplace: 2, AccountReplace: 'demo.ktv1' },
+      { ParentName: 'Vat tu phu khac', Quantity: 2, CheckReplace: 0, AccountReplace: '' },
+    ],
+    [{ ParentName: 'FPT Camera', MacAddress: 'CAM-OLD-1', CheckReplace: 2, AccountReplace: 'demo.ktv1', CauseReturn: 0 }]
   );
   assert.equal(cloudDone.statusCode, 'transferred');
   assert.equal(cloudDone.allTransferred, true);
   assert.equal(cloudDone.readyForPartnerCloud, false);
+  assert.deepEqual(cloudDone.replacedAccounts, ['demo.ktv1']);
+  assert.equal(cloudDone.hasPartialTransfer, false);
+  assert.match(cloudDone.hint, /AccountReplace: demo\.ktv1/);
+  assert.match(cloudDone.hint, /người dùng nhận diện là hoàn tác, chưa bấm xác minh/);
+
+  const cloudMixed = evaluateMaintenanceCameraCloud(
+    [{ ParentName: 'FPT Camera', MacAddress: 'CAM-NEW-1', CheckReplace: 2, AccountReplace: 'demo.ktv1' }],
+    [{ ParentName: 'FPT Camera', MacAddress: 'CAM-OLD-1', CheckReplace: 1, CauseReturn: 0 }]
+  );
+  assert.equal(cloudMixed.statusCode, 'incomplete');
+  assert.equal(cloudMixed.hasPartialTransfer, true);
+  assert.equal(cloudMixed.allTransferred, false);
+  assert.equal(cloudMixed.readyForPartnerCloud, false);
+  assert.equal(cloudMixed.pendingReplaceCount, 1);
+  assert.equal(cloudMixed.statusLabel, 'Một số dòng có CheckReplace=2 (cần kiểm tra Partner)');
+  assert.doesNotMatch(cloudMixed.statusLabel, /dở dang|chưa đồng bộ/);
+
+  const cloudPending = evaluateMaintenanceCameraCloud(
+    [{ ParentName: 'FPT Camera', MacAddress: 'CAM-NEW-1', CheckReplace: 1 }],
+    [{ ParentName: 'FPT Camera', MacAddress: 'CAM-OLD-1', CheckReplace: 1, CauseReturn: 0 }]
+  );
+  assert.equal(cloudPending.statusCode, 'ready');
+  assert.equal(cloudPending.pendingReplaceCount, 2);
+  assert.deepEqual(cloudPending.replacedAccounts, []);
+
+  const cloudSafeMissing = evaluateMaintenanceCameraCloud(null, undefined);
+  assert.equal(cloudSafeMissing.statusCode, 'none');
+  assert.deepEqual(cloudSafeMissing.replacedAccounts, []);
 
   // Material validation rules matching FOX-ERP BktM5k3v.js
   assert.equal(

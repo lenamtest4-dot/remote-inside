@@ -457,11 +457,16 @@ export function normalizeEquipmentList(rows) {
       isDeploy: Number(r.IsDeploy ?? 0) === 1,
       returnStatus: Number(r.ReturnStatus ?? 0),
       causeReturn: Number(r.CauseReturn ?? 0),
+      causeReturnDesc: String(r.CauseReturnDesc || r.CauseReturnName || '').trim(),
+      deviceStatus: Number(r.DeviceStatus ?? 0),
+      deviceTypeDesc: String(r.DeviceTypeDesc || '').trim(),
       isMac,
       mac,
       functionName: String(r.FunctionName || '').trim(),
       serviceName: String(r.ServiceName || '').trim(),
       policy: String(r.Policy || '').trim(),
+      policyCode: String(r.PolicyCode || '').trim(),
+      warrantyPeriod: String(r.WarrantyPeriod || '').trim(),
       tranId: Number(r.TranId ?? 0),
       serviceId: Number(r.ServiceId ?? 0),
       unitName: String(r.UnitName || '').trim(),
@@ -480,6 +485,29 @@ export function normalizeEquipmentList(rows) {
   const macCount = mapped.filter((item) => !item.isRevoke && item.isMac && item.mac).length;
 
   return { importItems, revokeItems, macCount };
+}
+
+/**
+ * Mô tả điều kiện chuyển trạng thái chỉ đọc quan sát được trên mẫu FOX-ERP TK.
+ */
+export function describeDeploymentCompletionState(ticket) {
+  const status = ticketSafetyParseStrictInt(ticket && ticket.status);
+  if (status === null) {
+    return 'Tạm khóa Hoàn tất trực tiếp: chưa xác minh quy trình chuyển trạng thái trên FOX-ERP.';
+  }
+  if (status === DEPLOYMENT_TICKET_STATUS.RECEIVED) {
+    return 'Đã quan sát trên mẫu trạng thái "Đã nhận ca": menu Thay đổi tình trạng FOX-ERP chỉ mở "Đang xử lý" và "Chờ xác minh" (kết quả thực tế có thể khác theo phiếu).';
+  }
+  if (status === DEPLOYMENT_TICKET_STATUS.PROCESSING) {
+    return 'Đã quan sát trên mẫu trạng thái "Đang xử lý": FOX-ERP mở "Đã xử lý đang theo dõi", "Hoàn tất" và "Chờ xác minh" (kết quả thực tế có thể khác; nút Hoàn tất trên app vẫn tạm khóa chờ kiểm chứng payload/readback).';
+  }
+  if (status === DEPLOYMENT_TICKET_STATUS.COMPLETED) {
+    return 'Phiếu đang ở trạng thái Hoàn tất.';
+  }
+  if (status === DEPLOYMENT_TICKET_STATUS.PENDING_VERIFICATION) {
+    return 'Phiếu đang ở trạng thái Chờ xác minh.';
+  }
+  return 'Tạm khóa Hoàn tất trực tiếp: chưa xác minh quy trình chuyển trạng thái trên FOX-ERP.';
 }
 
 /**
@@ -912,6 +940,9 @@ const DEMO_USER_INFO = {
       Deployment: {
         IsAssign: true,
         IsTransferPartner: false,
+        IsUpdateNumberPhone: true,
+        IsViewCustomerNumberPhone: true,
+        IsRemoveCustomerNumberPhone: false,
       },
     },
     Locations: [
@@ -2029,18 +2060,36 @@ export async function fetchDeploymentModemMetrics({ contract, grant = '', forceD
 
 export async function fetchDeploymentPhones({ contract, objId, grant = '', forceDemo = false } = {}) {
   if (!isUserscriptEnv() || forceDemo) {
-    return { status: 'ok', mode: 'demo', rows: DEMO_PHONES };
+    return { status: 'ok', mode: 'demo', hasValidList: true, rows: DEMO_PHONES };
   }
   const res = await postFoxJson(
     DEPLOYMENT_ENDPOINTS.getContractPhone,
     { Contract: normalizeContractId(contract), ContractId: Number(objId) || 0 },
     { grant }
   );
-  if (res.status !== 'ok') return res;
-  if (!res.json.Succeeded) {
-    return { status: 'error', message: res.json.Message || 'Không tải được danh sách SĐT User.' };
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag: true,
+    requireData: true,
+    fallbackMessage: 'Không tải được danh sách SĐT User.',
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      hasValidList: false,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
   }
-  return { status: 'ok', mode: 'live', rows: Array.isArray(res.json.Data) ? res.json.Data : [] };
+  if (!Array.isArray(env.data)) {
+    return {
+      status: 'error',
+      hasValidList: false,
+      reason: 'invalid_phone_list_schema',
+      message: 'Danh sách SĐT User trả về không đúng định dạng mảng.',
+    };
+  }
+  return { status: 'ok', mode: 'live', hasValidList: true, rows: env.data };
 }
 
 export async function revealDeploymentPhone({ token, objId, supId, grant = '', forceDemo = false } = {}) {
@@ -2052,11 +2101,29 @@ export async function revealDeploymentPhone({ token, objId, supId, grant = '', f
     { Token: String(token || ''), ObjId: Number(objId) || 0, SupId: Number(supId) || 0 },
     { grant }
   );
-  if (res.status !== 'ok') return res;
-  if (!res.json.Succeeded || !res.json.Data) {
-    return { status: 'error', message: res.json.Message || 'Không giải mã được số điện thoại.' };
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    requirePositiveFlag: true,
+    requireData: true,
+    fallbackMessage: 'Không giải mã được số điện thoại.',
+  });
+  if (!env.ok) {
+    return {
+      status: env.status,
+      reason: env.reason,
+      message: env.message,
+      ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
+    };
   }
-  return { status: 'ok', mode: 'live', phone: String(res.json.Data) };
+  const phoneStr =
+    typeof env.data === 'string' || typeof env.data === 'number' ? String(env.data).trim() : '';
+  if (!phoneStr) {
+    return {
+      status: 'error',
+      reason: 'empty_revealed_phone',
+      message: 'Không giải mã được số điện thoại hợp lệ.',
+    };
+  }
+  return { status: 'ok', mode: 'live', phone: phoneStr };
 }
 
 export function normalizePaymentInfo(raw) {
@@ -2111,6 +2178,168 @@ export function validateCameraPhoneNumber(raw) {
   return { valid: true, value, error: '' };
 }
 
+function deployParseStrictOptionalBool(val) {
+  return typeof val === 'boolean' ? val : null;
+}
+
+/**
+ * Chuẩn hóa thông tin hiển thị chỉ đọc cho 1 dòng trong bảng Số điện thoại User (get-contract-phone).
+ */
+export function describeDeploymentPhoneRow(phoneItem) {
+  const item = phoneItem && typeof phoneItem === 'object' ? phoneItem : {};
+  const type = ticketSafetyParseStrictInt(item.Type);
+  const description = String(item.DescriptionVn ?? '').trim();
+  const isCameraPhone = type === DEPLOYMENT_CAMERA_PHONE_TYPE;
+  const label = description || (isCameraPhone ? 'Số ĐT CMR' : 'Chưa có mô tả');
+  const typeTag = type !== null ? `Type=${type}` : 'Type=?';
+  const tokenStr = typeof item.PhoneToken === 'string' ? item.PhoneToken.trim() : '';
+  return {
+    type,
+    description,
+    label,
+    typeTag,
+    isCameraPhone,
+    hasPhoneToken: Boolean(tokenStr || (typeof item.PhoneToken === 'number' && item.PhoneToken > 0)),
+  };
+}
+
+/**
+ * Đánh giá điều kiện nền chỉ đọc cho dòng Số ĐT CMR (Type=96) từ bằng chứng khảo sát FOX-ERP.
+ * Không thay thế kiểm tra nút bút sửa mdi-pencil trực tiếp trên FOX-ERP và không mở khóa ghi.
+ */
+export function evaluateDeploymentCameraPhoneReadiness({
+  phones = [],
+  summary = null,
+  eContracts = [],
+  eContractsLoaded = false,
+  eContractsError = '',
+  userInfo = null,
+} = {}) {
+  const phoneRows = Array.isArray(phones) ? phones.map((p) => describeDeploymentPhoneRow(p)) : [];
+  const cmrRows = phoneRows.filter((p) => p.isCameraPhone);
+  const cmrCount = cmrRows.length;
+  const hasUniqueCmrRow = cmrCount === 1;
+  const hasCmrPhoneToken = hasUniqueCmrRow && cmrRows[0].hasPhoneToken;
+
+  const statusContract = ticketSafetyParseStrictInt(summary && summary.statusContract);
+  const isNormalContract = statusContract === 1;
+  const supId = ticketSafetyParseStrictInt(summary && summary.ticket && summary.ticket.supId);
+  const hasSupId = supId !== null && supId > 0;
+
+  const cleanErr = String(eContractsError || '').trim();
+  const recs = Array.isArray(eContracts) ? eContracts : [];
+  let eContractState = 'loading';
+  if (cleanErr) {
+    eContractState = 'error';
+  } else if (eContractsLoaded === true) {
+    if (recs.length === 0) {
+      eContractState = 'empty';
+    } else {
+      const signedCount = recs.filter(
+        (r) => String((r && r.State) || '').trim().toLowerCase() === 'signed'
+      ).length;
+      if (signedCount === recs.length) {
+        eContractState = 'all_signed';
+      } else if (signedCount > 0) {
+        eContractState = 'partial_signed';
+      } else {
+        eContractState = 'not_signed';
+      }
+    }
+  }
+
+  const permissionUpdatePhone = deployParseStrictOptionalBool(
+    userInfo && userInfo.canUpdateNumberPhone
+  );
+
+  const base = {
+    cmrCount,
+    hasUniqueCmrRow,
+    hasCmrPhoneToken,
+    statusContract,
+    isNormalContract,
+    eContractState,
+    permissionUpdatePhone,
+  };
+
+  if (cmrCount > 1) {
+    return {
+      ...base,
+      eligibleByObservedCriteria: false,
+      statusCode: 'duplicate_cmr_row',
+      statusLabel: 'Có nhiều hơn 1 dòng Type=96 (cần kiểm tra FOX-ERP)',
+      hint: `Tìm thấy ${cmrCount} dòng Type=96 nên không xác định được dòng CMR duy nhất. Mở phiếu gốc FOX-ERP để kiểm tra nút bút sửa.`,
+    };
+  }
+
+  if (cmrCount === 0) {
+    return {
+      ...base,
+      eligibleByObservedCriteria: false,
+      statusCode: 'no_cmr_row',
+      statusLabel: 'Chưa có dòng Số ĐT CMR (Type=96)',
+      hint: 'Bảng SĐT User hiện không có dòng Type=96 (thường gặp khi chưa ký/cập nhật dịch vụ Camera hoặc hợp đồng chưa phát sinh dòng CMR).',
+    };
+  }
+
+  if (eContractState === 'error') {
+    return {
+      ...base,
+      eligibleByObservedCriteria: false,
+      statusCode: 'econtract_error',
+      statusLabel: 'Lỗi tải Biên bản điện tử — chưa đủ dữ liệu kiểm tra',
+      hint: 'Không đọc được danh sách Biên bản điện tử nên chưa xác minh được trạng thái BBĐT. Hãy bấm Tải lại hoặc mở phiếu gốc.',
+    };
+  }
+
+  if (eContractState === 'loading') {
+    return {
+      ...base,
+      eligibleByObservedCriteria: false,
+      statusCode: 'loading',
+      statusLabel: 'Đang kiểm tra Biên bản điện tử…',
+      hint: 'Chờ tải xong Biên bản điện tử để đối chiếu trạng thái ký.',
+    };
+  }
+
+  const missingReasons = [];
+  if (!hasCmrPhoneToken) missingReasons.push('thiếu PhoneToken ở dòng Type=96');
+  if (!isNormalContract) missingReasons.push('trạng thái hợp đồng chưa Bình thường (StatusContract=1)');
+  if (!hasSupId) missingReasons.push('thiếu SupId phiếu hợp lệ');
+  if (eContractState !== 'all_signed') {
+    missingReasons.push(
+      eContractState === 'empty'
+        ? 'chưa có Biên bản điện tử'
+        : 'Biên bản điện tử chưa ký đủ (Signed)'
+    );
+  }
+
+  if (missingReasons.length > 0) {
+    return {
+      ...base,
+      eligibleByObservedCriteria: false,
+      statusCode: 'incomplete',
+      statusLabel: 'Chưa đủ điều kiện nền sửa SĐT CMR',
+      hint: `Còn thiếu: ${missingReasons.join('; ')}. (Kết quả kiểm tra trên app chỉ tham khảo theo mẫu đã khảo sát; nút ghi vẫn đang khóa.)`,
+    };
+  }
+
+  const permNote =
+    permissionUpdatePhone === false
+      ? ' Lưu ý: user/info báo IsUpdateNumberPhone=false (tham khảo, vẫn cần kiểm tra nút bút sửa trực tiếp trên FOX-ERP).'
+      : permissionUpdatePhone === null
+      ? ' Chưa có cờ IsUpdateNumberPhone từ user/info (tham khảo).'
+      : ' Quyền tham khảo IsUpdateNumberPhone=true.';
+
+  return {
+    ...base,
+    eligibleByObservedCriteria: true,
+    statusCode: 'ready',
+    statusLabel: 'Đủ điều kiện nền (Có thể sửa SĐT CMR)',
+    hint: `Đã đủ 1 dòng Type=96 có token, HĐ Bình thường và BBĐT Signed.${permNote} Remote Inside không kiểm tra trực tiếp icon mdi-pencil trên DOM FOX-ERP nên máy chủ sẽ kiểm tra quyền cuối cùng; khi lưu app chỉ gửi 1 lần duy nhất (không retry), chờ 15 giây rồi gọi reveal-phone đọc lại đủ chữ số để xác nhận.`,
+  };
+}
+
 export function canEditDeploymentCameraPhone(phoneItem, summary) {
   if (!phoneItem || !summary) return false;
   return (
@@ -2126,9 +2355,12 @@ export async function updateDeploymentCameraPhone({
   supId,
   contract,
   expectedContract = '',
+  hash = '',
   oldPhoneNumberToken,
   phoneNumber,
   grant = '',
+  beforeDispatch = null,
+  readbackDelayMs = 15000,
   forceDemo = false,
 } = {}) {
   const check = validateCameraPhoneNumber(phoneNumber);
@@ -2139,24 +2371,204 @@ export async function updateDeploymentCameraPhone({
     return {
       status: 'ok',
       mode: 'demo',
+      outcome: 'succeeded',
+      mutationAttempted: true,
+      verification: 'demo',
+      phone: check.value,
       message: `Đã cập nhật SĐT CMR sang ${check.value} (mẫu mô phỏng).`,
     };
   }
-  const guard = ticketSafetyValidateWriteContext({
+  const cleanOldToken = String(oldPhoneNumberToken || '').trim();
+  if (!cleanOldToken) {
+    return {
+      status: 'error',
+      outcome: 'needs_info',
+      reason: 'missing_old_phone_token',
+      mutationAttempted: false,
+      message: 'Thiếu token SĐT CMR hiện tại.',
+    };
+  }
+  const preflight = await foxPreflightAuthoritativeWrite({
     objId,
     supId,
     contract,
     expectedContract,
+    hash,
+    grant,
     actionLabel: 'Cập nhật SĐT CMR',
   });
-  if (!guard.ok) return guard;
+  if (!preflight.ok) return preflight;
 
-  return ticketSafetyBuildBlockedResult({
-    status: 'error',
-    reason: 'unverified_cmr_protocol',
-    message:
-      'Tạm khóa sửa SĐT CMR trực tiếp: cần đủ điều kiện BBĐT Signed, nút sửa hiển thị thực tế và quy trình gửi 1 lần chờ đọc lại đủ chữ số trên FOX-ERP.',
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+
+  const preEc = await fetchDeploymentEContracts({ objId: numObjId, grant });
+  if (preEc.status !== 'ok' || !preEc.hasValidList) {
+    return {
+      ...ticketSafetyBuildBlockedResult({
+        status: preEc.status || 'error',
+        reason: 'preflight_econtract_failed',
+        message: preEc.message || 'Không kiểm tra được Biên bản điện tử trước khi sửa SĐT CMR.',
+      }),
+      ...(preEc.loginUrl ? { loginUrl: preEc.loginUrl } : {}),
+    };
+  }
+  if (
+    preEc.rows.length === 0 ||
+    !preEc.rows.every((r) => String((r && r.State) || '').trim().toLowerCase() === 'signed')
+  ) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      outcome: 'needs_info',
+      reason: 'econtract_not_signed',
+      message:
+        preEc.rows.length === 0
+          ? 'Hợp đồng chưa có Biên bản điện tử (BBĐT) nên chưa mở sửa SĐT CMR.'
+          : 'Biên bản điện tử (BBĐT) chưa ở trạng thái Signed hoàn toàn nên đã chặn sửa SĐT CMR.',
+    });
+  }
+
+  const prePhones = await fetchDeploymentPhones({
+    contract: preflight.normContract,
+    objId: numObjId,
+    grant,
   });
+  if (prePhones.status !== 'ok' || !prePhones.hasValidList) {
+    return {
+      ...ticketSafetyBuildBlockedResult({
+        status: prePhones.status || 'error',
+        reason: 'preflight_phones_failed',
+        message: prePhones.message || 'Không kiểm tra được danh sách SĐT User trước khi sửa SĐT CMR.',
+      }),
+      ...(prePhones.loginUrl ? { loginUrl: prePhones.loginUrl } : {}),
+    };
+  }
+  const preCmrRows = prePhones.rows.filter(
+    (r) => r && ticketSafetyParseStrictInt(r.Type) === DEPLOYMENT_CAMERA_PHONE_TYPE
+  );
+  if (preCmrRows.length === 0) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'cmr_phone_not_found',
+      message: 'Không tìm thấy dòng SĐT CMR (Type=96) trên hợp đồng.',
+    });
+  }
+  if (preCmrRows.length > 1) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'ambiguous_cmr_phone',
+      message: `Phát hiện ${preCmrRows.length} dòng SĐT CMR (Type=96); đã chặn để tránh sửa nhầm.`,
+    });
+  }
+  const curCmrToken = String(preCmrRows[0].PhoneToken || '').trim();
+  if (!curCmrToken || curCmrToken !== cleanOldToken) {
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'stale_cmr_phone_token',
+      message: 'Token dòng SĐT CMR (Type=96) đã thay đổi hoặc không hợp lệ. Vui lòng tải lại trước khi sửa.',
+    });
+  }
+
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Cập nhật SĐT CMR', {
+    action: 'edit_cmr_phone',
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+    oldPhoneNumberToken: cleanOldToken,
+    phoneNumber: check.value,
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await postFoxJson(
+    DEPLOYMENT_ENDPOINTS.updateCameraPhone,
+    {
+      ObjId: numObjId,
+      SupId: numSupId,
+      Contract: preflight.normContract,
+      OldPhoneNumberToken: cleanOldToken,
+      PhoneNumber: check.value,
+    },
+    { grant }
+  );
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(res, 'Cập nhật SĐT CMR', check.value);
+  }
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Cập nhật SĐT CMR',
+    'Không cập nhật được SĐT CMR.',
+    { allowPositiveData: false, targetLabel: check.value }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const parsedDelay = ticketSafetyParseStrictInt(readbackDelayMs);
+  const effectiveDelayMs =
+    parsedDelay !== null && parsedDelay >= 0 && parsedDelay <= 30000 ? parsedDelay : 15000;
+  if (effectiveDelayMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, effectiveDelayMs));
+  }
+
+  const postPhones = await fetchDeploymentPhones({
+    contract: preflight.normContract,
+    objId: numObjId,
+    grant,
+  });
+  if (postPhones.status !== 'ok' || !postPhones.hasValidList) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật SĐT CMR',
+      'readback_failed',
+      `Máy chủ đã nhận yêu cầu sửa SĐT CMR (${check.value}), nhưng không đọc lại được danh sách SĐT User sau khi chờ.`,
+      check.value
+    );
+  }
+  const postCmrRows = postPhones.rows.filter(
+    (r) => r && ticketSafetyParseStrictInt(r.Type) === DEPLOYMENT_CAMERA_PHONE_TYPE
+  );
+  const postToken = postCmrRows.length === 1 ? String(postCmrRows[0].PhoneToken || '').trim() : '';
+  if (!postToken) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật SĐT CMR',
+      'readback_mismatch',
+      'Máy chủ đã nhận yêu cầu sửa SĐT CMR, nhưng không tìm thấy duy nhất dòng Type=96 có PhoneToken khi đọc lại.',
+      check.value
+    );
+  }
+
+  const revRes = await revealDeploymentPhone({
+    token: postToken,
+    objId: numObjId,
+    supId: numSupId,
+    grant,
+  });
+  if (revRes.status !== 'ok') {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật SĐT CMR',
+      'readback_reveal_failed',
+      'Máy chủ đã nhận yêu cầu sửa SĐT CMR, nhưng không giải mã được SĐT mới để đối chiếu đủ chữ số.',
+      check.value
+    );
+  }
+  const revealedDigits = String(revRes.phone || '').trim().replace(/\D/g, '');
+  if (revealedDigits !== check.value) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật SĐT CMR',
+      'readback_mismatch',
+      `Đã gửi đổi SĐT CMR nhưng số đọc lại (${revealedDigits || 'trống'}) chưa khớp ${check.value}. Không tự gửi lại, hãy mở phiếu gốc kiểm tra.`,
+      check.value
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    rows: postPhones.rows,
+    phone: revealedDigits,
+    phoneToken: postToken,
+    message: ack.message || `Đã cập nhật và đối chiếu SĐT CMR: ${revealedDigits}.`,
+  };
 }
 
 export async function fetchDeploymentEContracts({ objId, grant = '', forceDemo = false } = {}) {
@@ -2630,6 +3042,9 @@ export async function fetchDeploymentUserInfo({ grant = '', forceDemo = false } 
         locations: DEMO_USER_INFO.Permissions.Locations.map((l) => ({ ...l })),
         canAssign: Boolean(permDep.IsAssign),
         canTransferPartner: Boolean(permDep.IsTransferPartner),
+        canUpdateNumberPhone: deployParseStrictOptionalBool(permDep.IsUpdateNumberPhone),
+        canViewCustomerNumberPhone: deployParseStrictOptionalBool(permDep.IsViewCustomerNumberPhone),
+        canRemoveCustomerNumberPhone: deployParseStrictOptionalBool(permDep.IsRemoveCustomerNumberPhone),
       },
     };
   }
@@ -2658,6 +3073,9 @@ export async function fetchDeploymentUserInfo({ grant = '', forceDemo = false } 
       locations,
       canAssign: deployPerm.IsAssign !== undefined ? Boolean(deployPerm.IsAssign) : null,
       canTransferPartner: Boolean(deployPerm.IsTransferPartner),
+      canUpdateNumberPhone: deployParseStrictOptionalBool(deployPerm.IsUpdateNumberPhone),
+      canViewCustomerNumberPhone: deployParseStrictOptionalBool(deployPerm.IsViewCustomerNumberPhone),
+      canRemoveCustomerNumberPhone: deployParseStrictOptionalBool(deployPerm.IsRemoveCustomerNumberPhone),
     },
   };
 }

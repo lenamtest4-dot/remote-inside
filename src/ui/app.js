@@ -115,6 +115,9 @@ import {
   canEditDeploymentCameraPhone,
   clearDeploymentTicketMac,
   completeDeploymentTicket,
+  describeDeploymentCompletionState,
+  describeDeploymentPhoneRow,
+  evaluateDeploymentCameraPhoneReadiness,
   fetchDeploymentAssignedEmps,
   fetchDeploymentAttributeInfo,
   fetchDeploymentDebtEquipmentInfo,
@@ -593,11 +596,13 @@ export function mountRemoteInside({
     deployEquipments: { importItems: [], revokeItems: [], macCount: 0 },
     deployModemMetrics: null,
     deployPhonesLoading: false,
+    deployPhonesLoaded: false,
     deployPhonesError: '',
     deployPhones: [],
     deployRevealedPhones: {},
     deployRevealingToken: '',
     deployEContractsLoading: false,
+    deployEContractsLoaded: false,
     deployEContractsError: '',
     deployEContracts: [],
     deployOutDoorReUsed: '0',
@@ -1358,6 +1363,7 @@ export function mountRemoteInside({
     state.deployPayment = null;
     state.deployModemMetrics = null;
     state.deployPhonesLoading = false;
+    state.deployPhonesLoaded = false;
     state.deployPhonesError = '';
     state.deployPhones = [];
     state.deployRevealedPhones = {};
@@ -1365,6 +1371,7 @@ export function mountRemoteInside({
     state.deployEditingPhoneToken = '';
     state.deployEditingPhoneValue = '';
     state.deployEContractsLoading = false;
+    state.deployEContractsLoaded = false;
     state.deployEContractsError = '';
     state.deployEContracts = [];
     state.deployOutDoorReUsed = '0';
@@ -2092,7 +2099,7 @@ export function mountRemoteInside({
     const summary = state.deploySummary;
     const ticket = summary && summary.ticket ? summary.ticket : null;
     if (!summary || !summary.objId || !ticket || !ticket.supId) return;
-    if (!forceReload && state.deployPhones.length > 0 && state.deployEContracts.length > 0) {
+    if (!forceReload && state.deployPhonesLoaded && state.deployEContractsLoaded) {
       return;
     }
 
@@ -2118,6 +2125,10 @@ export function mountRemoteInside({
           ticketSafetyParseStrictInt(state.deploySummary.ticket.supId) === expectedSupId
       );
 
+    if (forceReload) {
+      state.deployPhonesLoaded = false;
+      state.deployEContractsLoaded = false;
+    }
     state.deployPhonesLoading = true;
     state.deployPhonesError = '';
     state.deployEContractsLoading = true;
@@ -2125,9 +2136,10 @@ export function mountRemoteInside({
     renderConfirm();
 
     const grant = state.deployGrant || '';
+    const needUserInfo = !state.deployUserInfo;
     let resultSummary = { ok: false, stale: true, eContractError: '' };
     try {
-      const [phoneRes, recRes] = await Promise.all([
+      const [phoneRes, recRes, userRes] = await Promise.all([
         fetchDeploymentPhones({
           contract: expectedContract,
           objId: expectedObjId,
@@ -2137,22 +2149,32 @@ export function mountRemoteInside({
           objId: expectedObjId,
           grant,
         }),
+        needUserInfo ? fetchDeploymentUserInfo({ grant }).catch(() => null) : Promise.resolve(null),
       ]);
       if (!stillSameContext()) return { ok: false, stale: true };
 
       state.deployPhonesLoading = false;
       if (phoneRes.status === 'ok') {
+        state.deployPhonesLoaded = true;
         state.deployPhones = Array.isArray(phoneRes.rows) ? phoneRes.rows : [];
       } else {
+        state.deployPhonesLoaded = false;
         state.deployPhonesError = phoneRes.message || 'Không tải được danh sách SĐT User.';
       }
 
       state.deployEContractsLoading = false;
       if (recRes.status === 'ok') {
+        state.deployEContractsLoaded = true;
         state.deployEContracts = Array.isArray(recRes.rows) ? recRes.rows : [];
       } else {
+        state.deployEContractsLoaded = false;
         state.deployEContractsError = recRes.message || 'Không tải được Biên bản điện tử.';
       }
+
+      if (needUserInfo && !state.deployUserInfo && userRes && userRes.status === 'ok' && userRes.userInfo) {
+        state.deployUserInfo = userRes.userInfo;
+      }
+
       resultSummary = {
         ok: phoneRes.status === 'ok' && recRes.status === 'ok',
         stale: false,
@@ -3508,6 +3530,8 @@ export function mountRemoteInside({
         if (!isCurrentOp()) return;
         if (Array.isArray(res.rows)) {
           state.deployEContracts = res.rows;
+          state.deployEContractsLoaded = true;
+          state.deployEContractsError = '';
           return;
         }
         const extraRes = await loadDeployExtrasForModal({ forceReload: true });
@@ -3518,7 +3542,7 @@ export function mountRemoteInside({
     });
   }
 
-  async function handleDeployUpdateCameraPhone() {
+  async function handleDeployUpdateCameraPhone(item) {
     if (isAnyTicketWriteBusy()) {
       return {
         status: 'error',
@@ -3528,21 +3552,94 @@ export function mountRemoteInside({
         message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
       };
     }
-    state.deployArmedAction = '';
-    state.deployEditingPhoneToken = '';
-    state.deployEditingPhoneValue = '';
-    const msg =
-      'Tạm khóa sửa SĐT CMR trên Remote: chưa xác minh nút sửa trực tiếp trên phiếu gốc và quy trình chờ đọc lại đủ chữ số. Hãy mở phiếu gốc để kiểm tra.';
-    state.deployNotice = msg;
-    state.deployNoticeTone = 'warn';
-    renderConfirm();
-    return {
-      status: 'error',
-      reason: 'unverified_cmr_phone_protocol',
-      outcome: 'failed',
-      mutationAttempted: false,
-      message: msg,
-    };
+    const frozenToken = String((item && item.PhoneToken) || '').trim();
+    if (!item || !frozenToken) {
+      const msg = 'Thiếu dòng SĐT CMR (Type=96) hoặc PhoneToken hợp lệ để cập nhật.';
+      state.deployArmedAction = '';
+      state.deployNotice = msg;
+      state.deployNoticeTone = 'warn';
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'missing_cmr_phone_item',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: msg,
+      };
+    }
+    const check = validateCameraPhoneNumber(state.deployEditingPhoneValue);
+    if (!check.valid) {
+      state.deployArmedAction = '';
+      state.deployNotice = check.error;
+      state.deployNoticeTone = 'error';
+      renderConfirm();
+      return {
+        status: 'error',
+        reason: 'invalid_cmr_phone',
+        outcome: 'needs_info',
+        mutationAttempted: false,
+        message: check.error,
+      };
+    }
+    if (isUserscriptEnv()) {
+      const readiness = evaluateDeploymentCameraPhoneReadiness({
+        phones: state.deployPhones,
+        summary: state.deploySummary,
+        eContracts: state.deployEContracts,
+        eContractsLoaded:
+          !state.deployEContractsLoading &&
+          (state.deployEContractsLoaded || state.deployEContracts.length > 0),
+        eContractsError: state.deployEContractsError,
+        userInfo: state.deployUserInfo,
+      });
+      if (!readiness.eligibleByObservedCriteria) {
+        state.deployArmedAction = '';
+        state.deployNotice = readiness.hint || readiness.statusLabel;
+        state.deployNoticeTone = 'warn';
+        renderConfirm();
+        return {
+          status: 'error',
+          reason: 'cmr_phone_not_ready',
+          outcome: 'needs_info',
+          mutationAttempted: false,
+          message: state.deployNotice,
+        };
+      }
+    }
+    return runDeployMutation({
+      busyKey: 'edit_cmr_phone',
+      pendingText: 'Đang gửi đổi SĐT CMR (1 lần) và chờ 15s đọc lại đủ chữ số…',
+      fallbackErr: 'Không cập nhật được SĐT CMR.',
+      logAction: 'Đổi SĐT CMR phiếu TK',
+      fn: (snap, beforeDispatch) =>
+        updateDeploymentCameraPhone({
+          objId: snap.objId,
+          supId: snap.supId,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          hash: snap.hash,
+          oldPhoneNumberToken: frozenToken,
+          phoneNumber: check.value,
+          grant: snap.grant,
+          beforeDispatch,
+        }),
+      onOk: async (res, _snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        state.deployEditingPhoneToken = '';
+        state.deployEditingPhoneValue = '';
+        if (Array.isArray(res.rows)) {
+          state.deployPhones = res.rows;
+          state.deployPhonesLoaded = true;
+          state.deployPhonesError = '';
+        }
+        if (res.phoneToken && res.phone) {
+          state.deployRevealedPhones = {
+            ...state.deployRevealedPhones,
+            [res.phoneToken]: res.phone,
+          };
+        }
+      },
+    });
   }
 
   function handleDeployReassignSubmit() {
@@ -13271,12 +13368,30 @@ export function mountRemoteInside({
                       className: 'ri-history-meta',
                       text: [
                         `SL: ${item.quantity}`,
+                        item.deviceTypeDesc || '',
                         item.serviceName || '',
                         item.functionName || '',
                       ]
                         .filter(Boolean)
                         .join(' • '),
                     }),
+                    item.policyName || item.policyCode || item.warrantyPeriod
+                      ? el('div', {
+                          className: 'ri-history-meta',
+                          text: [
+                            item.policyName || item.policyCode ? `Chính sách: ${item.policyName || item.policyCode}` : '',
+                            item.warrantyPeriod ? `BH: ${item.warrantyPeriod}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' • '),
+                        })
+                      : null,
+                    item.isRevoke && (item.causeReturn > 0 || item.causeReturnDesc)
+                      ? el('div', {
+                          className: 'ri-history-meta',
+                          text: `Nguyên nhân không thu hồi: ${item.causeReturnDesc || `Mã ${item.causeReturn}`}`,
+                        })
+                      : null,
                     item.isMac
                       ? el('div', {
                           className: 'ri-modem-mac',
@@ -13569,6 +13684,7 @@ export function mountRemoteInside({
                 state.deployReasonUnuseCapLan = val;
               }
             ),
+            el('div', { className: 'ri-field-hint', text: describeDeploymentCompletionState(ticket) }),
             el('div', { className: 'ri-result-actions' }, [
               el('button', {
                 type: 'button',
@@ -13587,7 +13703,7 @@ export function mountRemoteInside({
                 confirmLabel: 'Xác nhận hoàn tất ngay',
                 busyKey: 'complete',
                 disabled: true,
-                title: 'Tạm khóa Hoàn tất trực tiếp: chưa xác minh quy trình chuyển trạng thái trên FOX-ERP.',
+                title: describeDeploymentCompletionState(ticket),
                 onConfirm: handleDeployComplete,
               }),
             ])
@@ -13606,6 +13722,23 @@ export function mountRemoteInside({
               ]),
             ])
           );
+
+          const canEvaluateCmr =
+            !state.deployPhonesLoading &&
+            !state.deployPhonesError &&
+            (state.deployPhonesLoaded || state.deployPhones.length > 0);
+          const cmrReadiness = canEvaluateCmr
+            ? evaluateDeploymentCameraPhoneReadiness({
+                phones: state.deployPhones,
+                summary,
+                eContracts: state.deployEContracts,
+                eContractsLoaded:
+                  !state.deployEContractsLoading &&
+                  (state.deployEContractsLoaded || state.deployEContracts.length > 0),
+                eContractsError: state.deployEContractsError,
+                userInfo: state.deployUserInfo,
+              })
+            : null;
 
           if (state.deployPhonesLoading) {
             sheetParts.push(
@@ -13627,18 +13760,23 @@ export function mountRemoteInside({
               ])
             );
           } else {
-            const allEContractsSigned =
-              state.deployEContracts.length > 0 &&
-              state.deployEContracts.every(uiTicketIsExactEContractSigned);
-
             sheetParts.push(
               el(
                 'div',
                 { className: 'ri-session-list' },
                 state.deployPhones.map((item) => {
+                  const phoneInfo = describeDeploymentPhoneRow(item);
                   const revealed = item.PhoneToken ? state.deployRevealedPhones[item.PhoneToken] : '';
                   const isRevealing = item.PhoneToken && state.deployRevealingToken === item.PhoneToken;
-                  const canEditCmr = !isLiveEnv && canEditDeploymentCameraPhone(item, summary);
+                  const canEditCmr = isLiveEnv
+                    ? Boolean(
+                        phoneInfo.isCameraPhone &&
+                          cmrReadiness &&
+                          cmrReadiness.eligibleByObservedCriteria &&
+                          phoneInfo.hasPhoneToken &&
+                          !isDeployWriteBlocked
+                      )
+                    : canEditDeploymentCameraPhone(item, summary);
                   const isEditingCmr = canEditCmr && state.deployEditingPhoneToken === item.PhoneToken;
 
                   const phoneActions = [];
@@ -13684,14 +13822,18 @@ export function mountRemoteInside({
                         },
                       })
                     );
-                  } else if (isLiveEnv && Number(item && item.Type) === 96) {
+                  } else if (isLiveEnv && phoneInfo.isCameraPhone && !isEditingCmr) {
                     phoneActions.push(
                       el('button', {
                         type: 'button',
                         className: 'ri-secondary-btn',
                         disabled: true,
-                        title: 'Tạm khóa sửa SĐT CMR trên Remote: chờ xác minh nút sửa thực tế và đọc lại đủ chữ số trên FOX-ERP.',
-                        text: 'Sửa SĐT CMR (Tạm khóa)',
+                        title:
+                          (cmrReadiness && cmrReadiness.statusLabel) ||
+                          'Chưa đủ điều kiện sửa SĐT CMR.',
+                        text: isDeployWriteBlocked
+                          ? 'Sửa SĐT CMR (Tạm khóa)'
+                          : 'Sửa SĐT CMR (Chưa đủ điều kiện)',
                       })
                     );
                   }
@@ -13719,13 +13861,11 @@ export function mountRemoteInside({
                         text: 'Số điện thoại CMR mới',
                       }),
                       cmrInput,
-                      allEContractsSigned
-                        ? el('div', {
-                            className: 'ri-field-hint',
-                            'data-state': 'warn',
-                            text: 'Tất cả BBĐT đã ký — FOX-ERP vẫn mở sửa SĐT CMR khi HĐ bình thường; nếu máy chủ khóa sẽ báo chi tiết.',
-                          })
-                        : null,
+                      el('div', {
+                        className: 'ri-field-hint',
+                        'data-state': 'info',
+                        text: 'Gửi đúng 1 lần (không retry), chờ 15 giây rồi gọi reveal-phone đọc lại đủ chữ số. Remote Inside không đọc DOM mdi-pencil trên FOX-ERP nên máy chủ sẽ kiểm tra quyền cuối cùng.',
+                      }),
                       el('div', { className: 'ri-result-actions' }, [
                         el('button', {
                           type: 'button',
@@ -13741,12 +13881,11 @@ export function mountRemoteInside({
                         }),
                         buildArmedConfirmRow({
                           armKey: `edit_cmr_phone:${item.PhoneToken}`,
-                          idleLabel: 'Lưu SĐT CMR (Tạm khóa)',
+                          idleLabel: 'Lưu SĐT CMR',
                           idleClass: 'ri-primary-btn',
-                          confirmLabel: 'Xác nhận đổi SĐT CMR',
+                          confirmLabel: 'Xác nhận đổi SĐT CMR (1 lần)',
                           busyKey: 'edit_cmr_phone',
-                          disabled: true,
-                          title: 'Tạm khóa sửa SĐT CMR: chưa xác minh quy trình đọc lại đủ chữ số trên phiếu gốc.',
+                          disabled: false,
                           onConfirm: () => handleDeployUpdateCameraPhone(item),
                         }),
                       ]),
@@ -13756,13 +13895,70 @@ export function mountRemoteInside({
                   return el('div', { className: 'ri-session-card' }, [
                     el('div', {
                       className: 'ri-session-ip',
-                      text: `${item.DescriptionVn || 'Số điện thoại'}: ${revealed || item.Phone || '—'}`,
+                      text: `${phoneInfo.label}: ${revealed || item.Phone || '—'}`,
+                    }),
+                    el('div', {
+                      className: 'ri-history-meta',
+                      text: [phoneInfo.typeTag, phoneInfo.isCameraPhone ? 'Dòng SĐT CMR' : '']
+                        .filter(Boolean)
+                        .join(' • '),
                     }),
                     el('div', { className: 'ri-session-actions' }, phoneActions),
                     editCmrWrap,
                   ]);
                 })
               )
+            );
+          }
+
+          if (cmrReadiness) {
+            const cmrBadgeTone = cmrReadiness.statusCode === 'ready' ? 'is-ready' : 'is-pending';
+            const eContractLabelMap = {
+              error: 'Lỗi tải BBĐT',
+              loading: 'Đang tải…',
+              empty: 'Chưa có BBĐT',
+              all_signed: 'Đã ký (Signed)',
+              partial_signed: 'Ký một phần',
+              not_signed: 'Chưa ký',
+            };
+            const permLabel =
+              cmrReadiness.permissionUpdatePhone === true
+                ? 'Có (true — tham khảo)'
+                : cmrReadiness.permissionUpdatePhone === false
+                ? 'Không (false — tham khảo)'
+                : 'Chưa rõ (tham khảo)';
+
+            sheetParts.push(
+              el('div', { className: 'ri-cloud-card' }, [
+                el('div', { className: 'ri-inline-head' }, [
+                  el('span', { className: 'ri-confirm-label', text: 'Kiểm tra điều kiện SĐT CMR (Chỉ đọc)' }),
+                  el('span', {
+                    className: `ri-cloud-badge ${cmrBadgeTone}`,
+                    text: cmrReadiness.statusLabel,
+                  }),
+                ]),
+                buildDeployKvList([
+                  [
+                    'Dòng Type=96',
+                    cmrReadiness.cmrCount === 1
+                      ? cmrReadiness.hasCmrPhoneToken
+                        ? '1 dòng (có PhoneToken)'
+                        : '1 dòng (thiếu PhoneToken)'
+                      : `${cmrReadiness.cmrCount} dòng`,
+                  ],
+                  [
+                    'Trạng thái HĐ',
+                    cmrReadiness.statusContract === 1
+                      ? 'Bình thường (1)'
+                      : cmrReadiness.statusContract !== null
+                      ? `Mã ${cmrReadiness.statusContract}`
+                      : 'Chưa rõ',
+                  ],
+                  ['Biên bản điện tử', eContractLabelMap[cmrReadiness.eContractState] || 'Chưa rõ'],
+                  ['Quyền IsUpdateNumberPhone (tham khảo)', permLabel],
+                ]),
+                el('div', { className: 'ri-cloud-hint', text: cmrReadiness.hint }),
+              ])
             );
           }
 
@@ -14762,6 +14958,12 @@ export function mountRemoteInside({
               ['Cảnh báo CL', clFlags],
               ['Ghi nhận C.L', ticket.initDesc || ticket.description],
               ['Camera Cloud', cloudSummary.statusLabel],
+              [
+                'AccountReplace (Camera)',
+                Array.isArray(cloudSummary.replacedAccounts) && cloudSummary.replacedAccounts.length > 0
+                  ? cloudSummary.replacedAccounts.join(', ')
+                  : '',
+              ],
             ])
           );
 
@@ -14930,6 +15132,12 @@ export function mountRemoteInside({
                 }),
               ]),
               el('div', { className: 'ri-cloud-hint', text: cloudSummary.hint }),
+              Array.isArray(cloudSummary.replacedAccounts) && cloudSummary.replacedAccounts.length > 0
+                ? el('div', {
+                    className: 'ri-history-meta',
+                    text: `AccountReplace: ${cloudSummary.replacedAccounts.join(', ')}`,
+                  })
+                : null,
               el('div', { className: 'ri-result-actions' }, [
                 state.maintPartnerUrl
                   ? el('button', {
@@ -15077,7 +15285,9 @@ export function mountRemoteInside({
                     'div',
                     { className: 'ri-history-list' },
                     rows.map((row, idx) => {
-                      const isLockedCloud = Number(row.CheckReplace || 0) === 2;
+                      const checkReplace = Number(row.CheckReplace || 0);
+                      const isLockedCloud = checkReplace === 2;
+                      const isCameraRow = String(row.ParentName || '').trim() === 'FPT Camera';
                       const macPool = isUse
                         ? (state.maintMacPartners || [])
                             .filter((m) => m && Number(m.id) === Number(row.CodeID))
@@ -15162,6 +15372,7 @@ export function mountRemoteInside({
                           value: String(row.Quantity ?? 1),
                         });
                         qIn.value = String(row.Quantity ?? 1);
+                        qIn.disabled = isLockedCloud;
                         qIn.addEventListener('input', (e) => {
                           row.Quantity = Number(e.target.value) || 0;
                         });
@@ -15181,10 +15392,26 @@ export function mountRemoteInside({
                           causeSel.appendChild(el('option', { value: cVal, text: c.title }));
                         }
                         causeSel.value = String(row.CauseReturn ?? 0);
+                        causeSel.disabled = isLockedCloud;
                         causeSel.addEventListener('change', (e) => {
                           row.CauseReturn = Number(e.target.value) || 0;
                         });
                         rowControls.push(causeSel);
+                      }
+
+                      const matMetaParts = [];
+                      if (isLockedCloud) {
+                        matMetaParts.push('Đã chuyển Cloud (CheckReplace=2)');
+                        if (row.AccountReplace) {
+                          matMetaParts.push(`AccountReplace: ${row.AccountReplace}`);
+                        }
+                        if (!isUse && isCameraRow) {
+                          matMetaParts.push('Trên mẫu Partner có icon (−) (người dùng nhận diện là hoàn tác, chưa xác minh — app đang khóa)');
+                        }
+                      } else if (checkReplace === 1) {
+                        matMetaParts.push('CheckReplace=1');
+                      } else if (!isCameraRow && Number(cloudSummary.transferredCount || 0) > 0) {
+                        matMetaParts.push('Vật tư không thuộc FPT Camera (CheckReplace=0, không khóa theo Camera)');
                       }
 
                       return el('div', { className: 'ri-mat-card' }, [
@@ -15209,6 +15436,12 @@ export function mountRemoteInside({
                                 },
                               }),
                         ]),
+                        matMetaParts.length > 0
+                          ? el('div', {
+                              className: 'ri-history-meta',
+                              text: matMetaParts.join(' • '),
+                            })
+                          : null,
                         el('div', { className: 'ri-mat-row-grid' }, rowControls),
                       ]);
                     })
@@ -15727,7 +15960,12 @@ export function mountRemoteInside({
                     })
                   : el('div', {
                       className: 'ri-field-hint',
-                      text: 'Phiếu đã kết thúc ngoài tháng hiện tại hoặc không phải phiếu cuối — không mở Trả tình trạng.',
+                      text:
+                        state.maintPermissions &&
+                        Object.prototype.hasOwnProperty.call(state.maintPermissions, 'IsReturnStatus') &&
+                        !state.maintPermissions.IsReturnStatus
+                          ? 'Tài khoản hiện tại không có quyền Trả tình trạng (IsReturnStatus=false).'
+                          : 'Phiếu đã kết thúc ngoài tháng hiện tại hoặc không phải phiếu cuối — không mở Trả tình trạng.',
                     }),
               ])
             );

@@ -258,6 +258,10 @@ function createTicketUiHarness(overrides = {}) {
     handleMaintSaveInfoOrStatus,
     handleMaintReturnStatus,
     handleMaintSwapLastTicket,
+    loadEquipmentDebtModal,
+    loadPartnerEquipDebtModal,
+    loadPartnerEquipRosterAndDebt,
+    loadPartnerSelectedKtvDebt,
     handlePasteContract,
     setContractValue,
     triggerAction,
@@ -3200,6 +3204,155 @@ export async function runTicketUiSafetyTests() {
       btFooter && hasClass(btFooter, 'is-static'),
       'Single-Close BT modal footer must use .is-static'
     );
+  }
+
+  // T2.32: Partner Equipment Debt modal (KPI strip, 5 filter tabs, green/red MAC chips, concurrency guard & NextGen cross-link)
+  {
+    const hasClass = (node, cls) =>
+      String((node && node.className) || '')
+        .split(/\s+/)
+        .includes(cls);
+
+    const api = createTicketUiHarness();
+    api.state.isOpen = true;
+    api.state.activePortalId = 'recall';
+    const peqAct = portalsConfig.PORTALS.recall.actions.find((a) => a.id === 'partner_equipment_debt');
+    assert.ok(peqAct, 'partner_equipment_debt action must exist on PORTALS.recall');
+
+    await api.triggerAction(peqAct);
+    await api.loadPartnerEquipDebtModal({ forceRefresh: true });
+
+    assert.equal(api.state.confirmAction && api.state.confirmAction.id, 'partner_equipment_debt');
+    assert.equal(api.state.partnerEquipDebtStatus, 'ok');
+    assert.equal(api.state.partnerEquipSelectedAccount, 'ktv.mau01');
+
+    const tree1 = api.renderConfirmSheet();
+    const titleEl = findNodes(tree1, (n) => n.id === 'ri-sheet-title')[0];
+    assert.equal(titleEl && titleEl.textContent, 'Vật tư tạm ứng KTV (Partner)');
+
+    const kpiNodes = findNodes(tree1, (n) => hasClass(n, 'ri-peq-kpi'));
+    assert.equal(kpiNodes.length, 4, 'Partner debt modal must render 4 KPI cells');
+    const kpiText = kpiNodes.map((k) => findNodes(k, (c) => c.textContent).map((c) => c.textContent).join(':')).join('|');
+    assert.ok(kpiText.includes('Hàng mới') && kpiText.includes('Tái sử dụng') && kpiText.includes('Khả dụng') && kpiText.includes('Chờ hoàn ứng'));
+
+    const tabList = findNodes(
+      tree1,
+      (n) => hasClass(n, 'ri-sheet-tabs') && n.getAttribute('role') === 'tablist'
+    )[0];
+    const filterTabs = findNodes(tabList, (n) => n.tagName === 'BUTTON' && hasClass(n, 'ri-sheet-tab'));
+    assert.equal(filterTabs.length, 5, 'Partner debt modal must render 5 condition filter tabs');
+
+    const footer1 = findNodes(tree1, (n) => hasClass(n, 'ri-sheet-buttons'))[0];
+    assert.ok(footer1 && hasClass(footer1, 'is-static'), 'Single-Close Partner debt footer must use .is-static');
+
+    const availChips = findNodes(tree1, (n) => hasClass(n, 'ri-peq-usage-chip') && hasClass(n, 'is-avail'));
+    const usedChips = findNodes(tree1, (n) => hasClass(n, 'ri-peq-usage-chip') && hasClass(n, 'is-used'));
+    assert.ok(availChips.length >= 1, 'Expanded view must render green Khả dụng chips');
+    assert.ok(usedChips.length >= 1, 'Expanded view must render red Chờ hoàn ứng chips');
+    const contractBadges = findNodes(tree1, (n) => hasClass(n, 'ri-peq-contract-chip') && hasClass(n, 'is-bound'));
+    assert.ok(
+      contractBadges.some((b) => (b.textContent || '').includes('HĐ: SGN123456')),
+      'Expanded MAC row must display bound Contract ID'
+    );
+    const nonMacTags = findNodes(tree1, (n) => hasClass(n, 'ri-peq-mini-tag') && hasClass(n, 'is-nonmac'));
+    assert.ok(nonMacTags.length >= 1, 'All-view must show non-MAC items such as cable/connectors');
+
+    // Switch filter tab to Chờ hoàn ứng
+    const usedTab = filterTabs.find((t) => t.getAttribute('data-peq-filter') === 'used_pending');
+    assert.ok(usedTab, 'used_pending tab must exist');
+    usedTab.dispatchEvent('click');
+
+    const treeUsed = api.renderConfirmSheet();
+    assert.equal(
+      findNodes(treeUsed, (n) => hasClass(n, 'ri-peq-mini-tag') && hasClass(n, 'is-nonmac')).length,
+      0,
+      'used_pending filter must hide non-MAC items'
+    );
+    assert.equal(
+      findNodes(treeUsed, (n) => hasClass(n, 'ri-peq-usage-chip') && hasClass(n, 'is-avail')).length,
+      0,
+      'used_pending filter must hide Khả dụng MACs'
+    );
+    assert.equal(
+      findNodes(treeUsed, (n) => hasClass(n, 'ri-peq-usage-chip') && hasClass(n, 'is-used')).length,
+      2,
+      'used_pending filter must show all 2 Chờ hoàn ứng MACs for ktv.mau01'
+    );
+
+    // Switch filter tab to Tái sử dụng & test live item search
+    const reusedTab = findNodes(treeUsed, (n) => n.getAttribute('data-peq-filter') === 'reused')[0];
+    reusedTab.dispatchEvent('click');
+    const treeReused = api.renderConfirmSheet();
+    assert.ok(
+      findNodes(treeReused, (n) => hasClass(n, 'ri-peq-cond-chip') && hasClass(n, 'is-reused')).length >= 2,
+      'reused tab must show Hàng tái sử dụng MACs'
+    );
+    assert.equal(
+      findNodes(treeReused, (n) => hasClass(n, 'ri-peq-cond-chip') && hasClass(n, 'is-new')).length,
+      0,
+      'reused tab must exclude Hàng mới MACs'
+    );
+
+    const searchInput = findNodes(treeReused, (n) => n.id === 'ri-peq-item-search')[0];
+    searchInput.value = 'SGN654321';
+    searchInput.dispatchEvent({ type: 'input', target: searchInput });
+    const macButtonsAfterSearch = findNodes(treeReused, (n) => hasClass(n, 'ri-peq-mac-code-btn'));
+    assert.equal(macButtonsAfterSearch.length, 1, 'Search by Contract must narrow MACs in-place');
+
+    // Concurrency guard: closing modal discards late response
+    const deferredDebt = createDeferred();
+    const apiAsync = createTicketUiHarness({
+      adapters: {
+        fetchPartnerEquipScope: async () => ({
+          status: 'ok',
+          mode: 'demo',
+          scope: equipmentAdapter.buildDemoPartnerEquipScope(),
+        }),
+        fetchPartnerEquipRoster: async () => ({
+          status: 'ok',
+          mode: 'demo',
+          roster: equipmentAdapter.buildDemoPartnerEquipRoster(),
+        }),
+        fetchPartnerEmployeeEquipmentDebt: () => deferredDebt.promise,
+      },
+    });
+    apiAsync.state.isOpen = true;
+    apiAsync.state.activePortalId = 'recall';
+    apiAsync.state.confirmAction = peqAct;
+    const pendingLoad = apiAsync.loadPartnerEquipDebtModal({ forceRefresh: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    apiAsync.resetConfirmState();
+    deferredDebt.resolve({
+      status: 'ok',
+      mode: 'live',
+      data: equipmentAdapter.normalizePartnerEmployeeEquipmentDebt(
+        equipmentAdapter.buildDemoPartnerEmployeeEquipmentDebt('ktv.mau01'),
+        { empAccount: 'ktv.mau01' }
+      ),
+    });
+    await pendingLoad;
+    assert.equal(apiAsync.state.partnerEquipDebtData, null, 'Closed modal must ignore late Partner equipment debt response');
+
+    // Cross-link from NextGen Tồn nợ vật tư (Theo KTV) -> Partner Vật tư tạm ứng KTV
+    const apiCross = createTicketUiHarness();
+    apiCross.state.isOpen = true;
+    apiCross.state.activePortalId = 'recall';
+    const nextGenDebtAct = portalsConfig.PORTALS.recall.actions.find((a) => a.id === 'equipment_debt');
+    apiCross.state.confirmAction = nextGenDebtAct;
+    await apiCross.loadEquipmentDebtModal();
+    apiCross.state.equipDebtViewMode = 'by_staff';
+    apiCross.state.equipDebtSelectedStaff = 'KTV.MAU01';
+    const ngStaffTree = apiCross.renderConfirmSheet();
+    const crossBtn = findNodes(
+      ngStaffTree,
+      (n) => n.tagName === 'BUTTON' && hasClass(n, 'ri-debt-pill-btn') && (n.textContent || '').includes('Mới / TSD / HƯ')
+    )[0];
+    assert.ok(crossBtn, 'NextGen Theo KTV card must expose 1-tap Mới / TSD / HƯ cross-link button');
+    crossBtn.dispatchEvent('click');
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(apiCross.state.confirmAction && apiCross.state.confirmAction.id, 'partner_equipment_debt');
+    assert.equal(apiCross.state.partnerEquipSelectedAccount, 'ktv.mau01');
   }
 
   console.log('   OK: UI Ticket Lifecycle & Concurrency Tests (T2) passed.');

@@ -11,6 +11,7 @@ export const STORAGE_KEYS = {
   LAST_CONTRACT: 'ri_last_contract',
   RECALL_PENDING_CONTRACT: 'ri_recall_pending_contract',
   EQUIPMENT_DEBT_FILTER: 'ri_equip_debt_filter',
+  PARTNER_EQUIP_SCOPE: 'ri_partner_equip_scope',
   NEXTGEN_LAUNCH_INTENT: 'ri_nextgen_launch_intent',
   EQUIP_BRIDGE_REQ: 'ri_equip_bridge_req',
   EQUIP_BRIDGE_RES: 'ri_equip_bridge_res',
@@ -238,6 +239,60 @@ export function setNextGenLaunchIntent(
       contractId: normalizeContractId(String(contractId || '')),
       ts: Date.now(),
     },
+    storageAdapter
+  );
+}
+
+/**
+ * Đọc tùy chọn Khu vực / Đối tác / Khối gần nhất cho Vật tư tạm ứng KTV (Partner).
+ * Chỉ lưu ID số không chứa thông tin cá nhân; blockId = 0 nghĩa là chọn tất cả khối.
+ */
+export function getPartnerEquipScopePref(storageAdapter = null) {
+  const saved = getState(STORAGE_KEYS.PARTNER_EQUIP_SCOPE, null, storageAdapter);
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+    return null;
+  }
+  const toNonNegInt = (val) => {
+    if (typeof val === 'boolean' || val === null || val === undefined || val === '') return -1;
+    const n = Number(val);
+    return Number.isSafeInteger(n) && n >= 0 ? n : -1;
+  };
+  const locationId = toNonNegInt(saved.locationId);
+  const partnerId = toNonNegInt(saved.partnerId);
+  const blockId = saved.blockId === undefined || saved.blockId === null || saved.blockId === '' ? 0 : toNonNegInt(saved.blockId);
+  if (locationId < 0 || partnerId < 0 || blockId < 0) {
+    return null;
+  }
+  return { locationId, partnerId, blockId };
+}
+
+/**
+ * Lưu hoặc xóa tùy chọn Khu vực / Đối tác / Khối cho Vật tư tạm ứng KTV (Partner).
+ */
+export function setPartnerEquipScopePref(scope, storageAdapter = null) {
+  if (!scope) {
+    return setState(STORAGE_KEYS.PARTNER_EQUIP_SCOPE, null, storageAdapter);
+  }
+  if (typeof scope !== 'object' || Array.isArray(scope)) {
+    return false;
+  }
+  const toNonNegInt = (val) => {
+    if (typeof val === 'boolean' || val === null || val === undefined || val === '') return -1;
+    const n = Number(val);
+    return Number.isSafeInteger(n) && n >= 0 ? n : -1;
+  };
+  const locationId = toNonNegInt(scope.locationId);
+  const partnerId = toNonNegInt(scope.partnerId);
+  const blockId =
+    scope.blockId === undefined || scope.blockId === null || scope.blockId === ''
+      ? 0
+      : toNonNegInt(scope.blockId);
+  if (locationId < 0 || partnerId < 0 || blockId < 0) {
+    return false;
+  }
+  return setState(
+    STORAGE_KEYS.PARTNER_EQUIP_SCOPE,
+    { locationId, partnerId, blockId },
     storageAdapter
   );
 }

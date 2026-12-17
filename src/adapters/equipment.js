@@ -16,17 +16,32 @@ import {
   setState,
 } from '../core/storage.js';
 import {
+  ticketSafetyEvaluateReadEnvelope,
+  ticketSafetySanitizeServerMessage,
+} from '../core/ticket-safety.js';
+import {
   FOX_ERP_HOME_URL,
   bootstrapNextGenViaFoxErpAndroid,
   canControlAndroidPortal,
+  canWarmPortalSession,
   clearPortalSessionCookies,
+  detectIamRedirect,
   evalAndroidPortalJs,
   isNextGenSessionExpiredDocument,
   isUserscriptEnv,
   loadAndroidPortalBackground,
+  requestPortal,
   sleep,
   warmPortalSession,
 } from '../core/transport.js';
+
+export const PARTNER_EQUIP_ENDPOINTS = {
+  monitor: 'http://partner.fpt.net/pt-portal/monitor',
+  getUserInfo: 'http://partner.fpt.net/pt-portal/api/users/getUserInfo',
+  getPartnersBlocksByLocation: 'http://partner.fpt.net/pt-portal/api/assignments/getPartnersBlocksByLocation',
+  getEmployeeBacklogs: 'http://partner.fpt.net/pt-portal/api/portals/calendars/getEmployeeBacklogs',
+  getEmployeeEquipmentDebt: 'http://partner.fpt.net/pt-portal/api/portals/calendars/getEmployeeEquipmentDebt',
+};
 
 export const EQUIPMENT_ENDPOINTS = {
   base: 'https://nextgen.fpt.net/resource/equipment/',
@@ -1986,5 +2001,1008 @@ export async function loadEquipmentDebtContext(ctx = {}) {
   return {
     ...collected,
     currentFilter,
+  };
+}
+
+// ============================================================================
+// Partner Portal — Vật tư tạm ứng KTV (100% chỉ đọc, cookie SSO + JSON POST)
+// ============================================================================
+
+/**
+ * Bỏ dấu tiếng Việt và đưa về chữ thường để tìm kiếm / phân loại linh hoạt.
+ */
+export function partnerEquipFoldText(raw) {
+  const text = cleanEquipmentText(raw);
+  if (!text) return '';
+  try {
+    return text
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .toLowerCase();
+  } catch {
+    return text.toLowerCase();
+  }
+}
+
+async function postPartnerEquipJson(
+  url,
+  bodyObj = null,
+  { timeout = 15000, loginUrl = PARTNER_EQUIP_ENDPOINTS.monitor } = {}
+) {
+  const headers = {
+    Accept: 'application/json',
+  };
+  let data = null;
+  if (bodyObj !== null && bodyObj !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    data = JSON.stringify(bodyObj);
+  }
+
+  const res = await requestPortal({
+    url,
+    method: 'POST',
+    headers,
+    data,
+    timeout,
+  });
+
+  if (res.error === 'NETWORK_ERROR' || res.error === 'TIMEOUT' || res.status === 0) {
+    return {
+      status: 'offline',
+      isTimeout: res.error === 'TIMEOUT',
+      errorCode: res.error || '',
+      message: 'Không kết nối được tới Partner Portal. Hãy kiểm tra lại VPN công ty.',
+      loginUrl,
+    };
+  }
+
+  const iamCheck = detectIamRedirect({
+    status: res.status,
+    finalUrl: res.finalUrl,
+    responseText: res.responseText,
+    requestedUrl: url,
+  });
+  if (iamCheck.expired) {
+    return {
+      status: 'iam_expired',
+      httpStatus: Number(res.status || 0),
+      message: iamCheck.reason || 'Phiên đăng nhập Partner Portal chưa sẵn sàng hoặc đã hết hạn.',
+      loginUrl,
+    };
+  }
+
+  const rawText = String(res.responseText || '').trim();
+  if (rawText.startsWith('<')) {
+    return {
+      status: 'iam_expired',
+      httpStatus: Number(res.status || 0),
+      message: 'Partner trả về trang đăng nhập thay vì dữ liệu JSON. Vui lòng đăng nhập lại Partner.',
+      loginUrl,
+    };
+  }
+
+  const httpStatus = Number(res.status || 0);
+  const isHttp2xx = httpStatus >= 200 && httpStatus < 300;
+  let json = null;
+  try {
+    json = rawText ? JSON.parse(rawText) : null;
+  } catch {
+    json = null;
+  }
+  const hasJsonObj = Boolean(json && typeof json === 'object');
+
+  if (!isHttp2xx) {
+    const serverMsg =
+      hasJsonObj && !Array.isArray(json)
+        ? ticketSafetySanitizeServerMessage(json.Message || json.message || json.error || '', '')
+        : '';
+    return {
+      status: 'error',
+      httpStatus,
+      json: hasJsonObj ? json : null,
+      message: serverMsg || `Máy chủ Partner trả về lỗi HTTP ${httpStatus}.`,
+      loginUrl,
+    };
+  }
+
+  if (!rawText) {
+    return {
+      status: 'error',
+      httpStatus,
+      json: null,
+      message: `Partner trả về phản hồi rỗng (HTTP ${httpStatus}).`,
+      loginUrl,
+    };
+  }
+
+  if (!hasJsonObj) {
+    return {
+      status: 'error',
+      httpStatus,
+      json: null,
+      message: `Partner trả về dữ liệu không đúng JSON (HTTP ${httpStatus}).`,
+      loginUrl,
+    };
+  }
+
+  return {
+    status: 'ok',
+    httpStatus,
+    json,
+    rawText,
+    loginUrl,
+  };
+}
+
+async function warmupAndRetryPartnerEquipJson(url, bodyObj = null, opts = {}) {
+  const first = await postPartnerEquipJson(url, bodyObj, opts);
+  if (first.status !== 'iam_expired') {
+    return first;
+  }
+  const warmupUrl = opts.loginUrl || PARTNER_EQUIP_ENDPOINTS.monitor;
+  if (canWarmPortalSession()) {
+    await warmPortalSession(warmupUrl, { timeout: 12000 });
+  } else {
+    await requestPortal({ url: warmupUrl, method: 'GET', timeout: 10000 });
+  }
+  return postPartnerEquipJson(url, bodyObj, opts);
+}
+
+function evaluatePartnerEquipEnvelope(res, fallbackMessage, { requirePositiveFlag = true, requireData = true } = {}) {
+  if (!res || res.status !== 'ok') {
+    return {
+      ok: false,
+      status: (res && res.status) || 'error',
+      message: (res && res.message) || fallbackMessage,
+      loginUrl: (res && res.loginUrl) || PARTNER_EQUIP_ENDPOINTS.monitor,
+    };
+  }
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    fallbackMessage,
+    requirePositiveFlag,
+    requireData,
+  });
+  if (!env.ok) {
+    const serverMsg =
+      res.json && !Array.isArray(res.json)
+        ? ticketSafetySanitizeServerMessage(res.json.Message || res.json.message || '', '')
+        : '';
+    return {
+      ok: false,
+      status: env.status || 'error',
+      message: serverMsg || env.message || fallbackMessage,
+      loginUrl: env.loginUrl || res.loginUrl || PARTNER_EQUIP_ENDPOINTS.monitor,
+    };
+  }
+  return { ok: true, data: env.data, json: env.json };
+}
+
+function partnerToSafePositiveInt(val) {
+  const n = Number(val);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Chuẩn hóa phạm vi Khu vực / Đối tác / Khối từ getUserInfo và getPartnersBlocksByLocation.
+ */
+export function normalizePartnerEquipScope(userInfoData = {}, partnerBlocksData = {}) {
+  const uInfoRaw = (userInfoData && userInfoData.Info) || userInfoData || {};
+  const permsRaw = (userInfoData && userInfoData.Permissions) || {};
+  const userInfo = {
+    userName: cleanEquipmentText(uInfoRaw.UserName || uInfoRaw.InsideAccount || ''),
+    userNameId: partnerToSafePositiveInt(uInfoRaw.UserNameID || uInfoRaw.UserId),
+    locationId: partnerToSafePositiveInt(uInfoRaw.LocationId),
+    staffId: cleanEquipmentText(uInfoRaw.StaffId || uInfoRaw.EmpCode || ''),
+    subParentDesc: cleanEquipmentText(uInfoRaw.SubParentDesc || ''),
+  };
+
+  const locMap = new Map();
+  const rawLocations = Array.isArray(permsRaw.Locations) ? permsRaw.Locations : [];
+  for (const l of rawLocations) {
+    if (!l || typeof l !== 'object') continue;
+    const locationId = partnerToSafePositiveInt(l.LocationId || l.Id);
+    if (!locationId || locMap.has(locationId)) continue;
+    locMap.set(locationId, {
+      locationId,
+      name: cleanEquipmentText(l.LocationNameVn || l.SubParentDescVn || l.SubParentDesc || l.Code || `KV #${locationId}`),
+      code: cleanEquipmentText(l.Code || ''),
+      parent: partnerToSafePositiveInt(l.Parent),
+    });
+  }
+
+  const rawPartners = Array.isArray(partnerBlocksData && partnerBlocksData.Partners)
+    ? partnerBlocksData.Partners
+    : [];
+  const hasOwnerType1 = rawPartners.some((p) => p && Number(p.OwnerType) === 1);
+  const partnerSource = hasOwnerType1
+    ? rawPartners.filter((p) => p && Number(p.OwnerType) === 1)
+    : rawPartners;
+
+  const partnerMap = new Map();
+  const partners = [];
+  for (const p of partnerSource) {
+    if (!p || typeof p !== 'object') continue;
+    const partnerId = partnerToSafePositiveInt(p.Partner !== undefined ? p.Partner : p.PartnerId || p.Id);
+    if (!partnerId) continue;
+    const locationId = partnerToSafePositiveInt(p.LocationId);
+    const dedupeKey = `${locationId}:${partnerId}`;
+    if (partnerMap.has(dedupeKey)) continue;
+    const name = cleanEquipmentText(p.InfdivName || p.SubParentDesc || p.Code || `Đối tác #${partnerId}`);
+    const entry = {
+      partnerId,
+      locationId,
+      code: cleanEquipmentText(p.Code || ''),
+      name,
+      supporter: cleanEquipmentText(p.Supporter || ''),
+      orderBy: Number.isFinite(Number(p.OrderBy)) ? Number(p.OrderBy) : 9999,
+      isSo: Boolean(p.IsSO),
+    };
+    partnerMap.set(dedupeKey, entry);
+    partners.push(entry);
+    if (locationId && !locMap.has(locationId)) {
+      locMap.set(locationId, {
+        locationId,
+        name: `Khu vực #${locationId}`,
+        code: '',
+        parent: 0,
+      });
+    }
+  }
+  partners.sort((a, b) => a.orderBy - b.orderBy || a.name.localeCompare(b.name, 'vi'));
+
+  const rawBlocks = Array.isArray(partnerBlocksData && partnerBlocksData.Blocks)
+    ? partnerBlocksData.Blocks
+    : [];
+  const blockMap = new Map();
+  const blocks = [];
+  for (const b of rawBlocks) {
+    if (!b || typeof b !== 'object') continue;
+    const blockId = partnerToSafePositiveInt(b.Id !== undefined ? b.Id : b.BlockId);
+    const partnerId = partnerToSafePositiveInt(b.PartnerId);
+    if (!blockId) continue;
+    const dedupeKey = `${partnerId}:${blockId}`;
+    if (blockMap.has(dedupeKey)) continue;
+    const entry = {
+      blockId,
+      partnerId,
+      locationId: partnerToSafePositiveInt(b.LocationId),
+      name: cleanEquipmentText(b.SubName || b.BlockName || b.InfdivName || `Khối #${blockId}`),
+      deptId: partnerToSafePositiveInt(b.DeptId),
+    };
+    blockMap.set(dedupeKey, entry);
+    blocks.push(entry);
+  }
+  blocks.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+
+  const rawEmployees = Array.isArray(partnerBlocksData && partnerBlocksData.Employees)
+    ? partnerBlocksData.Employees
+    : [];
+  const fallbackEmployees = [];
+  for (const e of rawEmployees) {
+    if (!e || typeof e !== 'object') continue;
+    const insideAccount = cleanEquipmentText(e.InsideAccount || e.UserName || e.EmpAccount || '');
+    if (!insideAccount) continue;
+    fallbackEmployees.push({
+      insideAccount,
+      empCode: cleanEquipmentText(e.EmpCode || e.StaffCode || ''),
+      fullName: cleanEquipmentText(e.FullName || e.EmpName || e.Name || ''),
+      partnerId: partnerToSafePositiveInt(e.PartnerId),
+      blockId: partnerToSafePositiveInt(e.BlockId),
+    });
+  }
+
+  const locations = Array.from(locMap.values()).sort((a, b) => a.locationId - b.locationId);
+  return {
+    userInfo,
+    locations,
+    partners,
+    blocks,
+    fallbackEmployees,
+  };
+}
+
+/**
+ * Chọn Location / Partner / Block mặc định hợp lệ từ tùy chọn đã lưu hoặc ngữ cảnh đăng nhập.
+ */
+export function resolvePartnerEquipDefaultScope(scope, savedPref = null) {
+  const safeScope = scope || { userInfo: {}, locations: [], partners: [], blocks: [] };
+  const locations = Array.isArray(safeScope.locations) ? safeScope.locations : [];
+  const partners = Array.isArray(safeScope.partners) ? safeScope.partners : [];
+  const blocks = Array.isArray(safeScope.blocks) ? safeScope.blocks : [];
+
+  const prefLocId = partnerToSafePositiveInt(savedPref && savedPref.locationId);
+  const userLocId = partnerToSafePositiveInt(safeScope.userInfo && safeScope.userInfo.locationId);
+  const hasLoc = (id) => id > 0 && locations.some((l) => l.locationId === id);
+
+  let locationId = 0;
+  if (hasLoc(prefLocId)) {
+    locationId = prefLocId;
+  } else if (hasLoc(userLocId)) {
+    locationId = userLocId;
+  } else {
+    const locWithPartners = locations.find((l) => partners.some((p) => p.locationId === l.locationId));
+    locationId = locWithPartners
+      ? locWithPartners.locationId
+      : locations[0]
+      ? locations[0].locationId
+      : 0;
+  }
+
+  const partnersForLoc = partners.filter((p) => !locationId || !p.locationId || p.locationId === locationId);
+  const availablePartners = partnersForLoc.length > 0 ? partnersForLoc : partners;
+
+  const prefPartnerId = partnerToSafePositiveInt(savedPref && savedPref.partnerId);
+  const partnerId = availablePartners.some((p) => p.partnerId === prefPartnerId)
+    ? prefPartnerId
+    : availablePartners[0]
+    ? availablePartners[0].partnerId
+    : 0;
+
+  const blocksForPartner = blocks.filter(
+    (b) => (!partnerId || b.partnerId === partnerId) && (!locationId || !b.locationId || b.locationId === locationId)
+  );
+  const availableBlocks =
+    blocksForPartner.length > 0
+      ? blocksForPartner
+      : blocks.filter((b) => !partnerId || b.partnerId === partnerId);
+
+  const prefBlockId = partnerToSafePositiveInt(savedPref && savedPref.blockId);
+  const blockId =
+    prefBlockId > 0 && availableBlocks.some((b) => b.blockId === prefBlockId) ? prefBlockId : 0;
+
+  const blockIds =
+    blockId > 0
+      ? [blockId]
+      : availableBlocks.map((b) => b.blockId).filter((id) => id > 0);
+
+  return {
+    locationId,
+    partnerId,
+    blockId,
+    availablePartners,
+    availableBlocks,
+    blockIds,
+  };
+}
+
+/**
+ * Chuẩn hóa danh sách KTV từ getEmployeeBacklogs (kèm làm giàu EmpCode từ Employees dự phòng).
+ */
+export function normalizePartnerEquipRoster(backlogsData = {}, fallbackEmployees = []) {
+  const resources = Array.isArray(backlogsData && backlogsData.Resources) ? backlogsData.Resources : [];
+  const empLookup = new Map();
+  for (const e of Array.isArray(fallbackEmployees) ? fallbackEmployees : []) {
+    if (!e || !e.insideAccount) continue;
+    empLookup.set(e.insideAccount.toLowerCase(), e);
+  }
+
+  const dedupe = new Map();
+  for (const r of resources) {
+    if (!r || typeof r !== 'object') continue;
+    const insideAccount = cleanEquipmentText(r.InsideAccount || r.EmpAccount || r.UserName || '');
+    if (!insideAccount) continue;
+    const key = insideAccount.toLowerCase();
+    const extra = empLookup.get(key) || null;
+    const empCode = cleanEquipmentText(r.EmpCode || r.StaffCode || (extra && extra.empCode) || '');
+    const fullName = cleanEquipmentText(r.FullName || r.EmpName || (extra && extra.fullName) || '');
+    const statusRaw = cleanEquipmentText(r.Status || '').toUpperCase();
+    const status = statusRaw === 'ON' || statusRaw === 'OFF' ? statusRaw : statusRaw || 'ON';
+    const candidate = {
+      id: partnerToSafePositiveInt(r.Id),
+      insideAccount,
+      empCode,
+      fullName,
+      status,
+      positionDesc: cleanEquipmentText(r.PositionDesc || ''),
+      partnerId: partnerToSafePositiveInt(r.PartnerId),
+      blockId: partnerToSafePositiveInt(r.BlockId),
+      blockName: cleanEquipmentText(r.BlockName || ''),
+    };
+
+    const existing = dedupe.get(key);
+    if (!existing) {
+      dedupe.set(key, candidate);
+    } else {
+      const existingScore = (existing.status === 'ON' ? 2 : 0) + (existing.empCode ? 1 : 0);
+      const nextScore = (candidate.status === 'ON' ? 2 : 0) + (candidate.empCode ? 1 : 0);
+      if (nextScore > existingScore) {
+        dedupe.set(key, candidate);
+      }
+    }
+  }
+
+  return Array.from(dedupe.values()).sort((a, b) => {
+    const aOn = a.status === 'ON' ? 0 : 1;
+    const bOn = b.status === 'ON' ? 0 : 1;
+    if (aOn !== bOn) return aOn - bOn;
+    return a.insideAccount.localeCompare(b.insideAccount, 'vi');
+  });
+}
+
+/**
+ * Tìm KTV khớp trong roster Partner từ chuỗi tên/account ở NextGen hoặc người dùng nhập.
+ */
+export function matchPartnerEquipStaff(roster = [], rawStaffText = '') {
+  const list = Array.isArray(roster) ? roster : [];
+  const clean = cleanEquipmentText(rawStaffText);
+  if (!clean || list.length === 0) return null;
+
+  const lower = clean.toLowerCase();
+  const exact = list.find((s) => s.insideAccount.toLowerCase() === lower);
+  if (exact) return exact;
+
+  const parenMatches = clean.match(/\(([^)]+)\)/g) || [];
+  for (const rawParen of parenMatches) {
+    const inner = cleanEquipmentText(rawParen.slice(1, -1)).toLowerCase();
+    const hit = list.find((s) => s.insideAccount.toLowerCase() === inner);
+    if (hit) return hit;
+  }
+
+  const tokens = clean.split(/[\s\-|/(),;:]+/).map((t) => t.trim().toLowerCase()).filter(Boolean);
+  for (const tok of tokens) {
+    const byAcc = list.find((s) => s.insideAccount.toLowerCase() === tok);
+    if (byAcc) return byAcc;
+  }
+
+  const byCode = list.find((s) => s.empCode && s.empCode.toLowerCase() === lower);
+  if (byCode) return byCode;
+
+  return (
+    list.find((s) => {
+      const acc = s.insideAccount.toLowerCase();
+      const name = (s.fullName || '').toLowerCase();
+      return acc.includes(lower) || lower.includes(acc) || (name && name.includes(lower));
+    }) || null
+  );
+}
+
+/**
+ * Phân loại Tình trạng thiết bị (Hàng mới / Hàng tái sử dụng / Khác).
+ */
+export function classifyPartnerEquipCondition(statusDesc) {
+  const raw = cleanEquipmentText(statusDesc);
+  const folded = partnerEquipFoldText(raw);
+  if (!folded) return 'other';
+  if (/tai su dung|\btsd\b|thu hoi|reused|\bcu\b/.test(folded)) {
+    return 'reused';
+  }
+  if (/hang moi|\bmoi\b|\bnew\b/.test(folded)) {
+    return 'new';
+  }
+  return 'other';
+}
+
+/**
+ * Phân loại Tình trạng sử dụng (Khả dụng vs Đã sử dụng / Chờ hoàn ứng) theo đúng quy tắc Partner SPA.
+ */
+export function classifyPartnerEquipUsage(statusUse, statusUseDesc) {
+  const hasExplicitNum =
+    statusUse !== null &&
+    statusUse !== undefined &&
+    statusUse !== '' &&
+    typeof statusUse !== 'boolean';
+  const parsed = hasExplicitNum ? Number(statusUse) : 0;
+  const useCode = Number.isFinite(parsed) ? parsed : 0;
+  const rawDesc = cleanEquipmentText(statusUseDesc);
+  const folded = partnerEquipFoldText(rawDesc);
+
+  const isUsedOrPending =
+    useCode === 1 ||
+    useCode > 0 ||
+    /da su dung|cho hoan|hoan ung/.test(folded);
+  const isAvailable = !isUsedOrPending;
+  const useLabel = rawDesc || (isUsedOrPending ? 'Đã sử dụng / Chờ hoàn ứng' : 'Khả dụng');
+
+  return {
+    useCode,
+    isAvailable,
+    isUsedOrPending,
+    useKey: isUsedOrPending ? 'used_pending' : 'available',
+    useLabel,
+  };
+}
+
+/**
+ * Ghép EquipmentMacs vào Equipments theo EquipmentId, sắp xếp IsMac giảm dần và tính tổng hợp.
+ */
+export function normalizePartnerEmployeeEquipmentDebt(
+  rawData = {},
+  { empAccount = '', empCode = '', blockName = '' } = {}
+) {
+  const eqRaw = Array.isArray(rawData && rawData.Equipments) ? rawData.Equipments : [];
+  const macRaw = Array.isArray(rawData && rawData.EquipmentMacs) ? rawData.EquipmentMacs : [];
+
+  const macByEqId = new Map();
+  for (const m of macRaw) {
+    if (!m || typeof m !== 'object') continue;
+    const equipmentId = Number(m.EquipmentId || 0);
+    const mac = cleanEquipmentText(m.Mac || m.MAC || m.Serial || '');
+    const statusDescRaw = cleanEquipmentText(m.EquipmentStatusDesc || '');
+    const conditionKey = classifyPartnerEquipCondition(statusDescRaw);
+    const usage = classifyPartnerEquipUsage(m.EquipmentStatusUse, m.EquipmentStatusUseDesc);
+    const rawContract = cleanEquipmentText(m.Contract || '');
+    const contract = rawContract === '-' ? '' : rawContract;
+    const normMac = {
+      equipmentId,
+      mac: mac || '-',
+      statusDesc: statusDescRaw || '-',
+      conditionKey,
+      useCode: usage.useCode,
+      useDesc: usage.useLabel,
+      useKey: usage.useKey,
+      isAvailable: usage.isAvailable,
+      isUsedOrPending: usage.isUsedOrPending,
+      contract,
+      hasContract: Boolean(contract),
+      objId: Number(m.ObjId || 0) || 0,
+      typeId: Number(m.TypeId || 0) || 0,
+    };
+    if (!macByEqId.has(equipmentId)) {
+      macByEqId.set(equipmentId, []);
+    }
+    macByEqId.get(equipmentId).push(normMac);
+  }
+
+  const condOrder = { new: 0, reused: 1, other: 2 };
+  const sortMacList = (list) =>
+    list.sort((a, b) => {
+      const aUsed = a.isUsedOrPending ? 0 : 1;
+      const bUsed = b.isUsedOrPending ? 0 : 1;
+      if (aUsed !== bUsed) return aUsed - bUsed;
+      const cDiff = (condOrder[a.conditionKey] ?? 9) - (condOrder[b.conditionKey] ?? 9);
+      if (cDiff !== 0) return cDiff;
+      return a.mac.localeCompare(b.mac);
+    });
+
+  const seenEqIds = new Set();
+  const buildBucket = (baseEq, index) => {
+    const eqId = Number(baseEq.EquipmentId || 0);
+    const macs = sortMacList([...(macByEqId.get(eqId) || [])]);
+    seenEqIds.add(eqId);
+
+    const newCount = macs.filter((m) => m.conditionKey === 'new').length;
+    const reusedCount = macs.filter((m) => m.conditionKey === 'reused').length;
+    const otherConditionCount = macs.filter((m) => m.conditionKey === 'other').length;
+    const availableCount = macs.filter((m) => m.isAvailable).length;
+    const usedOrPendingCount = macs.filter((m) => m.isUsedOrPending).length;
+    const contractBoundCount = macs.filter((m) => m.hasContract).length;
+    const isMac = Number(baseEq.IsMac) === 1 || macs.length > 0;
+    const parsedQty = Number(baseEq.Quantity);
+    const quantity = Number.isFinite(parsedQty) ? parsedQty : macs.length;
+
+    return {
+      key: `${eqId || 'row'}_${index}`,
+      equipmentId: eqId,
+      equipmentName: cleanEquipmentText(baseEq.EquipmentName || baseEq.Name || `Thiết bị #${eqId || index + 1}`),
+      unitName: cleanEquipmentText(baseEq.UnitName || ''),
+      quantity,
+      type: Number(baseEq.Type || 0) || 0,
+      isMac,
+      macs,
+      newCount,
+      reusedCount,
+      otherConditionCount,
+      availableCount,
+      usedOrPendingCount,
+      contractBoundCount,
+    };
+  };
+
+  const items = eqRaw
+    .filter((e) => e && typeof e === 'object')
+    .map((e, idx) => buildBucket(e, idx));
+
+  let extraIdx = items.length;
+  for (const [eqId, orphanMacs] of macByEqId.entries()) {
+    if (seenEqIds.has(eqId) || orphanMacs.length === 0) continue;
+    items.push(
+      buildBucket(
+        {
+          EquipmentId: eqId,
+          EquipmentName: `Thiết bị #${eqId}`,
+          UnitName: 'Chiếc',
+          Quantity: orphanMacs.length,
+          IsMac: 1,
+        },
+        extraIdx++
+      )
+    );
+  }
+
+  // Partner SPA sap xep IsMac giam dan (thiet bi co MAC len truoc)
+  items.sort((a, b) => {
+    const aMac = a.isMac ? 1 : 0;
+    const bMac = b.isMac ? 1 : 0;
+    if (aMac !== bMac) return bMac - aMac;
+    return 0;
+  });
+
+  const summary = {
+    totalEquipments: items.length,
+    macEquipmentCount: items.filter((i) => i.isMac).length,
+    nonMacEquipmentCount: items.filter((i) => !i.isMac).length,
+    totalQuantity: items.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0),
+    totalMacs: items.reduce((sum, i) => sum + i.macs.length, 0),
+    newCount: items.reduce((sum, i) => sum + i.newCount, 0),
+    reusedCount: items.reduce((sum, i) => sum + i.reusedCount, 0),
+    otherConditionCount: items.reduce((sum, i) => sum + i.otherConditionCount, 0),
+    availableCount: items.reduce((sum, i) => sum + i.availableCount, 0),
+    usedOrPendingCount: items.reduce((sum, i) => sum + i.usedOrPendingCount, 0),
+    contractBoundCount: items.reduce((sum, i) => sum + i.contractBoundCount, 0),
+  };
+
+  return {
+    empAccount: cleanEquipmentText(empAccount),
+    empCode: cleanEquipmentText(empCode),
+    blockName: cleanEquipmentText(blockName),
+    items,
+    summary,
+  };
+}
+
+/**
+ * Lọc danh sách vật tư tạm ứng KTV theo tab tình trạng và từ khóa (tên VT / MAC / Mã HĐ).
+ */
+export function filterPartnerEmployeeEquipmentDebt(
+  normalized,
+  { conditionFilter = 'all', search = '' } = {}
+) {
+  const sourceItems = normalized && Array.isArray(normalized.items) ? normalized.items : [];
+  const activeFilter = conditionFilter || 'all';
+  const q = partnerEquipFoldText(search);
+
+  const macMatchesCondition = (m) => {
+    if (activeFilter === 'new') return m.conditionKey === 'new';
+    if (activeFilter === 'reused') return m.conditionKey === 'reused';
+    if (activeFilter === 'available') return m.isAvailable;
+    if (activeFilter === 'used_pending') return m.isUsedOrPending;
+    return true;
+  };
+
+  const macMatchesQuery = (m) => {
+    if (!q) return true;
+    return (
+      partnerEquipFoldText(m.mac).includes(q) ||
+      partnerEquipFoldText(m.contract).includes(q) ||
+      partnerEquipFoldText(m.statusDesc).includes(q) ||
+      partnerEquipFoldText(m.useDesc).includes(q)
+    );
+  };
+
+  const filteredItems = [];
+  let matchedMacs = 0;
+
+  for (const item of sourceItems) {
+    const nameMatches = !q || partnerEquipFoldText(item.equipmentName).includes(q);
+    if (item.isMac || item.macs.length > 0) {
+      const macs = item.macs.filter(
+        (m) => macMatchesCondition(m) && (nameMatches || macMatchesQuery(m))
+      );
+      if (macs.length > 0 || (activeFilter === 'all' && nameMatches && item.macs.length === 0)) {
+        matchedMacs += macs.length;
+        filteredItems.push({
+          ...item,
+          filteredMacs: macs,
+          autoExpand: Boolean((q && !nameMatches && macs.length > 0) || activeFilter !== 'all'),
+        });
+      }
+    } else if (activeFilter === 'all' && nameMatches) {
+      filteredItems.push({
+        ...item,
+        filteredMacs: [],
+        autoExpand: false,
+      });
+    }
+  }
+
+  return {
+    items: filteredItems,
+    matchedEquipments: filteredItems.length,
+    matchedMacs,
+  };
+}
+
+/**
+ * Tạo nội dung tóm tắt Vật tư tạm ứng KTV sẵn sàng dán Zalo.
+ */
+export function formatPartnerEmployeeDebtClipboardText(
+  normalized,
+  filterResult = null,
+  { filterLabel = '' } = {}
+) {
+  if (!normalized || !normalized.empAccount) return '';
+  const s = normalized.summary || {};
+  const list =
+    filterResult && Array.isArray(filterResult.items)
+      ? filterResult.items
+      : Array.isArray(normalized.items)
+      ? normalized.items.map((i) => ({ ...i, filteredMacs: i.macs }))
+      : [];
+
+  const headerParts = [normalized.empAccount];
+  if (normalized.empCode) headerParts.push(`(${normalized.empCode})`);
+  if (normalized.blockName) headerParts.push(`- ${normalized.blockName}`);
+
+  const lines = [
+    `[VẬT TƯ TẠM ỨNG KTV] ${headerParts.join(' ')}`,
+    `Tổng hợp MAC: Mới ${s.newCount || 0} | TSD ${s.reusedCount || 0} | Khả dụng ${s.availableCount || 0} | Chờ hoàn ứng ${s.usedOrPendingCount || 0}`,
+  ];
+  if (filterLabel && filterLabel !== 'Tất cả') {
+    lines.push(`Bộ lọc đang xem: ${filterLabel}`);
+  }
+  if (list.length === 0) {
+    lines.push('(Không có vật tư khớp bộ lọc)');
+    return lines.join('\n');
+  }
+
+  lines.push('');
+  for (const item of list) {
+    const unit = item.unitName ? ` ${item.unitName}` : '';
+    lines.push(`• ${item.equipmentName}: ${item.quantity}${unit}`);
+    const macs = Array.isArray(item.filteredMacs) ? item.filteredMacs : item.macs || [];
+    for (const m of macs) {
+      const contractPart = m.hasContract ? ` | HĐ: ${m.contract}` : '';
+      lines.push(`  - ${m.mac} | ${m.statusDesc} | ${m.useDesc}${contractPart}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Dữ liệu mẫu mô phỏng Partner (100% phi thực tế, 0 PII).
+ */
+export function buildDemoPartnerEquipScope() {
+  return normalizePartnerEquipScope(
+    {
+      Info: {
+        UserName: 'ktv.mau01',
+        UserNameID: 90001,
+        LocationId: 80,
+        StaffId: '009001',
+        SubParentDesc: 'Khối Demo A',
+      },
+      Permissions: {
+        Locations: [
+          { LocationId: 80, LocationNameVn: 'Khu vực Mẫu 01', Code: 'KV01' },
+          { LocationId: 81, LocationNameVn: 'Khu vực Mẫu 02', Code: 'KV02' },
+        ],
+      },
+    },
+    {
+      Partners: [
+        { LocationId: 80, Partner: 501, OwnerType: 1, InfdivName: 'Đối tác Kỹ thuật Mẫu', Code: 'DT501', OrderBy: 1 },
+        { LocationId: 81, Partner: 502, OwnerType: 1, InfdivName: 'Đối tác Khu vực Mẫu 02', Code: 'DT502', OrderBy: 2 },
+      ],
+      Blocks: [
+        { Id: 901, PartnerId: 501, LocationId: 80, SubName: 'Khối Demo A', DeptId: 10 },
+        { Id: 902, PartnerId: 501, LocationId: 80, SubName: 'Khối Demo B', DeptId: 11 },
+        { Id: 903, PartnerId: 502, LocationId: 81, SubName: 'Khối Demo C', DeptId: 12 },
+      ],
+    }
+  );
+}
+
+export function buildDemoPartnerEquipRoster(blockIds = []) {
+  const all = normalizePartnerEquipRoster({
+    Resources: [
+      { Id: 1, InsideAccount: 'ktv.mau01', EmpCode: '009001', Status: 'ON', PositionDesc: 'KTV Triển khai', PartnerId: 501, BlockId: 901, BlockName: 'Khối Demo A' },
+      { Id: 2, InsideAccount: 'ktv.mau02', EmpCode: '009002', Status: 'ON', PositionDesc: 'KTV Bảo trì', PartnerId: 501, BlockId: 901, BlockName: 'Khối Demo A' },
+      { Id: 3, InsideAccount: 'ktv.mau03', EmpCode: '009003', Status: 'OFF', PositionDesc: 'KTV Cơ hữu', PartnerId: 501, BlockId: 902, BlockName: 'Khối Demo B' },
+      { Id: 4, InsideAccount: 'ktv.mau04', EmpCode: '009004', Status: 'ON', PositionDesc: 'KTV Khu vực', PartnerId: 502, BlockId: 903, BlockName: 'Khối Demo C' },
+    ],
+  });
+  const filterIds = Array.isArray(blockIds) ? blockIds.map(Number).filter((n) => n > 0) : [];
+  if (filterIds.length === 0) return all;
+  return all.filter((r) => filterIds.includes(r.blockId));
+}
+
+export function buildDemoPartnerEmployeeEquipmentDebt(empAccount = 'ktv.mau01') {
+  const key = cleanEquipmentText(empAccount).toLowerCase();
+  if (key === 'ktv.mau02') {
+    return {
+      Equipments: [
+        { EquipmentId: 201, EquipmentName: 'Access Point AX3000CV2 (Mẫu)', UnitName: 'Chiếc', Quantity: 2, Type: 1, IsMac: 1 },
+        { EquipmentId: 202, EquipmentName: 'FCAM-IQ 4S (Mẫu)', UnitName: 'Chiếc', Quantity: 1, Type: 1, IsMac: 1 },
+        { EquipmentId: 203, EquipmentName: 'Dây thuê bao quang 1core (Mẫu)', UnitName: 'Mét', Quantity: 200, Type: 2, IsMac: 0 },
+      ],
+      EquipmentMacs: [
+        { EquipmentId: 201, Mac: '00AA22CC1101', EquipmentStatusDesc: 'Hàng tái sử dụng', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+        { EquipmentId: 201, Mac: '00AA22CC1102', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+        { EquipmentId: 202, Mac: '00AA22DD9901', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 1, EquipmentStatusUseDesc: 'Đã sử dụng - Chờ hoàn ứng', Contract: 'SGN789012' },
+      ],
+    };
+  }
+  if (key === 'ktv.mau03') {
+    return { Equipments: [], EquipmentMacs: [] };
+  }
+  return {
+    Equipments: [
+      { EquipmentId: 101, EquipmentName: 'Mesh Router AX3000H (Mẫu)', UnitName: 'Chiếc', Quantity: 3, Type: 1, IsMac: 1 },
+      { EquipmentId: 102, EquipmentName: 'ONT Wifi 6 AX3000GZ (Mẫu)', UnitName: 'Chiếc', Quantity: 2, Type: 1, IsMac: 1 },
+      { EquipmentId: 103, EquipmentName: 'FPT Play Box T650 (Mẫu)', UnitName: 'Chiếc', Quantity: 1, Type: 1, IsMac: 1 },
+      { EquipmentId: 104, EquipmentName: 'Dây thuê bao quang FTTH 1core (Mẫu)', UnitName: 'Mét', Quantity: 150, Type: 2, IsMac: 0 },
+      { EquipmentId: 105, EquipmentName: 'Đầu nối nhanh Fast Connector (Mẫu)', UnitName: 'Cái', Quantity: 12, Type: 2, IsMac: 0 },
+    ],
+    EquipmentMacs: [
+      { EquipmentId: 101, Mac: '00AA11BB2201', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+      { EquipmentId: 101, Mac: '00AA11BB2202', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+      { EquipmentId: 101, Mac: '00AA11BB2203', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 1, EquipmentStatusUseDesc: 'Đã sử dụng - Chờ hoàn ứng', Contract: 'SGN123456' },
+      { EquipmentId: 102, Mac: '00AA11BB3301', EquipmentStatusDesc: 'Hàng tái sử dụng', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+      { EquipmentId: 102, Mac: '00AA11BB3302', EquipmentStatusDesc: 'Hàng tái sử dụng', EquipmentStatusUse: 1, EquipmentStatusUseDesc: 'Đã sử dụng - Chờ hoàn ứng', Contract: 'SGN654321' },
+      { EquipmentId: 103, Mac: '00AA11BB4401', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+    ],
+  };
+}
+
+/**
+ * Đọc phạm vi Khu vực / Đối tác / Khối từ Partner Portal (chỉ đọc).
+ */
+export async function fetchPartnerEquipScope({ forceDemo = false } = {}) {
+  if (!isUserscriptEnv() || forceDemo) {
+    return {
+      status: 'ok',
+      mode: 'demo',
+      scope: buildDemoPartnerEquipScope(),
+    };
+  }
+
+  const userRes = await warmupAndRetryPartnerEquipJson(PARTNER_EQUIP_ENDPOINTS.getUserInfo, null);
+  const userEnv = evaluatePartnerEquipEnvelope(
+    userRes,
+    'Không đọc được thông tin tài khoản Partner Portal.'
+  );
+  if (!userEnv.ok) {
+    return {
+      status: userEnv.status,
+      mode: 'live',
+      message: userEnv.message,
+      loginUrl: userEnv.loginUrl,
+    };
+  }
+
+  const pbRes = await warmupAndRetryPartnerEquipJson(
+    PARTNER_EQUIP_ENDPOINTS.getPartnersBlocksByLocation,
+    null
+  );
+  const pbEnv = evaluatePartnerEquipEnvelope(
+    pbRes,
+    'Không đọc được danh sách Đối tác / Khối trên Partner Portal.'
+  );
+  if (!pbEnv.ok) {
+    return {
+      status: pbEnv.status,
+      mode: 'live',
+      message: pbEnv.message,
+      loginUrl: pbEnv.loginUrl,
+    };
+  }
+
+  return {
+    status: 'ok',
+    mode: 'live',
+    scope: normalizePartnerEquipScope(userEnv.data, pbEnv.data),
+  };
+}
+
+/**
+ * Đọc danh sách KTV theo Khu vực / Đối tác / Khối từ getEmployeeBacklogs (chỉ đọc).
+ */
+export async function fetchPartnerEquipRoster({
+  locationId,
+  partnerId,
+  blockIds = [],
+  fallbackEmployees = [],
+  forceDemo = false,
+} = {}) {
+  const cleanLoc = partnerToSafePositiveInt(locationId);
+  const cleanPartner = partnerToSafePositiveInt(partnerId);
+  const cleanBlocks = (Array.isArray(blockIds) ? blockIds : [])
+    .map((id) => partnerToSafePositiveInt(id))
+    .filter((id) => id > 0);
+
+  if (!isUserscriptEnv() || forceDemo) {
+    return {
+      status: 'ok',
+      mode: 'demo',
+      roster: buildDemoPartnerEquipRoster(cleanBlocks),
+    };
+  }
+
+  if (!cleanLoc || !cleanPartner) {
+    return {
+      status: 'error',
+      mode: 'live',
+      message: 'Thiếu Khu vực hoặc Đối tác hợp lệ để tải danh sách KTV Partner.',
+    };
+  }
+
+  const res = await warmupAndRetryPartnerEquipJson(PARTNER_EQUIP_ENDPOINTS.getEmployeeBacklogs, {
+    LocationId: cleanLoc,
+    PartnerId: cleanPartner,
+    BlockIds: cleanBlocks,
+  });
+  const env = evaluatePartnerEquipEnvelope(
+    res,
+    'Không tải được danh sách KTV từ Partner Portal.'
+  );
+  if (!env.ok) {
+    return {
+      status: env.status,
+      mode: 'live',
+      message: env.message,
+      loginUrl: env.loginUrl,
+    };
+  }
+
+  return {
+    status: 'ok',
+    mode: 'live',
+    roster: normalizePartnerEquipRoster(env.data, fallbackEmployees),
+  };
+}
+
+/**
+ * Đọc chi tiết vật tư tạm ứng + từng MAC của 1 KTV từ getEmployeeEquipmentDebt (100% chỉ đọc).
+ */
+export async function fetchPartnerEmployeeEquipmentDebt({
+  empAccount,
+  empCode = '',
+  blockName = '',
+  forceDemo = false,
+} = {}) {
+  const cleanAccount = cleanEquipmentText(empAccount);
+  const cleanEmpCode = cleanEquipmentText(empCode);
+  const cleanBlock = cleanEquipmentText(blockName);
+
+  if (!cleanAccount) {
+    return {
+      status: 'validation_error',
+      message: 'Vui lòng chọn hoặc nhập tài khoản KTV cần kiểm tra vật tư tạm ứng.',
+    };
+  }
+
+  if (!isUserscriptEnv() || forceDemo) {
+    const rawDemo = buildDemoPartnerEmployeeEquipmentDebt(cleanAccount);
+    return {
+      status: 'ok',
+      mode: 'demo',
+      data: normalizePartnerEmployeeEquipmentDebt(rawDemo, {
+        empAccount: cleanAccount,
+        empCode: cleanEmpCode || '009001',
+        blockName: cleanBlock || 'Khối Demo A',
+      }),
+    };
+  }
+
+  const res = await warmupAndRetryPartnerEquipJson(
+    PARTNER_EQUIP_ENDPOINTS.getEmployeeEquipmentDebt,
+    {
+      EmpAccount: cleanAccount,
+      EmpCode: cleanEmpCode,
+    }
+  );
+  const env = evaluatePartnerEquipEnvelope(
+    res,
+    `Không đọc được vật tư tạm ứng của ${cleanAccount} trên Partner Portal.`,
+    { requirePositiveFlag: true, requireData: true }
+  );
+  if (!env.ok) {
+    return {
+      status: env.status,
+      mode: 'live',
+      message: env.message,
+      loginUrl: env.loginUrl,
+    };
+  }
+
+  return {
+    status: 'ok',
+    mode: 'live',
+    data: normalizePartnerEmployeeEquipmentDebt(env.data, {
+      empAccount: cleanAccount,
+      empCode: cleanEmpCode,
+      blockName: cleanBlock,
+    }),
   };
 }

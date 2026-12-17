@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Remote Inside — Bảng điều khiển hiện trường FPT
 // @namespace    remote-inside.local
-// @version      0.18.5
+// @version      0.18.6
 // @description  Giao diện 1 màn hình tối ưu di động cho 5 công cụ nội bộ FPT (Inside, Port, Camera, Vật tư, Radius)
 // @homepageURL  https://github.com/lenamtest4-dot/remote-inside
 // @updateURL    https://raw.githubusercontent.com/lenamtest4-dot/remote-inside/main/dist/remote-inside.meta.js
@@ -52,8 +52,8 @@
 
 (function () {
   'use strict';
-  const __REMOTE_INSIDE_VERSION__ = "0.18.5";
-  const __REMOTE_INSIDE_CSS__ = ":host,\n.ri-root {\n  --bg-canvas: #EEF2F6;\n  --bg-surface: #FFFFFF;\n  --bg-subtle: #E5EBF2;\n  --ink-primary: #111827;\n  --ink-muted: #4B5565;\n  --accent-signal: #CA4800;\n  --accent-signal-hover: #AD3B00;\n  --accent-signal-soft: #FFF3EB;\n  --accent-border: #F6BD92;\n  --border-crisp: #D1D9E2;\n  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.04);\n  --shadow-sheet: 0 -4px 24px rgba(15, 23, 42, 0.14);\n  --state-ok: #0F8A5F;\n  --state-ok-soft: #E9F7F1;\n  --state-warn: #B45309;\n  --state-warn-soft: #FEF6E7;\n  --state-danger: #C81E1E;\n  --state-danger-soft: #FDECEC;\n  --state-danger-border: #F5B8B8;\n\n  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Roboto', 'Segoe UI', sans-serif;\n  font-size: 15px;\n  line-height: 1.45;\n  color: var(--ink-primary);\n  box-sizing: border-box;\n  -webkit-font-smoothing: antialiased;\n  -webkit-text-size-adjust: 100%;\n}\n\n.ri-root *,\n.ri-root *::before,\n.ri-root *::after {\n  box-sizing: border-box;\n}\n\n.ri-root button,\n.ri-root input,\n.ri-root select,\n.ri-root textarea,\n.ri-root a {\n  scroll-margin-top: 64px;\n  scroll-margin-bottom: 24px;\n}\n\n.ri-root button,\n.ri-root input,\n.ri-root select {\n  font-family: inherit;\n  font-size: inherit;\n}\n\n.ri-root button:focus-visible,\n.ri-root input:focus-visible,\n.ri-root select:focus-visible,\n.ri-root textarea:focus-visible,\n.ri-root a:focus-visible {\n  outline: 2.5px solid var(--accent-signal);\n  outline-offset: 2px;\n}\n\n/* Nen boc khi mo dang hop thoai tren trang FPT (Userscript mode) */\n.ri-overlay {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483640;\n  background: rgba(20, 27, 36, 0.45);\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  overflow-y: auto;\n  -webkit-overflow-scrolling: touch;\n  padding: 0;\n}\n\n/* Khung doc lap khi chay tren preview.html */\n.ri-standalone-wrap {\n  min-height: 100dvh;\n  background: var(--bg-canvas);\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  padding: 0;\n}\n\n.ri-shell {\n  width: 100%;\n  max-width: 480px;\n  min-height: 100dvh;\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  padding-bottom: max(20px, env(safe-area-inset-bottom));\n}\n\n@media (min-width: 560px) {\n  .ri-overlay,\n  .ri-standalone-wrap {\n    padding: 20px 16px;\n  }\n\n  .ri-shell {\n    min-height: auto;\n    border: 1px solid var(--border-crisp);\n    border-radius: 14px;\n    overflow: hidden;\n    box-shadow: 0 8px 28px rgba(20, 27, 36, 0.12);\n  }\n}\n\n.ri-wide-btn,\n.ri-icon-btn.ri-wide-btn {\n  display: none;\n}\n\n@media (min-width: 640px) {\n  .ri-wide-btn,\n  .ri-icon-btn.ri-wide-btn {\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n  }\n\n  .ri-shell.is-wide {\n    max-width: 960px;\n  }\n}\n\n/* Thanh top-bar 52px dinh co dinh */\n.ri-topbar {\n  position: sticky;\n  top: 0;\n  z-index: 20;\n  min-height: 54px;\n  background: rgba(255, 255, 255, 0.94);\n  backdrop-filter: blur(8px);\n  -webkit-backdrop-filter: blur(8px);\n  border-bottom: 1px solid var(--border-crisp);\n  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);\n  padding: 8px 12px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-brand {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.ri-brand-mark {\n  width: 11px;\n  height: 11px;\n  border-radius: 3px;\n  background: var(--accent-signal);\n  box-shadow: 0 0 0 3px var(--accent-signal-soft);\n  flex-shrink: 0;\n}\n\n.ri-brand-title {\n  margin: 0;\n  font-size: 15.5px;\n  font-weight: 800;\n  letter-spacing: -0.01em;\n  color: var(--ink-primary);\n  white-space: nowrap;\n}\n\n.ri-brand-ver {\n  padding: 2px 7px;\n  border-radius: 999px;\n  background: var(--bg-subtle);\n  border: 1px solid var(--border-crisp);\n  color: var(--ink-muted);\n  font-size: 11px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n@media (max-width: 429px) {\n  .ri-brand-ver {\n    display: none;\n  }\n}\n\n.ri-topbar-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n}\n\n.ri-status-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 32px;\n  padding: 4px 10px;\n  border-radius: 999px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.ri-status-dot {\n  width: 7px;\n  height: 7px;\n  border-radius: 999px;\n  background: var(--ink-muted);\n}\n\n.ri-status-pill[data-state=\"ok\"] {\n  background: var(--state-ok-soft);\n  border-color: #B4E2D0;\n  color: var(--state-ok);\n}\n\n.ri-status-pill[data-state=\"ok\"] .ri-status-dot {\n  background: var(--state-ok);\n}\n\n.ri-status-pill[data-state=\"iam_expired\"] {\n  background: var(--state-warn-soft);\n  border-color: #F3D19E;\n  color: var(--state-warn);\n}\n\n.ri-status-pill[data-state=\"iam_expired\"] .ri-status-dot {\n  background: var(--state-warn);\n}\n\n.ri-status-pill[data-state=\"offline\"] {\n  background: var(--state-danger-soft);\n  border-color: var(--state-danger-border);\n  color: var(--state-danger);\n}\n\n.ri-status-pill[data-state=\"offline\"] .ri-status-dot {\n  background: var(--state-danger);\n}\n\n.ri-icon-btn {\n  min-height: 36px;\n  padding: 6px 10px;\n  border-radius: 9px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-icon-btn:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-icon-btn:active {\n  transform: translateY(1px);\n}\n\n.ri-icon-btn.ri-update-btn {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-icon-btn.ri-update-btn:hover {\n  background: #FFE5D3;\n}\n\n@media (max-width: 429px) {\n  .ri-topbar {\n    padding: 8px 10px;\n    gap: 6px;\n  }\n\n  .ri-topbar-actions {\n    gap: 5px;\n  }\n\n  .ri-status-pill {\n    padding: 4px 8px;\n  }\n\n  .ri-icon-btn {\n    padding: 5px 9px;\n  }\n}\n\n.ri-main {\n  padding: 12px;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.ri-card {\n  background: var(--bg-surface);\n  border: 1px solid var(--border-crisp);\n  border-radius: 14px;\n  padding: 14px;\n  box-shadow: var(--shadow-card);\n}\n\n/* Khu nhap Ma Hop Dong dung chung */\n.ri-contract-head {\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 7px;\n}\n\n.ri-contract-label {\n  display: block;\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  margin: 0;\n}\n\n.ri-contract-hint {\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  white-space: nowrap;\n}\n\n.ri-contract-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-contract-input {\n  flex: 1;\n  min-width: 0;\n  min-height: 48px;\n  padding: 10px 12px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 17px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  letter-spacing: 0.02em;\n}\n\n.ri-contract-input::placeholder {\n  font-weight: 400;\n  color: #5F6E80;\n}\n\n.ri-contract-input:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n  box-shadow: 0 0 0 3px var(--accent-signal-soft);\n}\n\n.ri-input-tool {\n  min-height: 48px;\n  min-width: 56px;\n  padding: 0 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-input-tool:hover:not(:disabled) {\n  background: var(--bg-subtle);\n}\n\n.ri-input-tool.is-accent {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-input-tool.is-accent:hover:not(:disabled) {\n  background: #FFE5D3;\n}\n\n.ri-recent-wrap {\n  margin-top: 10px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-recent-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  font-size: 12px;\n  color: var(--ink-muted);\n}\n\n.ri-text-btn {\n  background: transparent;\n  border: none;\n  padding: 4px 6px;\n  color: var(--ink-muted);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  border-radius: 6px;\n}\n\n.ri-text-btn:hover {\n  background: var(--bg-subtle);\n  color: var(--ink-primary);\n}\n\n.ri-recent-chips {\n  display: flex;\n  gap: 6px;\n  overflow-x: auto;\n  padding-bottom: 2px;\n  scrollbar-width: thin;\n}\n\n.ri-chip {\n  min-height: 40px;\n  padding: 6px 12px;\n  border-radius: 9px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.ri-chip.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n/* Thanh 5 tab cong cu */\n.ri-tabs {\n  display: flex;\n  gap: 4px;\n  overflow-x: auto;\n  padding: 4px;\n  border-radius: 12px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  scrollbar-width: none;\n}\n\n.ri-tabs::-webkit-scrollbar {\n  display: none;\n}\n\n.ri-tab {\n  min-height: 44px;\n  padding: 8px 12px;\n  border-radius: 9px;\n  border: 1px solid transparent;\n  background: transparent;\n  color: var(--ink-muted);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex-shrink: 0;\n  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;\n}\n\n.ri-tab.is-active {\n  border-color: var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), inset 0 -2.5px 0 var(--accent-signal);\n}\n\n.ri-tab.is-planned {\n  opacity: 0.72;\n  border-style: dashed;\n}\n\n.ri-tab.is-planned.is-active {\n  opacity: 1;\n  border-style: solid;\n}\n\n.ri-tab.is-locked,\n.ri-tab:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n  background: var(--bg-subtle);\n  border-style: dashed;\n}\n\n.ri-tab-sep {\n  width: 1px;\n  align-self: stretch;\n  margin: 6px 2px;\n  background: var(--border-crisp);\n  flex-shrink: 0;\n}\n\n.ri-tab-badge {\n  font-size: 11px;\n  font-weight: 600;\n  padding: 2px 6px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-tab.is-active .ri-tab-badge[data-tier=\"priority\"] {\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-tab.is-active .ri-tab-badge[data-tier=\"in_progress\"] {\n  background: #FEF3C7;\n  color: var(--state-warn);\n}\n\n/* Bang nut lenh thao tac */\n.ri-portal-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: flex-start;\n  gap: 8px;\n  margin-bottom: 12px;\n}\n\n.ri-portal-name {\n  margin: 0;\n  font-size: 16px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-portal-desc {\n  margin: 2px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-portal-host {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  border-radius: 6px;\n  padding: 3px 8px;\n  white-space: nowrap;\n}\n\n.ri-planned-note {\n  margin: 0 0 10px;\n  padding: 9px 11px;\n  border-radius: 9px;\n  background: #FFFBEB;\n  border: 1px solid #FDE68A;\n  color: #92400E;\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 1.4;\n}\n\n.ri-primary-btn {\n  width: 100%;\n  min-height: 50px;\n  padding: 12px 16px;\n  border: none;\n  border-radius: 11px;\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-size: 15px;\n  font-weight: 700;\n  box-shadow: 0 2px 6px rgba(202, 72, 0, 0.24);\n  cursor: pointer;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  transition: background-color 0.14s ease, box-shadow 0.14s ease;\n}\n\n.ri-primary-btn:hover:not(:disabled) {\n  background: var(--accent-signal-hover);\n}\n\n.ri-primary-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-primary-btn:disabled,\n.ri-action-btn:disabled {\n  opacity: 0.6;\n  cursor: not-allowed;\n}\n\n.ri-ops-pad {\n  margin-top: 12px;\n  padding: 10px;\n  border-radius: 11px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n}\n\n.ri-ops-label {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  margin-bottom: 8px;\n}\n\n.ri-action-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-action-btn {\n  min-height: 48px;\n  padding: 10px 12px;\n  border-radius: 11px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n  text-align: center;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n}\n\n.ri-action-btn.is-primary {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-action-btn.is-primary:hover:not(:disabled) {\n  background: #FFE8D6;\n}\n\n.ri-action-btn.is-danger {\n  border-color: var(--state-danger-border);\n  color: var(--state-danger);\n}\n\n.ri-action-btn.is-danger:hover:not(:disabled) {\n  background: var(--state-danger-soft);\n  border-color: var(--state-danger);\n}\n\n.ri-action-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-utility-row {\n  margin-top: 10px;\n  padding-top: 10px;\n  border-top: 1px solid var(--border-crisp);\n  display: flex;\n  gap: 8px;\n}\n\n.ri-secondary-btn {\n  flex: 1;\n  min-height: 46px;\n  padding: 8px 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 13.5px;\n  font-weight: 600;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  text-align: center;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-secondary-btn:hover:not(:disabled) {\n  background: var(--bg-subtle);\n}\n\n.ri-secondary-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-secondary-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n.ri-secondary-btn.ri-update-surface-btn {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-secondary-btn.ri-update-surface-btn:hover:not(:disabled) {\n  background: #FFE5D3;\n}\n\n.ri-ghost-danger-btn {\n  width: 100%;\n  min-height: 44px;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid var(--state-danger-border);\n  background: var(--bg-surface);\n  color: var(--state-danger);\n  font-size: 14px;\n  font-weight: 700;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-ghost-danger-btn:hover:not(:disabled) {\n  background: var(--state-danger-soft);\n}\n\n.ri-ghost-danger-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-ghost-danger-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n/* Khung ket qua tra ve */\n.ri-result-card {\n  scroll-margin-top: 72px;\n  border-radius: 14px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  padding: 13px;\n  box-shadow: var(--shadow-card);\n}\n\n.ri-result-card[data-tone=\"ok\"] {\n  border-color: #B4E2D0;\n}\n\n.ri-result-card[data-tone=\"warn\"] {\n  border-color: #F3D19E;\n  background: var(--state-warn-soft);\n}\n\n.ri-result-card[data-tone=\"error\"] {\n  border-color: var(--state-danger-border);\n  background: var(--state-danger-soft);\n}\n\n.ri-result-title {\n  margin: 0;\n  font-size: 15px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-result-msg {\n  margin: 4px 0 0;\n  font-size: 14px;\n  color: var(--ink-primary);\n}\n\n.ri-result-hint {\n  margin: 6px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-result-actions {\n  margin-top: 10px;\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.ri-kv-list {\n  margin: 10px 0 0;\n  padding: 0;\n  list-style: none;\n  border-top: 1px solid var(--border-crisp);\n}\n\n.ri-kv-item {\n  display: flex;\n  justify-content: space-between;\n  align-items: baseline;\n  gap: 12px;\n  padding: 8px 0;\n  border-bottom: 1px solid #EEF2F6;\n  font-size: 13px;\n}\n\n.ri-kv-item:last-child {\n  border-bottom: none;\n  padding-bottom: 0;\n}\n\n.ri-kv-key {\n  color: var(--ink-muted);\n  flex-shrink: 0;\n}\n\n.ri-kv-val {\n  color: var(--ink-primary);\n  font-weight: 600;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-sub-section-title {\n  margin: 12px 0 4px;\n  padding-top: 10px;\n  border-top: 1px solid var(--border-crisp);\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-muted);\n}\n\n/* Cac khoi nhung chi tiet 5 muc tu he thong */\n.ri-embed-group {\n  margin-top: 14px;\n  padding-top: 12px;\n  border-top: 1px solid var(--border-crisp);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-embed-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-toolbar-title {\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-embed-toolbar-btns {\n  display: flex;\n  gap: 4px;\n}\n\n.ri-embed-card {\n  border: 1px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  overflow: hidden;\n}\n\n.ri-embed-head {\n  min-height: 44px;\n  padding: 6px 10px;\n  background: var(--bg-surface);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-title-wrap {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.ri-embed-title {\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-embed-badge {\n  font-size: 11px;\n  font-weight: 600;\n  padding: 2px 6px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  white-space: nowrap;\n}\n\n.ri-embed-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-open-link,\n.ri-embed-toggle {\n  min-height: 32px;\n  padding: 4px 9px;\n  border-radius: 7px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.ri-embed-open-link:hover,\n.ri-embed-toggle:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-embed-toggle.is-open {\n  border-color: var(--accent-signal);\n  color: var(--accent-signal-hover);\n  background: var(--accent-signal-soft);\n}\n\n.ri-embed-body {\n  border-top: 1px solid var(--border-crisp);\n  background: #FFFFFF;\n}\n\n.ri-embed-frame {\n  width: 100%;\n  border: 0;\n  display: block;\n  background: #FFFFFF;\n}\n\n.ri-embed-demo {\n  padding: 12px;\n  font-size: 13px;\n  color: var(--ink-muted);\n  background: var(--bg-canvas);\n}\n\n/* Nhat ky thao tac */\n.ri-log-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  margin-bottom: 6px;\n}\n\n.ri-section-title {\n  margin: 0;\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-log-empty {\n  margin: 6px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-log-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n}\n\n.ri-log-item {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 10px;\n  padding: 8px 0;\n  border-bottom: 1px solid #EEF2F6;\n  font-size: 13px;\n}\n\n.ri-log-item:last-child {\n  border-bottom: none;\n  padding-bottom: 0;\n}\n\n.ri-log-main {\n  min-width: 0;\n}\n\n.ri-log-action {\n  font-weight: 600;\n  color: var(--ink-primary);\n}\n\n.ri-log-contract {\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-muted);\n  margin-left: 6px;\n}\n\n.ri-log-meta {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-shrink: 0;\n}\n\n.ri-badge {\n  font-size: 11px;\n  font-weight: 700;\n  padding: 2px 7px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-badge[data-status=\"ok\"] {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-badge[data-status=\"warn\"] {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-badge[data-status=\"error\"] {\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-log-time {\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n/* Hop thoai xac nhan & Ngan quet cau truc */\n.ri-sheet-backdrop {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483645;\n  background: rgba(20, 27, 36, 0.52);\n  display: flex;\n  align-items: flex-end;\n  justify-content: center;\n  padding: 0;\n}\n\n.ri-sheet {\n  position: relative;\n  width: 100%;\n  max-width: 480px;\n  max-height: 88dvh;\n  overflow-y: auto;\n  -webkit-overflow-scrolling: touch;\n  background: var(--bg-surface);\n  border-top-left-radius: 20px;\n  border-top-right-radius: 20px;\n  border: 1px solid var(--border-crisp);\n  box-shadow: var(--shadow-sheet);\n  padding: 20px 14px max(18px, env(safe-area-inset-bottom));\n}\n\n.ri-sheet::before {\n  content: '';\n  display: block;\n  width: 36px;\n  height: 4px;\n  border-radius: 999px;\n  background: var(--border-crisp);\n  margin: -8px auto 12px;\n}\n\n@media (min-width: 560px) {\n  .ri-sheet-backdrop {\n    align-items: center;\n    padding: 16px;\n  }\n\n  .ri-sheet {\n    border-radius: 16px;\n    box-shadow: 0 12px 36px rgba(15, 23, 42, 0.22);\n    padding: 18px;\n  }\n\n  .ri-sheet::before {\n    display: none;\n  }\n}\n\n.ri-sheet-title {\n  margin: 0;\n  font-size: 17px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-sheet-sub {\n  margin: 6px 0 0;\n  font-size: 14px;\n  color: var(--ink-muted);\n}\n\n.ri-confirm-contract {\n  margin: 12px 0;\n  padding: 10px 12px;\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n}\n\n.ri-confirm-code {\n  font-size: 18px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-primary);\n}\n\n.ri-confirm-meta {\n  margin-top: -6px;\n  margin-bottom: 10px;\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-confirm-input-wrap {\n  margin: 10px 0 4px;\n}\n\n.ri-confirm-label {\n  display: block;\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  margin-bottom: 6px;\n}\n\n.ri-confirm-input {\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 11px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-confirm-input:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n}\n\n.ri-inline-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 6px;\n}\n\n.ri-inline-head .ri-confirm-label {\n  margin-bottom: 0;\n}\n\n.ri-select {\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 11px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.ri-select:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n}\n\n.ri-field-hint {\n  margin-top: 6px;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-field-hint[data-state=\"ok\"] {\n  color: var(--state-ok);\n}\n\n.ri-field-hint[data-state=\"warn\"] {\n  color: var(--state-warn);\n}\n\n.ri-field-hint[data-state=\"error\"] {\n  color: var(--state-danger);\n}\n\n.ri-modem-info {\n  margin: 10px 0 6px;\n  padding: 11px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n}\n\n.ri-modem-mac {\n  margin-top: 4px;\n  font-size: 16px;\n  font-weight: 800;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  letter-spacing: 0.02em;\n  word-break: break-all;\n}\n\n.ri-history-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  max-height: 280px;\n  overflow-y: auto;\n}\n\n.ri-history-card {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.ri-history-macs {\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-history-meta {\n  font-size: 12px;\n  color: var(--ink-muted);\n  word-break: break-word;\n}\n\n.ri-conn-box {\n  margin: 10px 0 4px;\n}\n\n.ri-olt-detected {\n  margin: 8px 0 4px;\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid #B4E2D0;\n  background: var(--state-ok-soft);\n  color: #0B6A49;\n}\n\n.ri-olt-detected-title {\n  font-size: 13px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-olt-detected-sub {\n  margin-top: 2px;\n  font-size: 12px;\n  font-weight: 600;\n}\n\n.ri-session-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  max-height: 300px;\n  overflow-y: auto;\n  margin-bottom: 4px;\n}\n\n.ri-session-card {\n  padding: 11px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.ri-session-ip {\n  font-size: 15px;\n  font-weight: 800;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-session-meta {\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-session-actions {\n  margin-top: 6px;\n  display: flex;\n  gap: 8px;\n}\n\n.ri-session-kill-btn {\n  min-height: 44px;\n}\n\n.ri-sheet-status {\n  margin: 10px 0;\n  padding: 12px 13px;\n  border-radius: 12px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13.5px;\n  line-height: 1.45;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-sheet-status.is-loading {\n  flex-direction: row;\n  align-items: center;\n  gap: 10px;\n}\n\n.ri-sheet-status[data-tone=\"error\"] {\n  border-color: var(--state-danger-border);\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-sheet-status[data-tone=\"warn\"] {\n  border-color: #F3D19E;\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-box-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-box-item {\n  width: 100%;\n  min-height: 52px;\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-box-item:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-box-item.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n}\n\n.ri-box-item-main {\n  min-width: 0;\n}\n\n.ri-box-mac {\n  font-size: 15px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-box-sub {\n  margin-top: 2px;\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-box-item.is-selected .ri-tab-badge {\n  background: var(--accent-signal);\n  color: #FFFFFF;\n}\n\n.ri-mode-row {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-mode-btn {\n  min-height: 46px;\n  padding: 8px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-mode-btn:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-mode-btn.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-mode-btn--wide {\n  grid-column: 1 / -1;\n}\n\n.ri-reassign-results {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  margin-top: 8px;\n  max-height: 220px;\n  overflow-y: auto;\n}\n\n.ri-reassign-emp-btn {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 2px;\n  width: 100%;\n  min-height: 44px;\n  padding: 8px 10px;\n  border-radius: 9px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-reassign-emp-btn:hover {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n}\n\n.ri-reassign-emp-btn.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  box-shadow: inset 0 0 0 1px var(--accent-signal);\n}\n\n.ri-reassign-emp-title {\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-reassign-emp-meta {\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--ink-muted);\n}\n\n.ri-reassign-preview {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 1.4;\n}\n\n.ri-port-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-port-chip {\n  min-height: 44px;\n  padding: 6px 4px;\n  border-radius: 9px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  cursor: pointer;\n  text-align: center;\n}\n\n.ri-port-chip:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-port-chip.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-weight: 700;\n}\n\n.ri-port-chip.is-busy,\n.ri-port-chip:disabled {\n  background: #F4F5F7;\n  color: #9AA5B4;\n  border-color: #E2E7EE;\n  text-decoration: line-through;\n  cursor: not-allowed;\n  opacity: 0.72;\n}\n\n.ri-textarea {\n  width: 100%;\n  min-height: 70px;\n  padding: 10px 12px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 10px;\n  font-family: inherit;\n  font-size: 14px;\n  color: var(--ink-primary);\n  background: var(--bg-surface);\n  resize: vertical;\n}\n\n.ri-textarea:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n}\n\n.ri-sheet-buttons {\n  margin-top: 14px;\n  display: flex;\n  gap: 8px;\n  position: sticky;\n  bottom: -18px;\n  background: var(--bg-surface);\n  padding-top: 10px;\n  padding-bottom: 4px;\n  border-top: 1px solid var(--border-crisp);\n  z-index: 2;\n}\n\n.ri-sheet-buttons.is-static {\n  position: static;\n  bottom: auto;\n  padding-bottom: 0;\n}\n\n.ri-sheet-meta-bar {\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  margin-bottom: 8px;\n}\n\n.ri-sheet-meta-title {\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-sheet-mini-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.ri-sheet-mini-btn {\n  min-height: 34px;\n  padding: 5px 10px;\n  border-radius: 8px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12.5px;\n  font-weight: 600;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  white-space: nowrap;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-sheet-mini-btn:hover:not(:disabled) {\n  background: var(--bg-subtle);\n}\n\n.ri-sheet-mini-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n.ri-sheet-mini-btn.is-accent {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-sheet-mini-btn.is-accent:hover:not(:disabled) {\n  background: #FFE5D3;\n}\n\n.ri-sheet-tabs {\n  display: flex;\n  gap: 4px;\n  overflow-x: auto;\n  padding: 4px;\n  border-radius: 11px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  scrollbar-width: none;\n}\n\n.ri-sheet-tabs::-webkit-scrollbar {\n  display: none;\n}\n\n.ri-sheet-tab {\n  min-height: 40px;\n  padding: 7px 11px;\n  border-radius: 8px;\n  border: 1px solid transparent;\n  background: transparent;\n  color: var(--ink-muted);\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  flex-shrink: 0;\n  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;\n}\n\n.ri-sheet-tab.is-active {\n  border-color: var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), inset 0 -2px 0 var(--accent-signal);\n}\n\n.ri-danger-btn {\n  flex: 1;\n  min-height: 48px;\n  padding: 10px 14px;\n  border: none;\n  border-radius: 11px;\n  background: var(--state-danger);\n  color: #FFFFFF;\n  font-size: 15px;\n  font-weight: 700;\n  cursor: pointer;\n  transition: background-color 0.14s ease;\n}\n\n.ri-danger-btn:hover:not(:disabled) {\n  background: #A81818;\n}\n\n.ri-danger-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n.ri-summary-toggle {\n  cursor: pointer;\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-secondary);\n  padding: 6px 2px;\n  user-select: none;\n}\n\n.ri-menu-switch-toggle {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 40px;\n  margin: 6px 0 4px;\n  padding: 6px 8px;\n  border-radius: 8px;\n  background: var(--bg-subtle);\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--ink-primary);\n  cursor: pointer;\n}\n\n.ri-menu-switch-toggle input[type=\"checkbox\"] {\n  width: 17px;\n  height: 17px;\n  flex-shrink: 0;\n  accent-color: var(--accent-signal);\n}\n\n.ri-privacy-note {\n  margin: 10px 0;\n  padding: 10px;\n  border-radius: 9px;\n  background: var(--state-ok-soft);\n  border: 1px solid #B4E2D0;\n  color: #0B6A49;\n  font-size: 13px;\n}\n\n.ri-scan-stats {\n  margin-top: 10px;\n  padding: 10px;\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  font-size: 13px;\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 8px;\n  text-align: center;\n}\n\n.ri-scan-stat strong {\n  display: block;\n  font-size: 18px;\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-primary);\n}\n\n/* Nut noi goc phai duoi trong Userscript mode */\n.ri-fab {\n  position: fixed;\n  right: 16px;\n  bottom: 16px;\n  z-index: 2147483642;\n  min-height: 46px;\n  padding: 10px 15px;\n  border-radius: 999px;\n  border: 1.5px solid #FFFFFF;\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-size: 14px;\n  font-weight: 700;\n  box-shadow: 0 4px 14px rgba(20, 27, 36, 0.25);\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.ri-fab.is-recording {\n  background: var(--state-danger);\n}\n\n.ri-fab.is-return {\n  background: var(--state-ok);\n}\n\n.ri-recall-toolbar {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.ri-recall-toolbar > button {\n  flex: 1 1 140px;\n}\n\n.ri-recall-card.is-accessory {\n  margin-left: 12px;\n  border-left: 3px solid var(--accent-signal);\n}\n\n.ri-recall-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 8px;\n  border-radius: 6px;\n  font-size: 11px;\n  font-weight: 700;\n  white-space: nowrap;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-recall-badge[data-tone=\"ok\"] {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-recall-badge[data-tone=\"danger\"] {\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-recall-badge[data-tone=\"warn\"] {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-box-item .ri-tab-badge {\n  white-space: nowrap;\n  flex-shrink: 0;\n}\n\n.ri-recall-card .ri-session-actions {\n  flex-wrap: wrap;\n}\n\n.ri-recall-card .ri-session-actions > button {\n  flex: 1 1 110px;\n  width: auto;\n  white-space: nowrap;\n}\n\n.ri-recall-list {\n  max-height: 360px;\n}\n\n.ri-recall-staff-panel {\n  padding: 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--accent-signal);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.ri-recall-staff-search-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-recall-staff-search-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-recall-staff-search-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding-left: 14px;\n  padding-right: 14px;\n}\n\n.ri-recall-note-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-recall-note-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-recall-note-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding-left: 16px;\n  padding-right: 16px;\n}\n\n.ri-debt-topbar {\n  margin-top: 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-debt-meta-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-debt-picker {\n  margin-top: 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-debt-picker .ri-select,\n.ri-debt-picker .ri-confirm-input {\n  min-height: 40px;\n  padding: 7px 10px;\n}\n\n.ri-debt-filter-row {\n  display: flex;\n  gap: 6px;\n  align-items: stretch;\n}\n\n.ri-debt-filter-row .ri-select {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-debt-chip {\n  flex: 0 0 auto;\n  min-height: 40px;\n  padding: 6px 11px;\n  font-size: 13px;\n  white-space: nowrap;\n}\n\n.ri-debt-search-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.ri-debt-search-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-debt-match-count {\n  flex-shrink: 0;\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n  padding: 0 4px;\n}\n\n.ri-debt-summary-bar {\n  margin-top: 10px;\n  padding: 9px 11px;\n  border-radius: 9px;\n  border: 1.5px solid #B4E2D0;\n  background: var(--state-ok-soft);\n  color: #0B5B3E;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-debt-summary-info {\n  min-width: 0;\n}\n\n.ri-debt-summary-title {\n  font-size: 14px;\n  font-weight: 800;\n  line-height: 1.25;\n  word-break: break-word;\n}\n\n.ri-debt-summary-metric {\n  margin-top: 2px;\n  font-size: 12px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-debt-summary-actions {\n  display: flex;\n  gap: 6px;\n  flex-shrink: 0;\n}\n\n.ri-debt-pill-btn {\n  min-height: 36px;\n  padding: 6px 11px;\n  border-radius: 8px;\n  border: 1px solid #96C9B6;\n  background: #FFFFFF;\n  color: #0B5B3E;\n  font-size: 12px;\n  font-weight: 700;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.ri-debt-pill-btn:hover:not(:disabled) {\n  background: #F4FBF8;\n}\n\n.ri-debt-pill-btn.is-accent {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal);\n  color: #FFFFFF;\n}\n\n.ri-debt-pill-btn.is-accent:hover:not(:disabled) {\n  background: var(--accent-signal-hover);\n}\n\n.ri-debt-pill-btn:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.ri-debt-list {\n  display: flex;\n  flex-direction: column;\n  max-height: 380px;\n  overflow-y: auto;\n  margin-top: 8px;\n  border: 1px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-surface);\n}\n\n.ri-debt-row {\n  width: 100%;\n  min-height: 44px;\n  padding: 8px 11px;\n  border: none;\n  border-bottom: 1px solid #EEF2F6;\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-debt-row:nth-child(even) {\n  background: #F9FAFC;\n}\n\n.ri-debt-row:last-child {\n  border-bottom: none;\n}\n\n.ri-debt-row:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-debt-rank {\n  flex-shrink: 0;\n  min-width: 24px;\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-debt-row-main {\n  min-width: 0;\n  flex: 1 1 auto;\n}\n\n.ri-debt-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  word-break: break-word;\n}\n\n.ri-debt-sub {\n  font-size: 11px;\n  color: var(--ink-muted);\n}\n\n.ri-debt-qty {\n  flex-shrink: 0;\n  min-width: 44px;\n  padding: 3px 10px;\n  border-radius: 999px;\n  background: var(--accent-signal-soft);\n  color: #B44302;\n  font-size: 14px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  text-align: center;\n}\n\n.ri-fab.is-left {\n  right: auto;\n  left: 16px;\n  background: #334155;\n}\n\n.ri-fab-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 999px;\n  background: #FFFFFF;\n}\n\n/* Spinner don gian */\n.ri-spinner {\n  width: 16px;\n  height: 16px;\n  border: 2px solid currentColor;\n  border-right-color: transparent;\n  border-radius: 999px;\n  display: inline-block;\n  animation: ri-spin 0.7s linear infinite;\n}\n\n@keyframes ri-spin {\n  to {\n    transform: rotate(360deg);\n  }\n}\n\n/* Radius IPNAT & IPv6 edit controls */\n.ri-radius-badges {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin: 6px 0;\n}\n\n.ri-radius-card {\n  margin-top: 10px;\n  padding: 12px;\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-radius-card-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-radius-card-head .ri-confirm-label {\n  margin: 0;\n}\n\n.ri-radius-diff {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 8px;\n  border-radius: 999px;\n  font-size: 11px;\n  font-weight: 700;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  white-space: nowrap;\n}\n\n.ri-radius-diff.is-changed {\n  background: var(--accent-signal-soft);\n  color: #B44302;\n}\n\n.ri-radius-note-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-radius-note-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-radius-note-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding: 0 12px;\n}\n\n.ri-radius-presets {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.ri-radius-chip {\n  min-height: 34px;\n  padding: 5px 10px;\n  border-radius: 8px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.ri-radius-chip.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: #B44302;\n}\n\n.ri-radius-err {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--state-danger);\n}\n\n/* Android FPT Internal Portal Login Gate */\n.ri-shell.ri-auth-gate-shell {\n  max-width: 460px;\n  margin: 0 auto;\n  justify-content: center;\n}\n\n.ri-auth-gate {\n  padding: 20px 16px max(24px, env(safe-area-inset-bottom));\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n}\n\n.ri-auth-gate-head {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n\n.ri-auth-brand-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n}\n\n.ri-auth-ver-pill {\n  padding: 3px 9px;\n  border-radius: 999px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-muted);\n  font-size: 12px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.ri-auth-gate-sub {\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ink-muted);\n}\n\n.ri-auth-card {\n  background: var(--bg-surface);\n  border: 1px solid var(--border-crisp);\n  border-radius: 16px;\n  padding: 16px;\n  box-shadow: var(--shadow-card);\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.ri-auth-card .ri-sheet-status {\n  margin: 0;\n}\n\n.ri-auth-status-title {\n  font-size: 14px;\n  font-weight: 700;\n  line-height: 1.35;\n}\n\n.ri-auth-gate-detail {\n  font-size: 13px;\n  line-height: 1.45;\n  color: var(--ink-muted);\n}\n\n.ri-auth-gate-actions {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.ri-auth-secondary-row {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-auth-gate-footer {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  margin-top: 2px;\n}\n\n.ri-auth-privacy {\n  font-size: 12px;\n  line-height: 1.45;\n  color: var(--ink-muted);\n  text-align: center;\n  padding: 0 6px;\n}\n\n/* Phieu bao tri & Chuyen Cloud Camera */\n.ri-cloud-card {\n  padding: 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-cloud-hint {\n  font-size: 13px;\n  line-height: 1.4;\n  color: var(--ink-muted);\n}\n\n.ri-cloud-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 3px 9px;\n  border-radius: 999px;\n  font-size: 11.5px;\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.ri-cloud-badge.is-done {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-cloud-badge.is-ready {\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-cloud-badge.is-pending {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-mat-add-row {\n  display: flex;\n  gap: 6px;\n  align-items: stretch;\n}\n\n.ri-mat-add-row .ri-select {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-mat-qty {\n  width: 68px !important;\n  flex: 0 0 68px;\n  text-align: center;\n}\n\n.ri-mat-add-btn {\n  flex: 0 0 auto;\n  width: auto !important;\n  white-space: nowrap;\n  padding-left: 12px !important;\n  padding-right: 12px !important;\n}\n\n.ri-mat-card {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-mat-row-grid {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .ri-spinner {\n    animation: none;\n    border-style: dotted;\n  }\n  .ri-icon-btn,\n  .ri-input-tool,\n  .ri-tab,\n  .ri-sheet-mini-btn,\n  .ri-sheet-tab,\n  .ri-primary-btn,\n  .ri-secondary-btn,\n  .ri-mode-btn,\n  .ri-danger-btn,\n  .ri-ghost-danger-btn {\n    transition: none;\n  }\n  .ri-icon-btn:active,\n  .ri-primary-btn:active,\n  .ri-secondary-btn:active,\n  .ri-action-btn:active,\n  .ri-ghost-danger-btn:active {\n    transform: none;\n  }\n}\n\n/* Prevent iOS Safari / WKWebView auto-zoom when focusing inputs < 16px */\n@supports (-webkit-touch-callout: none) {\n  .ri-root input,\n  .ri-root select,\n  .ri-root textarea {\n    font-size: 16px;\n  }\n}\n";
+  const __REMOTE_INSIDE_VERSION__ = "0.18.6";
+  const __REMOTE_INSIDE_CSS__ = ":host,\n.ri-root {\n  --bg-canvas: #EEF2F6;\n  --bg-surface: #FFFFFF;\n  --bg-subtle: #E5EBF2;\n  --ink-primary: #111827;\n  --ink-muted: #4B5565;\n  --accent-signal: #CA4800;\n  --accent-signal-hover: #AD3B00;\n  --accent-signal-soft: #FFF3EB;\n  --accent-border: #F6BD92;\n  --border-crisp: #D1D9E2;\n  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.04);\n  --shadow-sheet: 0 -4px 24px rgba(15, 23, 42, 0.14);\n  --state-ok: #0F8A5F;\n  --state-ok-soft: #E9F7F1;\n  --state-warn: #B45309;\n  --state-warn-soft: #FEF6E7;\n  --state-danger: #C81E1E;\n  --state-danger-soft: #FDECEC;\n  --state-danger-border: #F5B8B8;\n\n  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Roboto', 'Segoe UI', sans-serif;\n  font-size: 15px;\n  line-height: 1.45;\n  color: var(--ink-primary);\n  box-sizing: border-box;\n  -webkit-font-smoothing: antialiased;\n  -webkit-text-size-adjust: 100%;\n}\n\n.ri-root *,\n.ri-root *::before,\n.ri-root *::after {\n  box-sizing: border-box;\n}\n\n.ri-root button,\n.ri-root input,\n.ri-root select,\n.ri-root textarea,\n.ri-root a {\n  scroll-margin-top: 64px;\n  scroll-margin-bottom: 24px;\n}\n\n.ri-root button,\n.ri-root input,\n.ri-root select {\n  font-family: inherit;\n  font-size: inherit;\n}\n\n.ri-root button:focus-visible,\n.ri-root input:focus-visible,\n.ri-root select:focus-visible,\n.ri-root textarea:focus-visible,\n.ri-root a:focus-visible {\n  outline: 2.5px solid var(--accent-signal);\n  outline-offset: 2px;\n}\n\n/* Nen boc khi mo dang hop thoai tren trang FPT (Userscript mode) */\n.ri-overlay {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483640;\n  background: rgba(20, 27, 36, 0.45);\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  overflow-y: auto;\n  -webkit-overflow-scrolling: touch;\n  padding: 0;\n}\n\n/* Khung doc lap khi chay tren preview.html */\n.ri-standalone-wrap {\n  min-height: 100dvh;\n  background: var(--bg-canvas);\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  padding: 0;\n}\n\n.ri-shell {\n  width: 100%;\n  max-width: 480px;\n  min-height: 100dvh;\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  padding-bottom: max(20px, env(safe-area-inset-bottom));\n}\n\n@media (min-width: 560px) {\n  .ri-overlay,\n  .ri-standalone-wrap {\n    padding: 20px 16px;\n  }\n\n  .ri-shell {\n    min-height: auto;\n    border: 1px solid var(--border-crisp);\n    border-radius: 14px;\n    overflow: hidden;\n    box-shadow: 0 8px 28px rgba(20, 27, 36, 0.12);\n  }\n}\n\n.ri-wide-btn,\n.ri-icon-btn.ri-wide-btn {\n  display: none;\n}\n\n@media (min-width: 640px) {\n  .ri-wide-btn,\n  .ri-icon-btn.ri-wide-btn {\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n  }\n\n  .ri-shell.is-wide {\n    max-width: 960px;\n  }\n}\n\n/* Thanh top-bar 52px dinh co dinh */\n.ri-topbar {\n  position: sticky;\n  top: 0;\n  z-index: 20;\n  min-height: 54px;\n  background: rgba(255, 255, 255, 0.94);\n  backdrop-filter: blur(8px);\n  -webkit-backdrop-filter: blur(8px);\n  border-bottom: 1px solid var(--border-crisp);\n  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);\n  padding: 8px 12px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-brand {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.ri-brand-mark {\n  width: 11px;\n  height: 11px;\n  border-radius: 3px;\n  background: var(--accent-signal);\n  box-shadow: 0 0 0 3px var(--accent-signal-soft);\n  flex-shrink: 0;\n}\n\n.ri-brand-title {\n  margin: 0;\n  font-size: 15.5px;\n  font-weight: 800;\n  letter-spacing: -0.01em;\n  color: var(--ink-primary);\n  white-space: nowrap;\n}\n\n.ri-brand-ver {\n  padding: 2px 7px;\n  border-radius: 999px;\n  background: var(--bg-subtle);\n  border: 1px solid var(--border-crisp);\n  color: var(--ink-muted);\n  font-size: 11px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n@media (max-width: 429px) {\n  .ri-brand-ver {\n    display: none;\n  }\n}\n\n.ri-topbar-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n}\n\n.ri-status-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 32px;\n  padding: 4px 10px;\n  border-radius: 999px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.ri-status-dot {\n  width: 7px;\n  height: 7px;\n  border-radius: 999px;\n  background: var(--ink-muted);\n}\n\n.ri-status-pill[data-state=\"ok\"] {\n  background: var(--state-ok-soft);\n  border-color: #B4E2D0;\n  color: var(--state-ok);\n}\n\n.ri-status-pill[data-state=\"ok\"] .ri-status-dot {\n  background: var(--state-ok);\n}\n\n.ri-status-pill[data-state=\"iam_expired\"] {\n  background: var(--state-warn-soft);\n  border-color: #F3D19E;\n  color: var(--state-warn);\n}\n\n.ri-status-pill[data-state=\"iam_expired\"] .ri-status-dot {\n  background: var(--state-warn);\n}\n\n.ri-status-pill[data-state=\"offline\"] {\n  background: var(--state-danger-soft);\n  border-color: var(--state-danger-border);\n  color: var(--state-danger);\n}\n\n.ri-status-pill[data-state=\"offline\"] .ri-status-dot {\n  background: var(--state-danger);\n}\n\n.ri-icon-btn {\n  min-height: 36px;\n  padding: 6px 10px;\n  border-radius: 9px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-icon-btn:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-icon-btn:active {\n  transform: translateY(1px);\n}\n\n.ri-icon-btn.ri-update-btn {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-icon-btn.ri-update-btn:hover {\n  background: #FFE5D3;\n}\n\n@media (max-width: 429px) {\n  .ri-topbar {\n    padding: 8px 10px;\n    gap: 6px;\n  }\n\n  .ri-topbar-actions {\n    gap: 5px;\n  }\n\n  .ri-status-pill {\n    padding: 4px 8px;\n  }\n\n  .ri-icon-btn {\n    padding: 5px 9px;\n  }\n}\n\n.ri-main {\n  padding: 12px;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.ri-card {\n  background: var(--bg-surface);\n  border: 1px solid var(--border-crisp);\n  border-radius: 14px;\n  padding: 14px;\n  box-shadow: var(--shadow-card);\n}\n\n/* Khu nhap Ma Hop Dong dung chung */\n.ri-contract-head {\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 7px;\n}\n\n.ri-contract-label {\n  display: block;\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  margin: 0;\n}\n\n.ri-contract-hint {\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  white-space: nowrap;\n}\n\n.ri-contract-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-contract-input {\n  flex: 1;\n  min-width: 0;\n  min-height: 48px;\n  padding: 10px 12px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 17px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  letter-spacing: 0.02em;\n}\n\n.ri-contract-input::placeholder {\n  font-weight: 400;\n  color: #5F6E80;\n}\n\n.ri-contract-input:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n  box-shadow: 0 0 0 3px var(--accent-signal-soft);\n}\n\n.ri-input-tool {\n  min-height: 48px;\n  min-width: 56px;\n  padding: 0 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-input-tool:hover:not(:disabled) {\n  background: var(--bg-subtle);\n}\n\n.ri-input-tool.is-accent {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-input-tool.is-accent:hover:not(:disabled) {\n  background: #FFE5D3;\n}\n\n.ri-recent-wrap {\n  margin-top: 10px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-recent-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  font-size: 12px;\n  color: var(--ink-muted);\n}\n\n.ri-text-btn {\n  background: transparent;\n  border: none;\n  padding: 4px 6px;\n  color: var(--ink-muted);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  border-radius: 6px;\n}\n\n.ri-text-btn:hover {\n  background: var(--bg-subtle);\n  color: var(--ink-primary);\n}\n\n.ri-recent-chips {\n  display: flex;\n  gap: 6px;\n  overflow-x: auto;\n  padding-bottom: 2px;\n  scrollbar-width: thin;\n}\n\n.ri-chip {\n  min-height: 40px;\n  padding: 6px 12px;\n  border-radius: 9px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.ri-chip.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n/* Thanh 5 tab cong cu */\n.ri-tabs {\n  display: flex;\n  gap: 4px;\n  overflow-x: auto;\n  padding: 4px;\n  border-radius: 12px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  scrollbar-width: none;\n}\n\n.ri-tabs::-webkit-scrollbar {\n  display: none;\n}\n\n.ri-tab {\n  min-height: 44px;\n  padding: 8px 12px;\n  border-radius: 9px;\n  border: 1px solid transparent;\n  background: transparent;\n  color: var(--ink-muted);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex-shrink: 0;\n  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;\n}\n\n.ri-tab.is-active {\n  border-color: var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), inset 0 -2.5px 0 var(--accent-signal);\n}\n\n.ri-tab.is-planned {\n  opacity: 0.72;\n  border-style: dashed;\n}\n\n.ri-tab.is-planned.is-active {\n  opacity: 1;\n  border-style: solid;\n}\n\n.ri-tab.is-locked,\n.ri-tab:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n  background: var(--bg-subtle);\n  border-style: dashed;\n}\n\n.ri-tab-sep {\n  width: 1px;\n  align-self: stretch;\n  margin: 6px 2px;\n  background: var(--border-crisp);\n  flex-shrink: 0;\n}\n\n.ri-tab-badge {\n  font-size: 11px;\n  font-weight: 600;\n  padding: 2px 6px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-tab.is-active .ri-tab-badge[data-tier=\"priority\"] {\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-tab.is-active .ri-tab-badge[data-tier=\"in_progress\"] {\n  background: #FEF3C7;\n  color: var(--state-warn);\n}\n\n/* Bang nut lenh thao tac */\n.ri-portal-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: flex-start;\n  gap: 8px;\n  margin-bottom: 12px;\n}\n\n.ri-portal-name {\n  margin: 0;\n  font-size: 16px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-portal-desc {\n  margin: 2px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-portal-host {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  border-radius: 6px;\n  padding: 3px 8px;\n  white-space: nowrap;\n}\n\n.ri-planned-note {\n  margin: 0 0 10px;\n  padding: 9px 11px;\n  border-radius: 9px;\n  background: #FFFBEB;\n  border: 1px solid #FDE68A;\n  color: #92400E;\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 1.4;\n}\n\n.ri-primary-btn {\n  width: 100%;\n  min-height: 50px;\n  padding: 12px 16px;\n  border: none;\n  border-radius: 11px;\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-size: 15px;\n  font-weight: 700;\n  box-shadow: 0 2px 6px rgba(202, 72, 0, 0.24);\n  cursor: pointer;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  transition: background-color 0.14s ease, box-shadow 0.14s ease;\n}\n\n.ri-primary-btn:hover:not(:disabled) {\n  background: var(--accent-signal-hover);\n}\n\n.ri-primary-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-primary-btn:disabled,\n.ri-action-btn:disabled {\n  opacity: 0.6;\n  cursor: not-allowed;\n}\n\n.ri-ops-pad {\n  margin-top: 12px;\n  padding: 10px;\n  border-radius: 11px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n}\n\n.ri-ops-label {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  margin-bottom: 8px;\n}\n\n.ri-action-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-action-btn {\n  min-height: 48px;\n  padding: 10px 12px;\n  border-radius: 11px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n  text-align: center;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n}\n\n.ri-action-btn.is-primary {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-action-btn.is-primary:hover:not(:disabled) {\n  background: #FFE8D6;\n}\n\n.ri-action-btn.is-danger {\n  border-color: var(--state-danger-border);\n  color: var(--state-danger);\n}\n\n.ri-action-btn.is-danger:hover:not(:disabled) {\n  background: var(--state-danger-soft);\n  border-color: var(--state-danger);\n}\n\n.ri-action-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-utility-row {\n  margin-top: 10px;\n  padding-top: 10px;\n  border-top: 1px solid var(--border-crisp);\n  display: flex;\n  gap: 8px;\n}\n\n.ri-secondary-btn {\n  flex: 1;\n  min-height: 46px;\n  padding: 8px 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 13.5px;\n  font-weight: 600;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  text-align: center;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-secondary-btn:hover:not(:disabled) {\n  background: var(--bg-subtle);\n}\n\n.ri-secondary-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-secondary-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n.ri-secondary-btn.ri-update-surface-btn {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-secondary-btn.ri-update-surface-btn:hover:not(:disabled) {\n  background: #FFE5D3;\n}\n\n.ri-ghost-danger-btn {\n  width: 100%;\n  min-height: 44px;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid var(--state-danger-border);\n  background: var(--bg-surface);\n  color: var(--state-danger);\n  font-size: 14px;\n  font-weight: 700;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-ghost-danger-btn:hover:not(:disabled) {\n  background: var(--state-danger-soft);\n}\n\n.ri-ghost-danger-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-ghost-danger-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n/* Khung ket qua tra ve */\n.ri-result-card {\n  scroll-margin-top: 72px;\n  border-radius: 14px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  padding: 13px;\n  box-shadow: var(--shadow-card);\n}\n\n.ri-result-card[data-tone=\"ok\"] {\n  border-color: #B4E2D0;\n}\n\n.ri-result-card[data-tone=\"warn\"] {\n  border-color: #F3D19E;\n  background: var(--state-warn-soft);\n}\n\n.ri-result-card[data-tone=\"error\"] {\n  border-color: var(--state-danger-border);\n  background: var(--state-danger-soft);\n}\n\n.ri-result-title {\n  margin: 0;\n  font-size: 15px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-result-msg {\n  margin: 4px 0 0;\n  font-size: 14px;\n  color: var(--ink-primary);\n}\n\n.ri-result-hint {\n  margin: 6px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-result-actions {\n  margin-top: 10px;\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.ri-kv-list {\n  margin: 10px 0 0;\n  padding: 0;\n  list-style: none;\n  border-top: 1px solid var(--border-crisp);\n}\n\n.ri-kv-item {\n  display: flex;\n  justify-content: space-between;\n  align-items: baseline;\n  gap: 12px;\n  padding: 8px 0;\n  border-bottom: 1px solid #EEF2F6;\n  font-size: 13px;\n}\n\n.ri-kv-item:last-child {\n  border-bottom: none;\n  padding-bottom: 0;\n}\n\n.ri-kv-key {\n  color: var(--ink-muted);\n  flex-shrink: 0;\n}\n\n.ri-kv-val {\n  color: var(--ink-primary);\n  font-weight: 600;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-sub-section-title {\n  margin: 12px 0 4px;\n  padding-top: 10px;\n  border-top: 1px solid var(--border-crisp);\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-muted);\n}\n\n/* Cac khoi nhung chi tiet 5 muc tu he thong */\n.ri-embed-group {\n  margin-top: 14px;\n  padding-top: 12px;\n  border-top: 1px solid var(--border-crisp);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-embed-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-toolbar-title {\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-embed-toolbar-btns {\n  display: flex;\n  gap: 4px;\n}\n\n.ri-embed-card {\n  border: 1px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  overflow: hidden;\n}\n\n.ri-embed-head {\n  min-height: 44px;\n  padding: 6px 10px;\n  background: var(--bg-surface);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-title-wrap {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.ri-embed-title {\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-embed-badge {\n  font-size: 11px;\n  font-weight: 600;\n  padding: 2px 6px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  white-space: nowrap;\n}\n\n.ri-embed-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-open-link,\n.ri-embed-toggle {\n  min-height: 32px;\n  padding: 4px 9px;\n  border-radius: 7px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.ri-embed-open-link:hover,\n.ri-embed-toggle:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-embed-toggle.is-open {\n  border-color: var(--accent-signal);\n  color: var(--accent-signal-hover);\n  background: var(--accent-signal-soft);\n}\n\n.ri-embed-body {\n  border-top: 1px solid var(--border-crisp);\n  background: #FFFFFF;\n}\n\n.ri-embed-frame {\n  width: 100%;\n  border: 0;\n  display: block;\n  background: #FFFFFF;\n}\n\n.ri-embed-demo {\n  padding: 12px;\n  font-size: 13px;\n  color: var(--ink-muted);\n  background: var(--bg-canvas);\n}\n\n/* Nhat ky thao tac */\n.ri-log-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  margin-bottom: 6px;\n}\n\n.ri-section-title {\n  margin: 0;\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-log-empty {\n  margin: 6px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-log-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n}\n\n.ri-log-item {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 10px;\n  padding: 8px 0;\n  border-bottom: 1px solid #EEF2F6;\n  font-size: 13px;\n}\n\n.ri-log-item:last-child {\n  border-bottom: none;\n  padding-bottom: 0;\n}\n\n.ri-log-main {\n  min-width: 0;\n}\n\n.ri-log-action {\n  font-weight: 600;\n  color: var(--ink-primary);\n}\n\n.ri-log-contract {\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-muted);\n  margin-left: 6px;\n}\n\n.ri-log-meta {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-shrink: 0;\n}\n\n.ri-badge {\n  font-size: 11px;\n  font-weight: 700;\n  padding: 2px 7px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-badge[data-status=\"ok\"] {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-badge[data-status=\"warn\"] {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-badge[data-status=\"error\"] {\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-log-time {\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n/* Hop thoai xac nhan & Ngan quet cau truc */\n.ri-sheet-backdrop {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483645;\n  background: rgba(20, 27, 36, 0.52);\n  display: flex;\n  align-items: flex-end;\n  justify-content: center;\n  padding: 0;\n}\n\n.ri-sheet {\n  position: relative;\n  width: 100%;\n  max-width: 480px;\n  max-height: 88dvh;\n  overflow-y: auto;\n  -webkit-overflow-scrolling: touch;\n  background: var(--bg-surface);\n  border-top-left-radius: 20px;\n  border-top-right-radius: 20px;\n  border: 1px solid var(--border-crisp);\n  box-shadow: var(--shadow-sheet);\n  padding: 20px 14px max(18px, env(safe-area-inset-bottom));\n}\n\n.ri-sheet::before {\n  content: '';\n  display: block;\n  width: 36px;\n  height: 4px;\n  border-radius: 999px;\n  background: var(--border-crisp);\n  margin: -8px auto 12px;\n}\n\n@media (min-width: 560px) {\n  .ri-sheet-backdrop {\n    align-items: center;\n    padding: 16px;\n  }\n\n  .ri-sheet {\n    border-radius: 16px;\n    box-shadow: 0 12px 36px rgba(15, 23, 42, 0.22);\n    padding: 18px;\n  }\n\n  .ri-sheet::before {\n    display: none;\n  }\n}\n\n.ri-sheet-title {\n  margin: 0;\n  font-size: 17px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-sheet-sub {\n  margin: 6px 0 0;\n  font-size: 14px;\n  color: var(--ink-muted);\n}\n\n.ri-confirm-contract {\n  margin: 12px 0;\n  padding: 10px 12px;\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n}\n\n.ri-confirm-code {\n  font-size: 18px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-primary);\n}\n\n.ri-confirm-meta {\n  margin-top: -6px;\n  margin-bottom: 10px;\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-confirm-input-wrap {\n  margin: 10px 0 4px;\n}\n\n.ri-confirm-label {\n  display: block;\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  margin-bottom: 6px;\n}\n\n.ri-confirm-input {\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 11px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-confirm-input:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n}\n\n.ri-inline-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 6px;\n}\n\n.ri-inline-head .ri-confirm-label {\n  margin-bottom: 0;\n}\n\n.ri-select {\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 11px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.ri-select:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n}\n\n.ri-field-hint {\n  margin-top: 6px;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-field-hint[data-state=\"ok\"] {\n  color: var(--state-ok);\n}\n\n.ri-field-hint[data-state=\"warn\"] {\n  color: var(--state-warn);\n}\n\n.ri-field-hint[data-state=\"error\"] {\n  color: var(--state-danger);\n}\n\n.ri-modem-info {\n  margin: 10px 0 6px;\n  padding: 11px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n}\n\n.ri-modem-mac {\n  margin-top: 4px;\n  font-size: 16px;\n  font-weight: 800;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  letter-spacing: 0.02em;\n  word-break: break-all;\n}\n\n.ri-history-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  max-height: 280px;\n  overflow-y: auto;\n}\n\n.ri-history-card {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.ri-history-macs {\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-history-meta {\n  font-size: 12px;\n  color: var(--ink-muted);\n  word-break: break-word;\n}\n\n.ri-conn-box {\n  margin: 10px 0 4px;\n}\n\n.ri-olt-detected {\n  margin: 8px 0 4px;\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid #B4E2D0;\n  background: var(--state-ok-soft);\n  color: #0B6A49;\n}\n\n.ri-olt-detected-title {\n  font-size: 13px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-olt-detected-sub {\n  margin-top: 2px;\n  font-size: 12px;\n  font-weight: 600;\n}\n\n.ri-session-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  max-height: 300px;\n  overflow-y: auto;\n  margin-bottom: 4px;\n}\n\n.ri-session-card {\n  padding: 11px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.ri-session-ip {\n  font-size: 15px;\n  font-weight: 800;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-session-meta {\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-session-actions {\n  margin-top: 6px;\n  display: flex;\n  gap: 8px;\n}\n\n.ri-session-kill-btn {\n  min-height: 44px;\n}\n\n.ri-sheet-status {\n  margin: 10px 0;\n  padding: 12px 13px;\n  border-radius: 12px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13.5px;\n  line-height: 1.45;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-sheet-status.is-loading {\n  flex-direction: row;\n  align-items: center;\n  gap: 10px;\n}\n\n.ri-sheet-status[data-tone=\"error\"] {\n  border-color: var(--state-danger-border);\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-sheet-status[data-tone=\"warn\"] {\n  border-color: #F3D19E;\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-box-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-box-item {\n  width: 100%;\n  min-height: 52px;\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-box-item:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-box-item.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n}\n\n.ri-box-item-main {\n  min-width: 0;\n}\n\n.ri-box-mac {\n  font-size: 15px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-box-sub {\n  margin-top: 2px;\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-box-item.is-selected .ri-tab-badge {\n  background: var(--accent-signal);\n  color: #FFFFFF;\n}\n\n.ri-mode-row {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-mode-btn {\n  min-height: 46px;\n  padding: 8px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-mode-btn:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-mode-btn.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-mode-btn--wide {\n  grid-column: 1 / -1;\n}\n\n.ri-reassign-results {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  margin-top: 8px;\n  max-height: 220px;\n  overflow-y: auto;\n}\n\n.ri-reassign-emp-btn {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 2px;\n  width: 100%;\n  min-height: 44px;\n  padding: 8px 10px;\n  border-radius: 9px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-reassign-emp-btn:hover {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n}\n\n.ri-reassign-emp-btn.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  box-shadow: inset 0 0 0 1px var(--accent-signal);\n}\n\n.ri-reassign-emp-title {\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-reassign-emp-meta {\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--ink-muted);\n}\n\n.ri-reassign-preview {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 1.4;\n}\n\n.ri-port-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-port-chip {\n  min-height: 44px;\n  padding: 6px 4px;\n  border-radius: 9px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  cursor: pointer;\n  text-align: center;\n}\n\n.ri-port-chip:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-port-chip.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-weight: 700;\n}\n\n.ri-port-chip.is-busy,\n.ri-port-chip:disabled {\n  background: #F4F5F7;\n  color: #9AA5B4;\n  border-color: #E2E7EE;\n  text-decoration: line-through;\n  cursor: not-allowed;\n  opacity: 0.72;\n}\n\n.ri-textarea {\n  width: 100%;\n  min-height: 70px;\n  padding: 10px 12px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 10px;\n  font-family: inherit;\n  font-size: 14px;\n  color: var(--ink-primary);\n  background: var(--bg-surface);\n  resize: vertical;\n}\n\n.ri-textarea:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n}\n\n.ri-sheet-buttons {\n  margin-top: 14px;\n  display: flex;\n  gap: 8px;\n  position: sticky;\n  bottom: -18px;\n  background: var(--bg-surface);\n  padding-top: 10px;\n  padding-bottom: 4px;\n  border-top: 1px solid var(--border-crisp);\n  z-index: 2;\n}\n\n.ri-sheet-buttons.is-static {\n  position: static;\n  bottom: auto;\n  padding-bottom: 0;\n}\n\n.ri-sheet-meta-bar {\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  margin-bottom: 8px;\n}\n\n.ri-sheet-meta-title {\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-sheet-mini-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.ri-sheet-mini-btn {\n  min-height: 34px;\n  padding: 5px 10px;\n  border-radius: 8px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12.5px;\n  font-weight: 600;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  white-space: nowrap;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-sheet-mini-btn:hover:not(:disabled) {\n  background: var(--bg-subtle);\n}\n\n.ri-sheet-mini-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n.ri-sheet-mini-btn.is-accent {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-sheet-mini-btn.is-accent:hover:not(:disabled) {\n  background: #FFE5D3;\n}\n\n.ri-sheet-tabs {\n  display: flex;\n  gap: 4px;\n  overflow-x: auto;\n  padding: 4px;\n  border-radius: 11px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  scrollbar-width: none;\n}\n\n.ri-sheet-tabs::-webkit-scrollbar {\n  display: none;\n}\n\n.ri-sheet-tab {\n  min-height: 40px;\n  padding: 7px 11px;\n  border-radius: 8px;\n  border: 1px solid transparent;\n  background: transparent;\n  color: var(--ink-muted);\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  flex-shrink: 0;\n  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;\n}\n\n.ri-sheet-tab.is-active {\n  border-color: var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), inset 0 -2px 0 var(--accent-signal);\n}\n\n.ri-danger-btn {\n  flex: 1;\n  min-height: 48px;\n  padding: 10px 14px;\n  border: none;\n  border-radius: 11px;\n  background: var(--state-danger);\n  color: #FFFFFF;\n  font-size: 15px;\n  font-weight: 700;\n  cursor: pointer;\n  transition: background-color 0.14s ease;\n}\n\n.ri-danger-btn:hover:not(:disabled) {\n  background: #A81818;\n}\n\n.ri-danger-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n.ri-summary-toggle {\n  cursor: pointer;\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-secondary);\n  padding: 6px 2px;\n  user-select: none;\n}\n\n.ri-menu-switch-toggle {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 40px;\n  margin: 6px 0 4px;\n  padding: 6px 8px;\n  border-radius: 8px;\n  background: var(--bg-subtle);\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--ink-primary);\n  cursor: pointer;\n}\n\n.ri-menu-switch-toggle input[type=\"checkbox\"] {\n  width: 17px;\n  height: 17px;\n  flex-shrink: 0;\n  accent-color: var(--accent-signal);\n}\n\n.ri-privacy-note {\n  margin: 10px 0;\n  padding: 10px;\n  border-radius: 9px;\n  background: var(--state-ok-soft);\n  border: 1px solid #B4E2D0;\n  color: #0B6A49;\n  font-size: 13px;\n}\n\n.ri-scan-stats {\n  margin-top: 10px;\n  padding: 10px;\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  font-size: 13px;\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 8px;\n  text-align: center;\n}\n\n.ri-scan-stat strong {\n  display: block;\n  font-size: 18px;\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-primary);\n}\n\n/* Nut noi goc phai duoi trong Userscript mode */\n.ri-fab {\n  position: fixed;\n  right: 16px;\n  bottom: 16px;\n  z-index: 2147483642;\n  min-height: 46px;\n  padding: 10px 15px;\n  border-radius: 999px;\n  border: 1.5px solid #FFFFFF;\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-size: 14px;\n  font-weight: 700;\n  box-shadow: 0 4px 14px rgba(20, 27, 36, 0.25);\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.ri-fab.is-recording {\n  background: var(--state-danger);\n}\n\n.ri-fab.is-return {\n  background: var(--state-ok);\n}\n\n.ri-recall-toolbar {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.ri-recall-toolbar > button {\n  flex: 1 1 140px;\n}\n\n.ri-recall-card.is-accessory {\n  margin-left: 12px;\n  border-left: 3px solid var(--accent-signal);\n}\n\n.ri-recall-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 8px;\n  border-radius: 6px;\n  font-size: 11px;\n  font-weight: 700;\n  white-space: nowrap;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-recall-badge[data-tone=\"ok\"] {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-recall-badge[data-tone=\"danger\"] {\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-recall-badge[data-tone=\"warn\"] {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-box-item .ri-tab-badge {\n  white-space: nowrap;\n  flex-shrink: 0;\n}\n\n.ri-recall-card .ri-session-actions {\n  flex-wrap: wrap;\n}\n\n.ri-recall-card .ri-session-actions > button {\n  flex: 1 1 110px;\n  width: auto;\n  white-space: nowrap;\n}\n\n.ri-recall-list {\n  max-height: 360px;\n}\n\n.ri-recall-staff-panel {\n  padding: 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--accent-signal);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.ri-recall-staff-search-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-recall-staff-search-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-recall-staff-search-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding-left: 14px;\n  padding-right: 14px;\n}\n\n.ri-recall-note-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-recall-note-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-recall-note-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding-left: 16px;\n  padding-right: 16px;\n}\n\n.ri-debt-topbar {\n  margin-top: 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-debt-meta-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-debt-picker {\n  margin-top: 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-debt-picker .ri-select,\n.ri-debt-picker .ri-confirm-input {\n  min-height: 40px;\n  padding: 7px 10px;\n}\n\n.ri-debt-filter-row {\n  display: flex;\n  gap: 6px;\n  align-items: stretch;\n}\n\n.ri-debt-filter-row .ri-select {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-debt-chip {\n  flex: 0 0 auto;\n  min-height: 40px;\n  padding: 6px 11px;\n  font-size: 13px;\n  white-space: nowrap;\n}\n\n.ri-debt-search-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.ri-debt-search-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-debt-match-count {\n  flex-shrink: 0;\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n  padding: 0 4px;\n}\n\n.ri-debt-summary-bar {\n  margin-top: 10px;\n  padding: 9px 11px;\n  border-radius: 9px;\n  border: 1.5px solid #B4E2D0;\n  background: var(--state-ok-soft);\n  color: #0B5B3E;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-debt-summary-info {\n  min-width: 0;\n}\n\n.ri-debt-summary-title {\n  font-size: 14px;\n  font-weight: 800;\n  line-height: 1.25;\n  word-break: break-word;\n}\n\n.ri-debt-summary-metric {\n  margin-top: 2px;\n  font-size: 12px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-debt-summary-actions {\n  display: flex;\n  gap: 6px;\n  flex-shrink: 0;\n}\n\n.ri-debt-pill-btn {\n  min-height: 36px;\n  padding: 6px 11px;\n  border-radius: 8px;\n  border: 1px solid #96C9B6;\n  background: #FFFFFF;\n  color: #0B5B3E;\n  font-size: 12px;\n  font-weight: 700;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.ri-debt-pill-btn:hover:not(:disabled) {\n  background: #F4FBF8;\n}\n\n.ri-debt-pill-btn.is-accent {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal);\n  color: #FFFFFF;\n}\n\n.ri-debt-pill-btn.is-accent:hover:not(:disabled) {\n  background: var(--accent-signal-hover);\n}\n\n.ri-debt-pill-btn:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.ri-debt-list {\n  display: flex;\n  flex-direction: column;\n  max-height: 380px;\n  overflow-y: auto;\n  margin-top: 8px;\n  border: 1px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-surface);\n}\n\n.ri-debt-row {\n  width: 100%;\n  min-height: 44px;\n  padding: 8px 11px;\n  border: none;\n  border-bottom: 1px solid #EEF2F6;\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-debt-row:nth-child(even) {\n  background: #F9FAFC;\n}\n\n.ri-debt-row:last-child {\n  border-bottom: none;\n}\n\n.ri-debt-row:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-debt-rank {\n  flex-shrink: 0;\n  min-width: 24px;\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-debt-row-main {\n  min-width: 0;\n  flex: 1 1 auto;\n}\n\n.ri-debt-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  word-break: break-word;\n}\n\n.ri-debt-sub {\n  font-size: 11px;\n  color: var(--ink-muted);\n}\n\n.ri-debt-qty {\n  flex-shrink: 0;\n  min-width: 44px;\n  padding: 3px 10px;\n  border-radius: 999px;\n  background: var(--accent-signal-soft);\n  color: #B44302;\n  font-size: 14px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  text-align: center;\n}\n\n/* Partner Portal — Vật tư tạm ứng KTV (.ri-peq-*) */\n.ri-peq-scope-bar {\n  margin-top: 8px;\n  padding: 8px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-peq-scope-text {\n  min-width: 0;\n  flex: 1 1 180px;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  line-height: 1.35;\n  word-break: break-word;\n}\n\n.ri-peq-scope-panel {\n  margin-top: 8px;\n  padding: 9px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--accent-border);\n  background: #FFF9F5;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-peq-scope-panel .ri-select {\n  min-height: 40px;\n  padding: 7px 10px;\n}\n\n.ri-peq-manual-slot {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.ri-peq-manual-slot:empty {\n  display: none;\n}\n\n.ri-peq-staff-banner {\n  margin-top: 10px;\n  padding: 8px 11px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.ri-peq-staff-title {\n  font-size: 14px;\n  font-weight: 800;\n  color: var(--ink-primary);\n  word-break: break-word;\n}\n\n.ri-peq-staff-sub {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  line-height: 1.35;\n}\n\n.ri-peq-kpi-grid {\n  margin-top: 8px;\n  margin-bottom: 8px;\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 6px;\n}\n\n.ri-peq-kpi {\n  padding: 7px 5px;\n  border-radius: 9px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  text-align: center;\n  min-width: 0;\n}\n\n.ri-peq-kpi-val {\n  font-size: 17px;\n  font-weight: 800;\n  line-height: 1.15;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-peq-kpi-lbl {\n  margin-top: 2px;\n  font-size: 10.5px;\n  font-weight: 700;\n  color: var(--ink-muted);\n  line-height: 1.2;\n}\n\n.ri-peq-kpi.is-new {\n  border-color: #BFDBFE;\n  background: #EFF6FF;\n}\n\n.ri-peq-kpi.is-new .ri-peq-kpi-val,\n.ri-peq-kpi.is-new .ri-peq-kpi-lbl {\n  color: #1E40AF;\n}\n\n.ri-peq-kpi.is-reused {\n  border-color: #FED7AA;\n  background: #FFF7ED;\n}\n\n.ri-peq-kpi.is-reused .ri-peq-kpi-val,\n.ri-peq-kpi.is-reused .ri-peq-kpi-lbl {\n  color: #9A3412;\n}\n\n.ri-peq-kpi.is-avail {\n  border-color: #A7F3D0;\n  background: #ECFDF5;\n}\n\n.ri-peq-kpi.is-avail .ri-peq-kpi-val,\n.ri-peq-kpi.is-avail .ri-peq-kpi-lbl {\n  color: #0B5B3E;\n}\n\n.ri-peq-kpi.is-used {\n  border-color: #FECACA;\n  background: #FEF2F2;\n}\n\n.ri-peq-kpi.is-used .ri-peq-kpi-val,\n.ri-peq-kpi.is-used .ri-peq-kpi-lbl {\n  color: #B42318;\n}\n\n.ri-peq-tools-row {\n  margin-top: 8px;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.ri-peq-tools-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 40px;\n  padding: 7px 10px;\n}\n\n.ri-peq-list {\n  margin-top: 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-peq-card {\n  border: 1px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-surface);\n  overflow: hidden;\n}\n\n.ri-peq-card-head {\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 10px;\n  border: none;\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-peq-card-head:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-peq-card-head.is-static {\n  cursor: default;\n}\n\n.ri-peq-card-head.is-static:hover {\n  background: var(--bg-surface);\n}\n\n.ri-peq-card-head:focus-visible,\n.ri-peq-mac-code-btn:focus-visible {\n  outline: 2.5px solid var(--accent-signal);\n  outline-offset: -2px;\n}\n\n.ri-peq-chevron {\n  flex-shrink: 0;\n  width: 16px;\n  text-align: center;\n  font-size: 13px;\n  font-weight: 800;\n  color: var(--ink-muted);\n}\n\n.ri-peq-card-info {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-peq-card-title {\n  font-size: 13.5px;\n  font-weight: 700;\n  line-height: 1.3;\n  color: var(--ink-primary);\n  word-break: break-word;\n}\n\n.ri-peq-card-meta {\n  margin-top: 4px;\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n.ri-peq-mini-tag {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 6px;\n  border-radius: 6px;\n  font-size: 11px;\n  font-weight: 700;\n  line-height: 1.35;\n}\n\n.ri-peq-mini-tag.is-new {\n  background: #EFF6FF;\n  color: #1E40AF;\n  border: 1px solid #BFDBFE;\n}\n\n.ri-peq-mini-tag.is-reused {\n  background: #FFF7ED;\n  color: #9A3412;\n  border: 1px solid #FED7AA;\n}\n\n.ri-peq-mini-tag.is-used {\n  background: #FEF2F2;\n  color: #B42318;\n  border: 1px solid #FECACA;\n}\n\n.ri-peq-mini-tag.is-nonmac {\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  border: 1px solid var(--border-crisp);\n}\n\n.ri-peq-qty-pill {\n  flex-shrink: 0;\n  padding: 3px 9px;\n  border-radius: 999px;\n  background: var(--accent-signal-soft);\n  color: #B44302;\n  font-size: 12.5px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.ri-peq-mac-list {\n  border-top: 1px solid #EEF2F6;\n  background: #F8FAFC;\n  display: flex;\n  flex-direction: column;\n}\n\n.ri-peq-mac-row {\n  padding: 8px 10px;\n  border-bottom: 1px solid #E8EDF3;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n\n.ri-peq-mac-row:last-child {\n  border-bottom: none;\n}\n\n.ri-peq-mac-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-peq-mac-code-btn {\n  padding: 4px 8px;\n  min-height: 30px;\n  border-radius: 7px;\n  border: 1px solid #CBD5E1;\n  background: #FFFFFF;\n  color: var(--ink-primary);\n  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;\n  font-size: 12.5px;\n  font-weight: 700;\n  letter-spacing: 0.02em;\n  cursor: pointer;\n  word-break: break-all;\n}\n\n.ri-peq-mac-code-btn:hover {\n  border-color: var(--accent-signal);\n  color: var(--accent-signal-hover);\n}\n\n.ri-peq-usage-chip {\n  display: inline-flex;\n  align-items: center;\n  padding: 3px 8px;\n  border-radius: 999px;\n  font-size: 11.5px;\n  font-weight: 700;\n  white-space: nowrap;\n  flex-shrink: 0;\n}\n\n.ri-peq-usage-chip.is-avail {\n  background: #E6F7EF;\n  color: #0B5B3E;\n  border: 1px solid #9AD8BC;\n}\n\n.ri-peq-usage-chip.is-used {\n  background: #FEECEB;\n  color: #B42318;\n  border: 1px solid #F6B8B3;\n}\n\n.ri-peq-mac-bottom {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n}\n\n.ri-peq-cond-chip {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 7px;\n  border-radius: 6px;\n  font-size: 11.5px;\n  font-weight: 700;\n}\n\n.ri-peq-cond-chip.is-new {\n  background: #EFF6FF;\n  color: #1E40AF;\n  border: 1px solid #BFDBFE;\n}\n\n.ri-peq-cond-chip.is-reused {\n  background: #FFF7ED;\n  color: #9A3412;\n  border: 1px solid #FED7AA;\n}\n\n.ri-peq-cond-chip.is-other {\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  border: 1px solid var(--border-crisp);\n}\n\n.ri-peq-contract-chip {\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-peq-contract-chip.is-bound {\n  padding: 2px 7px;\n  border-radius: 6px;\n  background: #F1F5F9;\n  border: 1px solid #CBD5E1;\n  color: var(--ink-primary);\n  font-weight: 700;\n}\n\n.ri-fab.is-left {\n  right: auto;\n  left: 16px;\n  background: #334155;\n}\n\n.ri-fab-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 999px;\n  background: #FFFFFF;\n}\n\n/* Spinner don gian */\n.ri-spinner {\n  width: 16px;\n  height: 16px;\n  border: 2px solid currentColor;\n  border-right-color: transparent;\n  border-radius: 999px;\n  display: inline-block;\n  animation: ri-spin 0.7s linear infinite;\n}\n\n@keyframes ri-spin {\n  to {\n    transform: rotate(360deg);\n  }\n}\n\n/* Radius IPNAT & IPv6 edit controls */\n.ri-radius-badges {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin: 6px 0;\n}\n\n.ri-radius-card {\n  margin-top: 10px;\n  padding: 12px;\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-radius-card-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-radius-card-head .ri-confirm-label {\n  margin: 0;\n}\n\n.ri-radius-diff {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 8px;\n  border-radius: 999px;\n  font-size: 11px;\n  font-weight: 700;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  white-space: nowrap;\n}\n\n.ri-radius-diff.is-changed {\n  background: var(--accent-signal-soft);\n  color: #B44302;\n}\n\n.ri-radius-note-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-radius-note-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-radius-note-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding: 0 12px;\n}\n\n.ri-radius-presets {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.ri-radius-chip {\n  min-height: 34px;\n  padding: 5px 10px;\n  border-radius: 8px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.ri-radius-chip.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: #B44302;\n}\n\n.ri-radius-err {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--state-danger);\n}\n\n/* Android FPT Internal Portal Login Gate */\n.ri-shell.ri-auth-gate-shell {\n  max-width: 460px;\n  margin: 0 auto;\n  justify-content: center;\n}\n\n.ri-auth-gate {\n  padding: 20px 16px max(24px, env(safe-area-inset-bottom));\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n}\n\n.ri-auth-gate-head {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n\n.ri-auth-brand-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n}\n\n.ri-auth-ver-pill {\n  padding: 3px 9px;\n  border-radius: 999px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-muted);\n  font-size: 12px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.ri-auth-gate-sub {\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ink-muted);\n}\n\n.ri-auth-card {\n  background: var(--bg-surface);\n  border: 1px solid var(--border-crisp);\n  border-radius: 16px;\n  padding: 16px;\n  box-shadow: var(--shadow-card);\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.ri-auth-card .ri-sheet-status {\n  margin: 0;\n}\n\n.ri-auth-status-title {\n  font-size: 14px;\n  font-weight: 700;\n  line-height: 1.35;\n}\n\n.ri-auth-gate-detail {\n  font-size: 13px;\n  line-height: 1.45;\n  color: var(--ink-muted);\n}\n\n.ri-auth-gate-actions {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.ri-auth-secondary-row {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-auth-gate-footer {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  margin-top: 2px;\n}\n\n.ri-auth-privacy {\n  font-size: 12px;\n  line-height: 1.45;\n  color: var(--ink-muted);\n  text-align: center;\n  padding: 0 6px;\n}\n\n/* Phieu bao tri & Chuyen Cloud Camera */\n.ri-cloud-card {\n  padding: 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-cloud-hint {\n  font-size: 13px;\n  line-height: 1.4;\n  color: var(--ink-muted);\n}\n\n.ri-cloud-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 3px 9px;\n  border-radius: 999px;\n  font-size: 11.5px;\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.ri-cloud-badge.is-done {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-cloud-badge.is-ready {\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-cloud-badge.is-pending {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-mat-add-row {\n  display: flex;\n  gap: 6px;\n  align-items: stretch;\n}\n\n.ri-mat-add-row .ri-select {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-mat-qty {\n  width: 68px !important;\n  flex: 0 0 68px;\n  text-align: center;\n}\n\n.ri-mat-add-btn {\n  flex: 0 0 auto;\n  width: auto !important;\n  white-space: nowrap;\n  padding-left: 12px !important;\n  padding-right: 12px !important;\n}\n\n.ri-mat-card {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-mat-row-grid {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .ri-spinner {\n    animation: none;\n    border-style: dotted;\n  }\n  .ri-icon-btn,\n  .ri-input-tool,\n  .ri-tab,\n  .ri-sheet-mini-btn,\n  .ri-sheet-tab,\n  .ri-primary-btn,\n  .ri-secondary-btn,\n  .ri-mode-btn,\n  .ri-danger-btn,\n  .ri-ghost-danger-btn {\n    transition: none;\n  }\n  .ri-icon-btn:active,\n  .ri-primary-btn:active,\n  .ri-secondary-btn:active,\n  .ri-action-btn:active,\n  .ri-ghost-danger-btn:active {\n    transform: none;\n  }\n}\n\n/* Prevent iOS Safari / WKWebView auto-zoom when focusing inputs < 16px */\n@supports (-webkit-touch-callout: none) {\n  .ri-root input,\n  .ri-root select,\n  .ri-root textarea {\n    font-size: 16px;\n  }\n}\n";
 
 // --- config/portals.js ---
 /**
@@ -257,7 +257,7 @@ const PORTALS = {
     status: 'priority',
     statusLabel: 'Thu hồi & Tồn nợ',
     description:
-      'NextGen Vật tư: Phiếu thu hồi vật tư và tra cứu tồn nợ vật tư theo KTV.',
+      'NextGen & Partner Vật tư: Phiếu thu hồi, tra cứu vật tư tạm ứng KTV (Mới/TSD/Chờ hoàn ứng/MAC) và tồn nợ theo KTV.',
     actions: [
       {
         id: 'manage_recall',
@@ -268,6 +268,17 @@ const PORTALS = {
         requiresConfirm: true,
         requiresContract: false,
         confirmNote: 'Đọc và thao tác trực tiếp trên trang chi tiết phiếu thu hồi NextGen.',
+      },
+      {
+        id: 'partner_equipment_debt',
+        label: 'Vật tư tạm ứng (Mới/TSD/HƯ)',
+        description:
+          'Xem chi tiết vật tư KTV đang tạm ứng trên Partner: phân biệt Hàng mới, Hàng tái sử dụng, Khả dụng / Chờ hoàn ứng, MAC và Hợp đồng.',
+        kind: 'primary',
+        requiresConfirm: true,
+        requiresContract: false,
+        confirmNote:
+          'Đọc trực tiếp danh sách vật tư tạm ứng theo KTV từ Partner Portal (chỉ đọc 100%, không cần mở NextGen).',
       },
       {
         id: 'equipment_debt',
@@ -400,6 +411,7 @@ const STORAGE_KEYS = {
   LAST_CONTRACT: 'ri_last_contract',
   RECALL_PENDING_CONTRACT: 'ri_recall_pending_contract',
   EQUIPMENT_DEBT_FILTER: 'ri_equip_debt_filter',
+  PARTNER_EQUIP_SCOPE: 'ri_partner_equip_scope',
   NEXTGEN_LAUNCH_INTENT: 'ri_nextgen_launch_intent',
   EQUIP_BRIDGE_REQ: 'ri_equip_bridge_req',
   EQUIP_BRIDGE_RES: 'ri_equip_bridge_res',
@@ -621,6 +633,60 @@ function setNextGenLaunchIntent(
       contractId: normalizeContractId(String(contractId || '')),
       ts: Date.now(),
     },
+    storageAdapter
+  );
+}
+
+/**
+ * Đọc tùy chọn Khu vực / Đối tác / Khối gần nhất cho Vật tư tạm ứng KTV (Partner).
+ * Chỉ lưu ID số không chứa thông tin cá nhân; blockId = 0 nghĩa là chọn tất cả khối.
+ */
+function getPartnerEquipScopePref(storageAdapter = null) {
+  const saved = getState(STORAGE_KEYS.PARTNER_EQUIP_SCOPE, null, storageAdapter);
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+    return null;
+  }
+  const toNonNegInt = (val) => {
+    if (typeof val === 'boolean' || val === null || val === undefined || val === '') return -1;
+    const n = Number(val);
+    return Number.isSafeInteger(n) && n >= 0 ? n : -1;
+  };
+  const locationId = toNonNegInt(saved.locationId);
+  const partnerId = toNonNegInt(saved.partnerId);
+  const blockId = saved.blockId === undefined || saved.blockId === null || saved.blockId === '' ? 0 : toNonNegInt(saved.blockId);
+  if (locationId < 0 || partnerId < 0 || blockId < 0) {
+    return null;
+  }
+  return { locationId, partnerId, blockId };
+}
+
+/**
+ * Lưu hoặc xóa tùy chọn Khu vực / Đối tác / Khối cho Vật tư tạm ứng KTV (Partner).
+ */
+function setPartnerEquipScopePref(scope, storageAdapter = null) {
+  if (!scope) {
+    return setState(STORAGE_KEYS.PARTNER_EQUIP_SCOPE, null, storageAdapter);
+  }
+  if (typeof scope !== 'object' || Array.isArray(scope)) {
+    return false;
+  }
+  const toNonNegInt = (val) => {
+    if (typeof val === 'boolean' || val === null || val === undefined || val === '') return -1;
+    const n = Number(val);
+    return Number.isSafeInteger(n) && n >= 0 ? n : -1;
+  };
+  const locationId = toNonNegInt(scope.locationId);
+  const partnerId = toNonNegInt(scope.partnerId);
+  const blockId =
+    scope.blockId === undefined || scope.blockId === null || scope.blockId === ''
+      ? 0
+      : toNonNegInt(scope.blockId);
+  if (locationId < 0 || partnerId < 0 || blockId < 0) {
+    return false;
+  }
+  return setState(
+    STORAGE_KEYS.PARTNER_EQUIP_SCOPE,
+    { locationId, partnerId, blockId },
     storageAdapter
   );
 }
@@ -22545,6 +22611,13 @@ async function runRecallAction(actionId, rawContractId, ctx = {}) {
  *
  * Luu y Single-IIFE bundle: moi ten ham/hang top-level phai doc nhat trong toan bo src/.
  */
+const PARTNER_EQUIP_ENDPOINTS = {
+  monitor: 'http://partner.fpt.net/pt-portal/monitor',
+  getUserInfo: 'http://partner.fpt.net/pt-portal/api/users/getUserInfo',
+  getPartnersBlocksByLocation: 'http://partner.fpt.net/pt-portal/api/assignments/getPartnersBlocksByLocation',
+  getEmployeeBacklogs: 'http://partner.fpt.net/pt-portal/api/portals/calendars/getEmployeeBacklogs',
+  getEmployeeEquipmentDebt: 'http://partner.fpt.net/pt-portal/api/portals/calendars/getEmployeeEquipmentDebt',
+};
 const EQUIPMENT_ENDPOINTS = {
   base: 'https://nextgen.fpt.net/resource/equipment/',
   rootPath: '/resource/equipment',
@@ -24477,6 +24550,1007 @@ async function loadEquipmentDebtContext(ctx = {}) {
   };
 }
 
+// ============================================================================
+// Partner Portal — Vật tư tạm ứng KTV (100% chỉ đọc, cookie SSO + JSON POST)
+// ============================================================================
+
+/**
+ * Bỏ dấu tiếng Việt và đưa về chữ thường để tìm kiếm / phân loại linh hoạt.
+ */
+function partnerEquipFoldText(raw) {
+  const text = cleanEquipmentText(raw);
+  if (!text) return '';
+  try {
+    return text
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .toLowerCase();
+  } catch {
+    return text.toLowerCase();
+  }
+}
+
+async function postPartnerEquipJson(
+  url,
+  bodyObj = null,
+  { timeout = 15000, loginUrl = PARTNER_EQUIP_ENDPOINTS.monitor } = {}
+) {
+  const headers = {
+    Accept: 'application/json',
+  };
+  let data = null;
+  if (bodyObj !== null && bodyObj !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    data = JSON.stringify(bodyObj);
+  }
+
+  const res = await requestPortal({
+    url,
+    method: 'POST',
+    headers,
+    data,
+    timeout,
+  });
+
+  if (res.error === 'NETWORK_ERROR' || res.error === 'TIMEOUT' || res.status === 0) {
+    return {
+      status: 'offline',
+      isTimeout: res.error === 'TIMEOUT',
+      errorCode: res.error || '',
+      message: 'Không kết nối được tới Partner Portal. Hãy kiểm tra lại VPN công ty.',
+      loginUrl,
+    };
+  }
+
+  const iamCheck = detectIamRedirect({
+    status: res.status,
+    finalUrl: res.finalUrl,
+    responseText: res.responseText,
+    requestedUrl: url,
+  });
+  if (iamCheck.expired) {
+    return {
+      status: 'iam_expired',
+      httpStatus: Number(res.status || 0),
+      message: iamCheck.reason || 'Phiên đăng nhập Partner Portal chưa sẵn sàng hoặc đã hết hạn.',
+      loginUrl,
+    };
+  }
+
+  const rawText = String(res.responseText || '').trim();
+  if (rawText.startsWith('<')) {
+    return {
+      status: 'iam_expired',
+      httpStatus: Number(res.status || 0),
+      message: 'Partner trả về trang đăng nhập thay vì dữ liệu JSON. Vui lòng đăng nhập lại Partner.',
+      loginUrl,
+    };
+  }
+
+  const httpStatus = Number(res.status || 0);
+  const isHttp2xx = httpStatus >= 200 && httpStatus < 300;
+  let json = null;
+  try {
+    json = rawText ? JSON.parse(rawText) : null;
+  } catch {
+    json = null;
+  }
+  const hasJsonObj = Boolean(json && typeof json === 'object');
+
+  if (!isHttp2xx) {
+    const serverMsg =
+      hasJsonObj && !Array.isArray(json)
+        ? ticketSafetySanitizeServerMessage(json.Message || json.message || json.error || '', '')
+        : '';
+    return {
+      status: 'error',
+      httpStatus,
+      json: hasJsonObj ? json : null,
+      message: serverMsg || `Máy chủ Partner trả về lỗi HTTP ${httpStatus}.`,
+      loginUrl,
+    };
+  }
+
+  if (!rawText) {
+    return {
+      status: 'error',
+      httpStatus,
+      json: null,
+      message: `Partner trả về phản hồi rỗng (HTTP ${httpStatus}).`,
+      loginUrl,
+    };
+  }
+
+  if (!hasJsonObj) {
+    return {
+      status: 'error',
+      httpStatus,
+      json: null,
+      message: `Partner trả về dữ liệu không đúng JSON (HTTP ${httpStatus}).`,
+      loginUrl,
+    };
+  }
+
+  return {
+    status: 'ok',
+    httpStatus,
+    json,
+    rawText,
+    loginUrl,
+  };
+}
+
+async function warmupAndRetryPartnerEquipJson(url, bodyObj = null, opts = {}) {
+  const first = await postPartnerEquipJson(url, bodyObj, opts);
+  if (first.status !== 'iam_expired') {
+    return first;
+  }
+  const warmupUrl = opts.loginUrl || PARTNER_EQUIP_ENDPOINTS.monitor;
+  if (canWarmPortalSession()) {
+    await warmPortalSession(warmupUrl, { timeout: 12000 });
+  } else {
+    await requestPortal({ url: warmupUrl, method: 'GET', timeout: 10000 });
+  }
+  return postPartnerEquipJson(url, bodyObj, opts);
+}
+
+function evaluatePartnerEquipEnvelope(res, fallbackMessage, { requirePositiveFlag = true, requireData = true } = {}) {
+  if (!res || res.status !== 'ok') {
+    return {
+      ok: false,
+      status: (res && res.status) || 'error',
+      message: (res && res.message) || fallbackMessage,
+      loginUrl: (res && res.loginUrl) || PARTNER_EQUIP_ENDPOINTS.monitor,
+    };
+  }
+  const env = ticketSafetyEvaluateReadEnvelope(res, {
+    fallbackMessage,
+    requirePositiveFlag,
+    requireData,
+  });
+  if (!env.ok) {
+    const serverMsg =
+      res.json && !Array.isArray(res.json)
+        ? ticketSafetySanitizeServerMessage(res.json.Message || res.json.message || '', '')
+        : '';
+    return {
+      ok: false,
+      status: env.status || 'error',
+      message: serverMsg || env.message || fallbackMessage,
+      loginUrl: env.loginUrl || res.loginUrl || PARTNER_EQUIP_ENDPOINTS.monitor,
+    };
+  }
+  return { ok: true, data: env.data, json: env.json };
+}
+
+function partnerToSafePositiveInt(val) {
+  const n = Number(val);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Chuẩn hóa phạm vi Khu vực / Đối tác / Khối từ getUserInfo và getPartnersBlocksByLocation.
+ */
+function normalizePartnerEquipScope(userInfoData = {}, partnerBlocksData = {}) {
+  const uInfoRaw = (userInfoData && userInfoData.Info) || userInfoData || {};
+  const permsRaw = (userInfoData && userInfoData.Permissions) || {};
+  const userInfo = {
+    userName: cleanEquipmentText(uInfoRaw.UserName || uInfoRaw.InsideAccount || ''),
+    userNameId: partnerToSafePositiveInt(uInfoRaw.UserNameID || uInfoRaw.UserId),
+    locationId: partnerToSafePositiveInt(uInfoRaw.LocationId),
+    staffId: cleanEquipmentText(uInfoRaw.StaffId || uInfoRaw.EmpCode || ''),
+    subParentDesc: cleanEquipmentText(uInfoRaw.SubParentDesc || ''),
+  };
+
+  const locMap = new Map();
+  const rawLocations = Array.isArray(permsRaw.Locations) ? permsRaw.Locations : [];
+  for (const l of rawLocations) {
+    if (!l || typeof l !== 'object') continue;
+    const locationId = partnerToSafePositiveInt(l.LocationId || l.Id);
+    if (!locationId || locMap.has(locationId)) continue;
+    locMap.set(locationId, {
+      locationId,
+      name: cleanEquipmentText(l.LocationNameVn || l.SubParentDescVn || l.SubParentDesc || l.Code || `KV #${locationId}`),
+      code: cleanEquipmentText(l.Code || ''),
+      parent: partnerToSafePositiveInt(l.Parent),
+    });
+  }
+
+  const rawPartners = Array.isArray(partnerBlocksData && partnerBlocksData.Partners)
+    ? partnerBlocksData.Partners
+    : [];
+  const hasOwnerType1 = rawPartners.some((p) => p && Number(p.OwnerType) === 1);
+  const partnerSource = hasOwnerType1
+    ? rawPartners.filter((p) => p && Number(p.OwnerType) === 1)
+    : rawPartners;
+
+  const partnerMap = new Map();
+  const partners = [];
+  for (const p of partnerSource) {
+    if (!p || typeof p !== 'object') continue;
+    const partnerId = partnerToSafePositiveInt(p.Partner !== undefined ? p.Partner : p.PartnerId || p.Id);
+    if (!partnerId) continue;
+    const locationId = partnerToSafePositiveInt(p.LocationId);
+    const dedupeKey = `${locationId}:${partnerId}`;
+    if (partnerMap.has(dedupeKey)) continue;
+    const name = cleanEquipmentText(p.InfdivName || p.SubParentDesc || p.Code || `Đối tác #${partnerId}`);
+    const entry = {
+      partnerId,
+      locationId,
+      code: cleanEquipmentText(p.Code || ''),
+      name,
+      supporter: cleanEquipmentText(p.Supporter || ''),
+      orderBy: Number.isFinite(Number(p.OrderBy)) ? Number(p.OrderBy) : 9999,
+      isSo: Boolean(p.IsSO),
+    };
+    partnerMap.set(dedupeKey, entry);
+    partners.push(entry);
+    if (locationId && !locMap.has(locationId)) {
+      locMap.set(locationId, {
+        locationId,
+        name: `Khu vực #${locationId}`,
+        code: '',
+        parent: 0,
+      });
+    }
+  }
+  partners.sort((a, b) => a.orderBy - b.orderBy || a.name.localeCompare(b.name, 'vi'));
+
+  const rawBlocks = Array.isArray(partnerBlocksData && partnerBlocksData.Blocks)
+    ? partnerBlocksData.Blocks
+    : [];
+  const blockMap = new Map();
+  const blocks = [];
+  for (const b of rawBlocks) {
+    if (!b || typeof b !== 'object') continue;
+    const blockId = partnerToSafePositiveInt(b.Id !== undefined ? b.Id : b.BlockId);
+    const partnerId = partnerToSafePositiveInt(b.PartnerId);
+    if (!blockId) continue;
+    const dedupeKey = `${partnerId}:${blockId}`;
+    if (blockMap.has(dedupeKey)) continue;
+    const entry = {
+      blockId,
+      partnerId,
+      locationId: partnerToSafePositiveInt(b.LocationId),
+      name: cleanEquipmentText(b.SubName || b.BlockName || b.InfdivName || `Khối #${blockId}`),
+      deptId: partnerToSafePositiveInt(b.DeptId),
+    };
+    blockMap.set(dedupeKey, entry);
+    blocks.push(entry);
+  }
+  blocks.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+
+  const rawEmployees = Array.isArray(partnerBlocksData && partnerBlocksData.Employees)
+    ? partnerBlocksData.Employees
+    : [];
+  const fallbackEmployees = [];
+  for (const e of rawEmployees) {
+    if (!e || typeof e !== 'object') continue;
+    const insideAccount = cleanEquipmentText(e.InsideAccount || e.UserName || e.EmpAccount || '');
+    if (!insideAccount) continue;
+    fallbackEmployees.push({
+      insideAccount,
+      empCode: cleanEquipmentText(e.EmpCode || e.StaffCode || ''),
+      fullName: cleanEquipmentText(e.FullName || e.EmpName || e.Name || ''),
+      partnerId: partnerToSafePositiveInt(e.PartnerId),
+      blockId: partnerToSafePositiveInt(e.BlockId),
+    });
+  }
+
+  const locations = Array.from(locMap.values()).sort((a, b) => a.locationId - b.locationId);
+  return {
+    userInfo,
+    locations,
+    partners,
+    blocks,
+    fallbackEmployees,
+  };
+}
+
+/**
+ * Chọn Location / Partner / Block mặc định hợp lệ từ tùy chọn đã lưu hoặc ngữ cảnh đăng nhập.
+ */
+function resolvePartnerEquipDefaultScope(scope, savedPref = null) {
+  const safeScope = scope || { userInfo: {}, locations: [], partners: [], blocks: [] };
+  const locations = Array.isArray(safeScope.locations) ? safeScope.locations : [];
+  const partners = Array.isArray(safeScope.partners) ? safeScope.partners : [];
+  const blocks = Array.isArray(safeScope.blocks) ? safeScope.blocks : [];
+
+  const prefLocId = partnerToSafePositiveInt(savedPref && savedPref.locationId);
+  const userLocId = partnerToSafePositiveInt(safeScope.userInfo && safeScope.userInfo.locationId);
+  const hasLoc = (id) => id > 0 && locations.some((l) => l.locationId === id);
+
+  let locationId = 0;
+  if (hasLoc(prefLocId)) {
+    locationId = prefLocId;
+  } else if (hasLoc(userLocId)) {
+    locationId = userLocId;
+  } else {
+    const locWithPartners = locations.find((l) => partners.some((p) => p.locationId === l.locationId));
+    locationId = locWithPartners
+      ? locWithPartners.locationId
+      : locations[0]
+      ? locations[0].locationId
+      : 0;
+  }
+
+  const partnersForLoc = partners.filter((p) => !locationId || !p.locationId || p.locationId === locationId);
+  const availablePartners = partnersForLoc.length > 0 ? partnersForLoc : partners;
+
+  const prefPartnerId = partnerToSafePositiveInt(savedPref && savedPref.partnerId);
+  const partnerId = availablePartners.some((p) => p.partnerId === prefPartnerId)
+    ? prefPartnerId
+    : availablePartners[0]
+    ? availablePartners[0].partnerId
+    : 0;
+
+  const blocksForPartner = blocks.filter(
+    (b) => (!partnerId || b.partnerId === partnerId) && (!locationId || !b.locationId || b.locationId === locationId)
+  );
+  const availableBlocks =
+    blocksForPartner.length > 0
+      ? blocksForPartner
+      : blocks.filter((b) => !partnerId || b.partnerId === partnerId);
+
+  const prefBlockId = partnerToSafePositiveInt(savedPref && savedPref.blockId);
+  const blockId =
+    prefBlockId > 0 && availableBlocks.some((b) => b.blockId === prefBlockId) ? prefBlockId : 0;
+
+  const blockIds =
+    blockId > 0
+      ? [blockId]
+      : availableBlocks.map((b) => b.blockId).filter((id) => id > 0);
+
+  return {
+    locationId,
+    partnerId,
+    blockId,
+    availablePartners,
+    availableBlocks,
+    blockIds,
+  };
+}
+
+/**
+ * Chuẩn hóa danh sách KTV từ getEmployeeBacklogs (kèm làm giàu EmpCode từ Employees dự phòng).
+ */
+function normalizePartnerEquipRoster(backlogsData = {}, fallbackEmployees = []) {
+  const resources = Array.isArray(backlogsData && backlogsData.Resources) ? backlogsData.Resources : [];
+  const empLookup = new Map();
+  for (const e of Array.isArray(fallbackEmployees) ? fallbackEmployees : []) {
+    if (!e || !e.insideAccount) continue;
+    empLookup.set(e.insideAccount.toLowerCase(), e);
+  }
+
+  const dedupe = new Map();
+  for (const r of resources) {
+    if (!r || typeof r !== 'object') continue;
+    const insideAccount = cleanEquipmentText(r.InsideAccount || r.EmpAccount || r.UserName || '');
+    if (!insideAccount) continue;
+    const key = insideAccount.toLowerCase();
+    const extra = empLookup.get(key) || null;
+    const empCode = cleanEquipmentText(r.EmpCode || r.StaffCode || (extra && extra.empCode) || '');
+    const fullName = cleanEquipmentText(r.FullName || r.EmpName || (extra && extra.fullName) || '');
+    const statusRaw = cleanEquipmentText(r.Status || '').toUpperCase();
+    const status = statusRaw === 'ON' || statusRaw === 'OFF' ? statusRaw : statusRaw || 'ON';
+    const candidate = {
+      id: partnerToSafePositiveInt(r.Id),
+      insideAccount,
+      empCode,
+      fullName,
+      status,
+      positionDesc: cleanEquipmentText(r.PositionDesc || ''),
+      partnerId: partnerToSafePositiveInt(r.PartnerId),
+      blockId: partnerToSafePositiveInt(r.BlockId),
+      blockName: cleanEquipmentText(r.BlockName || ''),
+    };
+
+    const existing = dedupe.get(key);
+    if (!existing) {
+      dedupe.set(key, candidate);
+    } else {
+      const existingScore = (existing.status === 'ON' ? 2 : 0) + (existing.empCode ? 1 : 0);
+      const nextScore = (candidate.status === 'ON' ? 2 : 0) + (candidate.empCode ? 1 : 0);
+      if (nextScore > existingScore) {
+        dedupe.set(key, candidate);
+      }
+    }
+  }
+
+  return Array.from(dedupe.values()).sort((a, b) => {
+    const aOn = a.status === 'ON' ? 0 : 1;
+    const bOn = b.status === 'ON' ? 0 : 1;
+    if (aOn !== bOn) return aOn - bOn;
+    return a.insideAccount.localeCompare(b.insideAccount, 'vi');
+  });
+}
+
+/**
+ * Tìm KTV khớp trong roster Partner từ chuỗi tên/account ở NextGen hoặc người dùng nhập.
+ */
+function matchPartnerEquipStaff(roster = [], rawStaffText = '') {
+  const list = Array.isArray(roster) ? roster : [];
+  const clean = cleanEquipmentText(rawStaffText);
+  if (!clean || list.length === 0) return null;
+
+  const lower = clean.toLowerCase();
+  const exact = list.find((s) => s.insideAccount.toLowerCase() === lower);
+  if (exact) return exact;
+
+  const parenMatches = clean.match(/\(([^)]+)\)/g) || [];
+  for (const rawParen of parenMatches) {
+    const inner = cleanEquipmentText(rawParen.slice(1, -1)).toLowerCase();
+    const hit = list.find((s) => s.insideAccount.toLowerCase() === inner);
+    if (hit) return hit;
+  }
+
+  const tokens = clean.split(/[\s\-|/(),;:]+/).map((t) => t.trim().toLowerCase()).filter(Boolean);
+  for (const tok of tokens) {
+    const byAcc = list.find((s) => s.insideAccount.toLowerCase() === tok);
+    if (byAcc) return byAcc;
+  }
+
+  const byCode = list.find((s) => s.empCode && s.empCode.toLowerCase() === lower);
+  if (byCode) return byCode;
+
+  return (
+    list.find((s) => {
+      const acc = s.insideAccount.toLowerCase();
+      const name = (s.fullName || '').toLowerCase();
+      return acc.includes(lower) || lower.includes(acc) || (name && name.includes(lower));
+    }) || null
+  );
+}
+
+/**
+ * Phân loại Tình trạng thiết bị (Hàng mới / Hàng tái sử dụng / Khác).
+ */
+function classifyPartnerEquipCondition(statusDesc) {
+  const raw = cleanEquipmentText(statusDesc);
+  const folded = partnerEquipFoldText(raw);
+  if (!folded) return 'other';
+  if (/tai su dung|\btsd\b|thu hoi|reused|\bcu\b/.test(folded)) {
+    return 'reused';
+  }
+  if (/hang moi|\bmoi\b|\bnew\b/.test(folded)) {
+    return 'new';
+  }
+  return 'other';
+}
+
+/**
+ * Phân loại Tình trạng sử dụng (Khả dụng vs Đã sử dụng / Chờ hoàn ứng) theo đúng quy tắc Partner SPA.
+ */
+function classifyPartnerEquipUsage(statusUse, statusUseDesc) {
+  const hasExplicitNum =
+    statusUse !== null &&
+    statusUse !== undefined &&
+    statusUse !== '' &&
+    typeof statusUse !== 'boolean';
+  const parsed = hasExplicitNum ? Number(statusUse) : 0;
+  const useCode = Number.isFinite(parsed) ? parsed : 0;
+  const rawDesc = cleanEquipmentText(statusUseDesc);
+  const folded = partnerEquipFoldText(rawDesc);
+
+  const isUsedOrPending =
+    useCode === 1 ||
+    useCode > 0 ||
+    /da su dung|cho hoan|hoan ung/.test(folded);
+  const isAvailable = !isUsedOrPending;
+  const useLabel = rawDesc || (isUsedOrPending ? 'Đã sử dụng / Chờ hoàn ứng' : 'Khả dụng');
+
+  return {
+    useCode,
+    isAvailable,
+    isUsedOrPending,
+    useKey: isUsedOrPending ? 'used_pending' : 'available',
+    useLabel,
+  };
+}
+
+/**
+ * Ghép EquipmentMacs vào Equipments theo EquipmentId, sắp xếp IsMac giảm dần và tính tổng hợp.
+ */
+function normalizePartnerEmployeeEquipmentDebt(
+  rawData = {},
+  { empAccount = '', empCode = '', blockName = '' } = {}
+) {
+  const eqRaw = Array.isArray(rawData && rawData.Equipments) ? rawData.Equipments : [];
+  const macRaw = Array.isArray(rawData && rawData.EquipmentMacs) ? rawData.EquipmentMacs : [];
+
+  const macByEqId = new Map();
+  for (const m of macRaw) {
+    if (!m || typeof m !== 'object') continue;
+    const equipmentId = Number(m.EquipmentId || 0);
+    const mac = cleanEquipmentText(m.Mac || m.MAC || m.Serial || '');
+    const statusDescRaw = cleanEquipmentText(m.EquipmentStatusDesc || '');
+    const conditionKey = classifyPartnerEquipCondition(statusDescRaw);
+    const usage = classifyPartnerEquipUsage(m.EquipmentStatusUse, m.EquipmentStatusUseDesc);
+    const rawContract = cleanEquipmentText(m.Contract || '');
+    const contract = rawContract === '-' ? '' : rawContract;
+    const normMac = {
+      equipmentId,
+      mac: mac || '-',
+      statusDesc: statusDescRaw || '-',
+      conditionKey,
+      useCode: usage.useCode,
+      useDesc: usage.useLabel,
+      useKey: usage.useKey,
+      isAvailable: usage.isAvailable,
+      isUsedOrPending: usage.isUsedOrPending,
+      contract,
+      hasContract: Boolean(contract),
+      objId: Number(m.ObjId || 0) || 0,
+      typeId: Number(m.TypeId || 0) || 0,
+    };
+    if (!macByEqId.has(equipmentId)) {
+      macByEqId.set(equipmentId, []);
+    }
+    macByEqId.get(equipmentId).push(normMac);
+  }
+
+  const condOrder = { new: 0, reused: 1, other: 2 };
+  const sortMacList = (list) =>
+    list.sort((a, b) => {
+      const aUsed = a.isUsedOrPending ? 0 : 1;
+      const bUsed = b.isUsedOrPending ? 0 : 1;
+      if (aUsed !== bUsed) return aUsed - bUsed;
+      const cDiff = (condOrder[a.conditionKey] ?? 9) - (condOrder[b.conditionKey] ?? 9);
+      if (cDiff !== 0) return cDiff;
+      return a.mac.localeCompare(b.mac);
+    });
+
+  const seenEqIds = new Set();
+  const buildBucket = (baseEq, index) => {
+    const eqId = Number(baseEq.EquipmentId || 0);
+    const macs = sortMacList([...(macByEqId.get(eqId) || [])]);
+    seenEqIds.add(eqId);
+
+    const newCount = macs.filter((m) => m.conditionKey === 'new').length;
+    const reusedCount = macs.filter((m) => m.conditionKey === 'reused').length;
+    const otherConditionCount = macs.filter((m) => m.conditionKey === 'other').length;
+    const availableCount = macs.filter((m) => m.isAvailable).length;
+    const usedOrPendingCount = macs.filter((m) => m.isUsedOrPending).length;
+    const contractBoundCount = macs.filter((m) => m.hasContract).length;
+    const isMac = Number(baseEq.IsMac) === 1 || macs.length > 0;
+    const parsedQty = Number(baseEq.Quantity);
+    const quantity = Number.isFinite(parsedQty) ? parsedQty : macs.length;
+
+    return {
+      key: `${eqId || 'row'}_${index}`,
+      equipmentId: eqId,
+      equipmentName: cleanEquipmentText(baseEq.EquipmentName || baseEq.Name || `Thiết bị #${eqId || index + 1}`),
+      unitName: cleanEquipmentText(baseEq.UnitName || ''),
+      quantity,
+      type: Number(baseEq.Type || 0) || 0,
+      isMac,
+      macs,
+      newCount,
+      reusedCount,
+      otherConditionCount,
+      availableCount,
+      usedOrPendingCount,
+      contractBoundCount,
+    };
+  };
+
+  const items = eqRaw
+    .filter((e) => e && typeof e === 'object')
+    .map((e, idx) => buildBucket(e, idx));
+
+  let extraIdx = items.length;
+  for (const [eqId, orphanMacs] of macByEqId.entries()) {
+    if (seenEqIds.has(eqId) || orphanMacs.length === 0) continue;
+    items.push(
+      buildBucket(
+        {
+          EquipmentId: eqId,
+          EquipmentName: `Thiết bị #${eqId}`,
+          UnitName: 'Chiếc',
+          Quantity: orphanMacs.length,
+          IsMac: 1,
+        },
+        extraIdx++
+      )
+    );
+  }
+
+  // Partner SPA sap xep IsMac giam dan (thiet bi co MAC len truoc)
+  items.sort((a, b) => {
+    const aMac = a.isMac ? 1 : 0;
+    const bMac = b.isMac ? 1 : 0;
+    if (aMac !== bMac) return bMac - aMac;
+    return 0;
+  });
+
+  const summary = {
+    totalEquipments: items.length,
+    macEquipmentCount: items.filter((i) => i.isMac).length,
+    nonMacEquipmentCount: items.filter((i) => !i.isMac).length,
+    totalQuantity: items.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0),
+    totalMacs: items.reduce((sum, i) => sum + i.macs.length, 0),
+    newCount: items.reduce((sum, i) => sum + i.newCount, 0),
+    reusedCount: items.reduce((sum, i) => sum + i.reusedCount, 0),
+    otherConditionCount: items.reduce((sum, i) => sum + i.otherConditionCount, 0),
+    availableCount: items.reduce((sum, i) => sum + i.availableCount, 0),
+    usedOrPendingCount: items.reduce((sum, i) => sum + i.usedOrPendingCount, 0),
+    contractBoundCount: items.reduce((sum, i) => sum + i.contractBoundCount, 0),
+  };
+
+  return {
+    empAccount: cleanEquipmentText(empAccount),
+    empCode: cleanEquipmentText(empCode),
+    blockName: cleanEquipmentText(blockName),
+    items,
+    summary,
+  };
+}
+
+/**
+ * Lọc danh sách vật tư tạm ứng KTV theo tab tình trạng và từ khóa (tên VT / MAC / Mã HĐ).
+ */
+function filterPartnerEmployeeEquipmentDebt(
+  normalized,
+  { conditionFilter = 'all', search = '' } = {}
+) {
+  const sourceItems = normalized && Array.isArray(normalized.items) ? normalized.items : [];
+  const activeFilter = conditionFilter || 'all';
+  const q = partnerEquipFoldText(search);
+
+  const macMatchesCondition = (m) => {
+    if (activeFilter === 'new') return m.conditionKey === 'new';
+    if (activeFilter === 'reused') return m.conditionKey === 'reused';
+    if (activeFilter === 'available') return m.isAvailable;
+    if (activeFilter === 'used_pending') return m.isUsedOrPending;
+    return true;
+  };
+
+  const macMatchesQuery = (m) => {
+    if (!q) return true;
+    return (
+      partnerEquipFoldText(m.mac).includes(q) ||
+      partnerEquipFoldText(m.contract).includes(q) ||
+      partnerEquipFoldText(m.statusDesc).includes(q) ||
+      partnerEquipFoldText(m.useDesc).includes(q)
+    );
+  };
+
+  const filteredItems = [];
+  let matchedMacs = 0;
+
+  for (const item of sourceItems) {
+    const nameMatches = !q || partnerEquipFoldText(item.equipmentName).includes(q);
+    if (item.isMac || item.macs.length > 0) {
+      const macs = item.macs.filter(
+        (m) => macMatchesCondition(m) && (nameMatches || macMatchesQuery(m))
+      );
+      if (macs.length > 0 || (activeFilter === 'all' && nameMatches && item.macs.length === 0)) {
+        matchedMacs += macs.length;
+        filteredItems.push({
+          ...item,
+          filteredMacs: macs,
+          autoExpand: Boolean((q && !nameMatches && macs.length > 0) || activeFilter !== 'all'),
+        });
+      }
+    } else if (activeFilter === 'all' && nameMatches) {
+      filteredItems.push({
+        ...item,
+        filteredMacs: [],
+        autoExpand: false,
+      });
+    }
+  }
+
+  return {
+    items: filteredItems,
+    matchedEquipments: filteredItems.length,
+    matchedMacs,
+  };
+}
+
+/**
+ * Tạo nội dung tóm tắt Vật tư tạm ứng KTV sẵn sàng dán Zalo.
+ */
+function formatPartnerEmployeeDebtClipboardText(
+  normalized,
+  filterResult = null,
+  { filterLabel = '' } = {}
+) {
+  if (!normalized || !normalized.empAccount) return '';
+  const s = normalized.summary || {};
+  const list =
+    filterResult && Array.isArray(filterResult.items)
+      ? filterResult.items
+      : Array.isArray(normalized.items)
+      ? normalized.items.map((i) => ({ ...i, filteredMacs: i.macs }))
+      : [];
+
+  const headerParts = [normalized.empAccount];
+  if (normalized.empCode) headerParts.push(`(${normalized.empCode})`);
+  if (normalized.blockName) headerParts.push(`- ${normalized.blockName}`);
+
+  const lines = [
+    `[VẬT TƯ TẠM ỨNG KTV] ${headerParts.join(' ')}`,
+    `Tổng hợp MAC: Mới ${s.newCount || 0} | TSD ${s.reusedCount || 0} | Khả dụng ${s.availableCount || 0} | Chờ hoàn ứng ${s.usedOrPendingCount || 0}`,
+  ];
+  if (filterLabel && filterLabel !== 'Tất cả') {
+    lines.push(`Bộ lọc đang xem: ${filterLabel}`);
+  }
+  if (list.length === 0) {
+    lines.push('(Không có vật tư khớp bộ lọc)');
+    return lines.join('\n');
+  }
+
+  lines.push('');
+  for (const item of list) {
+    const unit = item.unitName ? ` ${item.unitName}` : '';
+    lines.push(`• ${item.equipmentName}: ${item.quantity}${unit}`);
+    const macs = Array.isArray(item.filteredMacs) ? item.filteredMacs : item.macs || [];
+    for (const m of macs) {
+      const contractPart = m.hasContract ? ` | HĐ: ${m.contract}` : '';
+      lines.push(`  - ${m.mac} | ${m.statusDesc} | ${m.useDesc}${contractPart}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Dữ liệu mẫu mô phỏng Partner (100% phi thực tế, 0 PII).
+ */
+function buildDemoPartnerEquipScope() {
+  return normalizePartnerEquipScope(
+    {
+      Info: {
+        UserName: 'ktv.mau01',
+        UserNameID: 90001,
+        LocationId: 80,
+        StaffId: '009001',
+        SubParentDesc: 'Khối Demo A',
+      },
+      Permissions: {
+        Locations: [
+          { LocationId: 80, LocationNameVn: 'Khu vực Mẫu 01', Code: 'KV01' },
+          { LocationId: 81, LocationNameVn: 'Khu vực Mẫu 02', Code: 'KV02' },
+        ],
+      },
+    },
+    {
+      Partners: [
+        { LocationId: 80, Partner: 501, OwnerType: 1, InfdivName: 'Đối tác Kỹ thuật Mẫu', Code: 'DT501', OrderBy: 1 },
+        { LocationId: 81, Partner: 502, OwnerType: 1, InfdivName: 'Đối tác Khu vực Mẫu 02', Code: 'DT502', OrderBy: 2 },
+      ],
+      Blocks: [
+        { Id: 901, PartnerId: 501, LocationId: 80, SubName: 'Khối Demo A', DeptId: 10 },
+        { Id: 902, PartnerId: 501, LocationId: 80, SubName: 'Khối Demo B', DeptId: 11 },
+        { Id: 903, PartnerId: 502, LocationId: 81, SubName: 'Khối Demo C', DeptId: 12 },
+      ],
+    }
+  );
+}
+function buildDemoPartnerEquipRoster(blockIds = []) {
+  const all = normalizePartnerEquipRoster({
+    Resources: [
+      { Id: 1, InsideAccount: 'ktv.mau01', EmpCode: '009001', Status: 'ON', PositionDesc: 'KTV Triển khai', PartnerId: 501, BlockId: 901, BlockName: 'Khối Demo A' },
+      { Id: 2, InsideAccount: 'ktv.mau02', EmpCode: '009002', Status: 'ON', PositionDesc: 'KTV Bảo trì', PartnerId: 501, BlockId: 901, BlockName: 'Khối Demo A' },
+      { Id: 3, InsideAccount: 'ktv.mau03', EmpCode: '009003', Status: 'OFF', PositionDesc: 'KTV Cơ hữu', PartnerId: 501, BlockId: 902, BlockName: 'Khối Demo B' },
+      { Id: 4, InsideAccount: 'ktv.mau04', EmpCode: '009004', Status: 'ON', PositionDesc: 'KTV Khu vực', PartnerId: 502, BlockId: 903, BlockName: 'Khối Demo C' },
+    ],
+  });
+  const filterIds = Array.isArray(blockIds) ? blockIds.map(Number).filter((n) => n > 0) : [];
+  if (filterIds.length === 0) return all;
+  return all.filter((r) => filterIds.includes(r.blockId));
+}
+function buildDemoPartnerEmployeeEquipmentDebt(empAccount = 'ktv.mau01') {
+  const key = cleanEquipmentText(empAccount).toLowerCase();
+  if (key === 'ktv.mau02') {
+    return {
+      Equipments: [
+        { EquipmentId: 201, EquipmentName: 'Access Point AX3000CV2 (Mẫu)', UnitName: 'Chiếc', Quantity: 2, Type: 1, IsMac: 1 },
+        { EquipmentId: 202, EquipmentName: 'FCAM-IQ 4S (Mẫu)', UnitName: 'Chiếc', Quantity: 1, Type: 1, IsMac: 1 },
+        { EquipmentId: 203, EquipmentName: 'Dây thuê bao quang 1core (Mẫu)', UnitName: 'Mét', Quantity: 200, Type: 2, IsMac: 0 },
+      ],
+      EquipmentMacs: [
+        { EquipmentId: 201, Mac: '00AA22CC1101', EquipmentStatusDesc: 'Hàng tái sử dụng', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+        { EquipmentId: 201, Mac: '00AA22CC1102', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+        { EquipmentId: 202, Mac: '00AA22DD9901', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 1, EquipmentStatusUseDesc: 'Đã sử dụng - Chờ hoàn ứng', Contract: 'SGN789012' },
+      ],
+    };
+  }
+  if (key === 'ktv.mau03') {
+    return { Equipments: [], EquipmentMacs: [] };
+  }
+  return {
+    Equipments: [
+      { EquipmentId: 101, EquipmentName: 'Mesh Router AX3000H (Mẫu)', UnitName: 'Chiếc', Quantity: 3, Type: 1, IsMac: 1 },
+      { EquipmentId: 102, EquipmentName: 'ONT Wifi 6 AX3000GZ (Mẫu)', UnitName: 'Chiếc', Quantity: 2, Type: 1, IsMac: 1 },
+      { EquipmentId: 103, EquipmentName: 'FPT Play Box T650 (Mẫu)', UnitName: 'Chiếc', Quantity: 1, Type: 1, IsMac: 1 },
+      { EquipmentId: 104, EquipmentName: 'Dây thuê bao quang FTTH 1core (Mẫu)', UnitName: 'Mét', Quantity: 150, Type: 2, IsMac: 0 },
+      { EquipmentId: 105, EquipmentName: 'Đầu nối nhanh Fast Connector (Mẫu)', UnitName: 'Cái', Quantity: 12, Type: 2, IsMac: 0 },
+    ],
+    EquipmentMacs: [
+      { EquipmentId: 101, Mac: '00AA11BB2201', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+      { EquipmentId: 101, Mac: '00AA11BB2202', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+      { EquipmentId: 101, Mac: '00AA11BB2203', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 1, EquipmentStatusUseDesc: 'Đã sử dụng - Chờ hoàn ứng', Contract: 'SGN123456' },
+      { EquipmentId: 102, Mac: '00AA11BB3301', EquipmentStatusDesc: 'Hàng tái sử dụng', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+      { EquipmentId: 102, Mac: '00AA11BB3302', EquipmentStatusDesc: 'Hàng tái sử dụng', EquipmentStatusUse: 1, EquipmentStatusUseDesc: 'Đã sử dụng - Chờ hoàn ứng', Contract: 'SGN654321' },
+      { EquipmentId: 103, Mac: '00AA11BB4401', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+    ],
+  };
+}
+
+/**
+ * Đọc phạm vi Khu vực / Đối tác / Khối từ Partner Portal (chỉ đọc).
+ */
+async function fetchPartnerEquipScope({ forceDemo = false } = {}) {
+  if (!isUserscriptEnv() || forceDemo) {
+    return {
+      status: 'ok',
+      mode: 'demo',
+      scope: buildDemoPartnerEquipScope(),
+    };
+  }
+
+  const userRes = await warmupAndRetryPartnerEquipJson(PARTNER_EQUIP_ENDPOINTS.getUserInfo, null);
+  const userEnv = evaluatePartnerEquipEnvelope(
+    userRes,
+    'Không đọc được thông tin tài khoản Partner Portal.'
+  );
+  if (!userEnv.ok) {
+    return {
+      status: userEnv.status,
+      mode: 'live',
+      message: userEnv.message,
+      loginUrl: userEnv.loginUrl,
+    };
+  }
+
+  const pbRes = await warmupAndRetryPartnerEquipJson(
+    PARTNER_EQUIP_ENDPOINTS.getPartnersBlocksByLocation,
+    null
+  );
+  const pbEnv = evaluatePartnerEquipEnvelope(
+    pbRes,
+    'Không đọc được danh sách Đối tác / Khối trên Partner Portal.'
+  );
+  if (!pbEnv.ok) {
+    return {
+      status: pbEnv.status,
+      mode: 'live',
+      message: pbEnv.message,
+      loginUrl: pbEnv.loginUrl,
+    };
+  }
+
+  return {
+    status: 'ok',
+    mode: 'live',
+    scope: normalizePartnerEquipScope(userEnv.data, pbEnv.data),
+  };
+}
+
+/**
+ * Đọc danh sách KTV theo Khu vực / Đối tác / Khối từ getEmployeeBacklogs (chỉ đọc).
+ */
+async function fetchPartnerEquipRoster({
+  locationId,
+  partnerId,
+  blockIds = [],
+  fallbackEmployees = [],
+  forceDemo = false,
+} = {}) {
+  const cleanLoc = partnerToSafePositiveInt(locationId);
+  const cleanPartner = partnerToSafePositiveInt(partnerId);
+  const cleanBlocks = (Array.isArray(blockIds) ? blockIds : [])
+    .map((id) => partnerToSafePositiveInt(id))
+    .filter((id) => id > 0);
+
+  if (!isUserscriptEnv() || forceDemo) {
+    return {
+      status: 'ok',
+      mode: 'demo',
+      roster: buildDemoPartnerEquipRoster(cleanBlocks),
+    };
+  }
+
+  if (!cleanLoc || !cleanPartner) {
+    return {
+      status: 'error',
+      mode: 'live',
+      message: 'Thiếu Khu vực hoặc Đối tác hợp lệ để tải danh sách KTV Partner.',
+    };
+  }
+
+  const res = await warmupAndRetryPartnerEquipJson(PARTNER_EQUIP_ENDPOINTS.getEmployeeBacklogs, {
+    LocationId: cleanLoc,
+    PartnerId: cleanPartner,
+    BlockIds: cleanBlocks,
+  });
+  const env = evaluatePartnerEquipEnvelope(
+    res,
+    'Không tải được danh sách KTV từ Partner Portal.'
+  );
+  if (!env.ok) {
+    return {
+      status: env.status,
+      mode: 'live',
+      message: env.message,
+      loginUrl: env.loginUrl,
+    };
+  }
+
+  return {
+    status: 'ok',
+    mode: 'live',
+    roster: normalizePartnerEquipRoster(env.data, fallbackEmployees),
+  };
+}
+
+/**
+ * Đọc chi tiết vật tư tạm ứng + từng MAC của 1 KTV từ getEmployeeEquipmentDebt (100% chỉ đọc).
+ */
+async function fetchPartnerEmployeeEquipmentDebt({
+  empAccount,
+  empCode = '',
+  blockName = '',
+  forceDemo = false,
+} = {}) {
+  const cleanAccount = cleanEquipmentText(empAccount);
+  const cleanEmpCode = cleanEquipmentText(empCode);
+  const cleanBlock = cleanEquipmentText(blockName);
+
+  if (!cleanAccount) {
+    return {
+      status: 'validation_error',
+      message: 'Vui lòng chọn hoặc nhập tài khoản KTV cần kiểm tra vật tư tạm ứng.',
+    };
+  }
+
+  if (!isUserscriptEnv() || forceDemo) {
+    const rawDemo = buildDemoPartnerEmployeeEquipmentDebt(cleanAccount);
+    return {
+      status: 'ok',
+      mode: 'demo',
+      data: normalizePartnerEmployeeEquipmentDebt(rawDemo, {
+        empAccount: cleanAccount,
+        empCode: cleanEmpCode || '009001',
+        blockName: cleanBlock || 'Khối Demo A',
+      }),
+    };
+  }
+
+  const res = await warmupAndRetryPartnerEquipJson(
+    PARTNER_EQUIP_ENDPOINTS.getEmployeeEquipmentDebt,
+    {
+      EmpAccount: cleanAccount,
+      EmpCode: cleanEmpCode,
+    }
+  );
+  const env = evaluatePartnerEquipEnvelope(
+    res,
+    `Không đọc được vật tư tạm ứng của ${cleanAccount} trên Partner Portal.`,
+    { requirePositiveFlag: true, requireData: true }
+  );
+  if (!env.ok) {
+    return {
+      status: env.status,
+      mode: 'live',
+      message: env.message,
+      loginUrl: env.loginUrl,
+    };
+  }
+
+  return {
+    status: 'ok',
+    mode: 'live',
+    data: normalizePartnerEmployeeEquipmentDebt(env.data, {
+      empAccount: cleanAccount,
+      empCode: cleanEmpCode,
+      blockName: cleanBlock,
+    }),
+  };
+}
+
 // --- adapters/radius.js ---
 /**
  * Adapter nghiep vu cho Radius Portal (radius-portal.fpt.net / radius-apigateway.fpt.net).
@@ -26208,6 +27282,32 @@ function mountRemoteInside({
     equipDebtSelectedKey: '',
     equipDebtSort: 'qty_desc',
     equipDebtSelectedStaff: '',
+    partnerEquipScopeLoading: false,
+    partnerEquipScopeError: '',
+    partnerEquipScopeStatus: '',
+    partnerEquipScope: null,
+    partnerEquipScopeOpen: false,
+    partnerEquipLocationId: 0,
+    partnerEquipPartnerId: 0,
+    partnerEquipBlockId: 0,
+    partnerEquipRosterLoading: false,
+    partnerEquipRosterError: '',
+    partnerEquipRoster: [],
+    partnerEquipStaffSearch: '',
+    partnerEquipSelectedAccount: '',
+    partnerEquipSelectedEmpCode: '',
+    partnerEquipSelectedBlockName: '',
+    partnerEquipDebtLoading: false,
+    partnerEquipDebtError: '',
+    partnerEquipDebtStatus: '',
+    partnerEquipDebtMode: '',
+    partnerEquipDebtLoginUrl: '',
+    partnerEquipDebtData: null,
+    partnerEquipConditionFilter: 'all',
+    partnerEquipItemSearch: '',
+    partnerEquipExpandedIds: {},
+    partnerEquipNotice: '',
+    partnerEquipNoticeTone: 'info',
     radiusLoading: false,
     radiusError: '',
     radiusLoginUrl: '',
@@ -26242,6 +27342,9 @@ function mountRemoteInside({
   let ticketOpSeq = 0;
   let activeDeployOpToken = 0;
   let activeMaintOpToken = 0;
+  let partnerEquipScopeSeq = 0;
+  let partnerEquipRosterSeq = 0;
+  let partnerEquipDebtSeq = 0;
   let maintUrgentComposerRenderSeq = 0;
   let maintDemarcationComposerRenderSeq = 0;
   let maintAppointmentComposerRenderSeq = 0;
@@ -27005,6 +28108,38 @@ function mountRemoteInside({
     state.equipDebtSelectedStaff = '';
   }
 
+  function resetPartnerEquipModalState() {
+    partnerEquipScopeSeq += 1;
+    partnerEquipRosterSeq += 1;
+    partnerEquipDebtSeq += 1;
+    state.partnerEquipScopeLoading = false;
+    state.partnerEquipScopeError = '';
+    state.partnerEquipScopeStatus = '';
+    state.partnerEquipScope = null;
+    state.partnerEquipScopeOpen = false;
+    state.partnerEquipLocationId = 0;
+    state.partnerEquipPartnerId = 0;
+    state.partnerEquipBlockId = 0;
+    state.partnerEquipRosterLoading = false;
+    state.partnerEquipRosterError = '';
+    state.partnerEquipRoster = [];
+    state.partnerEquipStaffSearch = '';
+    state.partnerEquipSelectedAccount = '';
+    state.partnerEquipSelectedEmpCode = '';
+    state.partnerEquipSelectedBlockName = '';
+    state.partnerEquipDebtLoading = false;
+    state.partnerEquipDebtError = '';
+    state.partnerEquipDebtStatus = '';
+    state.partnerEquipDebtMode = '';
+    state.partnerEquipDebtLoginUrl = '';
+    state.partnerEquipDebtData = null;
+    state.partnerEquipConditionFilter = 'all';
+    state.partnerEquipItemSearch = '';
+    state.partnerEquipExpandedIds = {};
+    state.partnerEquipNotice = '';
+    state.partnerEquipNoticeTone = 'info';
+  }
+
   function resetRadiusModalState() {
     state.radiusLoading = false;
     state.radiusError = '';
@@ -27182,6 +28317,7 @@ function mountRemoteInside({
     }
     resetRecallModalState();
     resetEquipDebtModalState();
+    resetPartnerEquipModalState();
     resetRadiusModalState();
   }
 
@@ -33112,6 +34248,272 @@ function mountRemoteInside({
     renderConfirm();
   }
 
+  function buildDefaultPartnerExpandedMap(debt) {
+    const expanded = {};
+    let firstMacKey = '';
+    for (const item of (debt && debt.items) || []) {
+      if (!firstMacKey && item.isMac && item.macs.length > 0) {
+        firstMacKey = item.key;
+      }
+      if (item.usedOrPendingCount > 0) {
+        expanded[item.key] = true;
+      }
+    }
+    if (firstMacKey) {
+      expanded[firstMacKey] = true;
+    }
+    return expanded;
+  }
+
+  function openPartnerEquipFromContext(staffHint = '') {
+    const partnerAct = PORTALS.recall.actions.find((a) => a.id === 'partner_equipment_debt');
+    if (!partnerAct) return;
+    resetConfirmState();
+    state.activePortalId = 'recall';
+    state.confirmAction = partnerAct;
+    render();
+    loadPartnerEquipDebtModal({ preselectAccount: staffHint });
+  }
+
+  async function loadPartnerSelectedKtvDebt({
+    empAccount,
+    empCode = '',
+    blockName = '',
+  } = {}) {
+    const cleanAccount = String(empAccount || '').trim();
+    if (!cleanAccount) {
+      state.partnerEquipDebtLoading = false;
+      state.partnerEquipDebtData = null;
+      state.partnerEquipDebtStatus = '';
+      renderConfirm();
+      return;
+    }
+
+    const reqSeq = ++partnerEquipDebtSeq;
+    state.partnerEquipSelectedAccount = cleanAccount;
+    state.partnerEquipSelectedEmpCode = String(empCode || '').trim();
+    state.partnerEquipSelectedBlockName = String(blockName || '').trim();
+    state.partnerEquipDebtLoading = true;
+    state.partnerEquipDebtError = '';
+    state.partnerEquipDebtLoginUrl = '';
+    renderConfirm();
+
+    try {
+      const res = await fetchPartnerEmployeeEquipmentDebt({
+        empAccount: cleanAccount,
+        empCode: state.partnerEquipSelectedEmpCode,
+        blockName: state.partnerEquipSelectedBlockName,
+      });
+      if (
+        reqSeq !== partnerEquipDebtSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+
+      state.partnerEquipDebtLoading = false;
+      state.partnerEquipDebtStatus = res.status || 'error';
+      state.partnerEquipDebtMode = res.mode || state.partnerEquipDebtMode || '';
+      state.partnerEquipDebtLoginUrl = res.loginUrl || '';
+
+      if (res.status === 'ok' && res.data) {
+        state.partnerEquipDebtData = res.data;
+        state.partnerEquipDebtError = '';
+        state.partnerEquipExpandedIds = buildDefaultPartnerExpandedMap(res.data);
+        const s = res.data.summary || {};
+        addLog(
+          'Vật tư',
+          `Tạm ứng KTV ${res.data.empAccount}`,
+          `${s.totalMacs || 0} MAC (Mới ${s.newCount || 0} • TSD ${s.reusedCount || 0} • Chờ HƯ ${s.usedOrPendingCount || 0})`,
+          'ok'
+        );
+      } else {
+        state.partnerEquipDebtData = null;
+        state.partnerEquipDebtError =
+          res.message || `Không đọc được vật tư tạm ứng của ${cleanAccount}.`;
+      }
+    } catch (err) {
+      if (
+        reqSeq !== partnerEquipDebtSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+      state.partnerEquipDebtLoading = false;
+      state.partnerEquipDebtStatus = 'error';
+      state.partnerEquipDebtData = null;
+      state.partnerEquipDebtError =
+        err && err.message ? err.message : 'Lỗi đọc vật tư tạm ứng KTV.';
+    }
+    renderConfirm();
+  }
+
+  async function loadPartnerEquipRosterAndDebt({ preselectAccount = '' } = {}) {
+    const scope = state.partnerEquipScope;
+    if (!scope) return;
+
+    const reqSeq = ++partnerEquipRosterSeq;
+    const resolved = resolvePartnerEquipDefaultScope(scope, {
+      locationId: state.partnerEquipLocationId,
+      partnerId: state.partnerEquipPartnerId,
+      blockId: state.partnerEquipBlockId,
+    });
+    state.partnerEquipLocationId = resolved.locationId;
+    state.partnerEquipPartnerId = resolved.partnerId;
+    state.partnerEquipBlockId = resolved.blockId;
+
+    state.partnerEquipRosterLoading = true;
+    state.partnerEquipRosterError = '';
+    state.partnerEquipNotice = '';
+    state.partnerEquipDebtData = null;
+    state.partnerEquipDebtError = '';
+    state.partnerEquipDebtStatus = '';
+    renderConfirm();
+
+    try {
+      const res = await fetchPartnerEquipRoster({
+        locationId: resolved.locationId,
+        partnerId: resolved.partnerId,
+        blockIds: resolved.blockIds,
+        fallbackEmployees: scope.fallbackEmployees || [],
+      });
+      if (
+        reqSeq !== partnerEquipRosterSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+
+      state.partnerEquipRosterLoading = false;
+      if (res.status !== 'ok') {
+        state.partnerEquipRoster = [];
+        state.partnerEquipRosterError =
+          res.message || 'Không tải được danh sách KTV từ Partner Portal.';
+        state.partnerEquipDebtStatus = res.status || 'error';
+        state.partnerEquipDebtLoginUrl = res.loginUrl || '';
+        renderConfirm();
+        return;
+      }
+
+      const roster = Array.isArray(res.roster) ? res.roster : [];
+      state.partnerEquipRoster = roster;
+      state.partnerEquipDebtMode = res.mode || state.partnerEquipDebtMode || '';
+
+      let picked = null;
+      const hint = String(preselectAccount || '').trim();
+      if (hint) {
+        picked = matchPartnerEquipStaff(roster, hint);
+        if (!picked) {
+          state.partnerEquipStaffSearch = hint;
+          state.partnerEquipNotice = `Chưa thấy "${hint}" trong khối đang chọn — thử đổi Khối hoặc bấm Tra trực tiếp bên dưới.`;
+          state.partnerEquipNoticeTone = 'warn';
+        }
+      }
+
+      if (!picked && state.partnerEquipSelectedAccount) {
+        picked =
+          roster.find(
+            (r) =>
+              r.insideAccount.toLowerCase() === state.partnerEquipSelectedAccount.toLowerCase()
+          ) || null;
+      }
+      if (!picked && scope.userInfo && scope.userInfo.userName) {
+        picked = matchPartnerEquipStaff(roster, scope.userInfo.userName);
+      }
+      if (!picked && roster.length > 0) {
+        picked = roster[0];
+      }
+
+      if (picked) {
+        await loadPartnerSelectedKtvDebt({
+          empAccount: picked.insideAccount,
+          empCode: picked.empCode,
+          blockName: picked.blockName,
+        });
+        return;
+      }
+    } catch (err) {
+      if (
+        reqSeq !== partnerEquipRosterSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+      state.partnerEquipRosterLoading = false;
+      state.partnerEquipRoster = [];
+      state.partnerEquipRosterError =
+        err && err.message ? err.message : 'Lỗi tải danh sách KTV Partner.';
+    }
+    renderConfirm();
+  }
+
+  async function loadPartnerEquipDebtModal({ preselectAccount = '', forceRefresh = false } = {}) {
+    if (state.partnerEquipScope && !forceRefresh) {
+      await loadPartnerEquipRosterAndDebt({ preselectAccount });
+      return;
+    }
+
+    const reqSeq = ++partnerEquipScopeSeq;
+    state.partnerEquipScopeLoading = true;
+    state.partnerEquipScopeError = '';
+    state.partnerEquipScopeStatus = '';
+    state.partnerEquipNotice = '';
+    state.partnerEquipDebtError = '';
+    state.partnerEquipDebtStatus = '';
+    renderConfirm();
+
+    try {
+      const res = await fetchPartnerEquipScope();
+      if (
+        reqSeq !== partnerEquipScopeSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+
+      state.partnerEquipScopeLoading = false;
+      state.partnerEquipScopeStatus = res.status || 'error';
+      state.partnerEquipDebtMode = res.mode || '';
+      state.partnerEquipDebtLoginUrl = res.loginUrl || '';
+
+      if (res.status !== 'ok' || !res.scope) {
+        state.partnerEquipScope = null;
+        state.partnerEquipScopeError =
+          res.message || 'Không kết nối được Partner Portal để đọc phạm vi KTV.';
+        state.partnerEquipDebtStatus = res.status || 'error';
+        renderConfirm();
+        return;
+      }
+
+      const savedPref = getPartnerEquipScopePref();
+      const resolved = resolvePartnerEquipDefaultScope(res.scope, savedPref);
+      state.partnerEquipScope = res.scope;
+      state.partnerEquipLocationId = resolved.locationId;
+      state.partnerEquipPartnerId = resolved.partnerId;
+      state.partnerEquipBlockId = resolved.blockId;
+      await loadPartnerEquipRosterAndDebt({ preselectAccount });
+      return;
+    } catch (err) {
+      if (
+        reqSeq !== partnerEquipScopeSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+      state.partnerEquipScopeLoading = false;
+      state.partnerEquipScopeStatus = 'error';
+      state.partnerEquipScopeError =
+        err && err.message ? err.message : 'Lỗi tải phạm vi Partner Portal.';
+    }
+    renderConfirm();
+  }
+
   function applyRadiusRecordToDraft(record, actionId) {
     state.radiusRecord = record;
     let nextNatStatus = record.statusNAT || '1';
@@ -33331,6 +34733,8 @@ function mountRemoteInside({
         loadPortAssignModal(state.contractInput);
       } else if (state.activePortalId === 'recall' && action.id === 'manage_recall') {
         loadRecallModal(state.contractInput, { clearNotice: true });
+      } else if (state.activePortalId === 'recall' && action.id === 'partner_equipment_debt') {
+        loadPartnerEquipDebtModal();
       } else if (state.activePortalId === 'recall' && action.id === 'equipment_debt') {
         loadEquipmentDebtModal();
       } else if (
@@ -35831,6 +37235,7 @@ function mountRemoteInside({
     const isPortRelease = portal.id === 'port' && act.id === 'release_port';
     const isPortAssign = portal.id === 'port' && act.id === 'assign_port';
     const isRecallManage = portal.id === 'recall' && act.id === 'manage_recall';
+    const isPartnerEquipDebt = portal.id === 'recall' && act.id === 'partner_equipment_debt';
     const isEquipmentDebt = portal.id === 'recall' && act.id === 'equipment_debt';
     const isRadiusEdit =
       portal.id === 'radius' &&
@@ -35858,6 +37263,8 @@ function mountRemoteInside({
             ? 'CheckList ByPass'
             : isRecallManage
             ? 'Phiếu thu hồi vật tư'
+            : isPartnerEquipDebt
+            ? 'Vật tư tạm ứng KTV (Partner)'
             : isEquipmentDebt
             ? 'Tồn nợ vật tư theo KTV'
             : isRadiusEdit
@@ -35874,7 +37281,8 @@ function mountRemoteInside({
           },
         }),
       ]),
-      isEquipmentDebt && state.equipDebtStatus === 'ok'
+      (isEquipmentDebt && state.equipDebtStatus === 'ok') ||
+      (isPartnerEquipDebt && state.partnerEquipDebtStatus === 'ok')
         ? null
         : el('p', {
             className: 'ri-sheet-sub',
@@ -35886,13 +37294,15 @@ function mountRemoteInside({
               ? 'Xem phiếu bảo trì, mở Chuyển Cloud (Partner), gửi ghi chú, lưu thông tin đại diện/cơ bản & đổi phiếu cuối (lưu vật tư/lỗi và đóng/trả phiếu đang tạm khóa).'
               : isRecallManage
               ? 'Xem danh sách vật tư, thêm thiết bị / TB phụ, bấm sửa trực tiếp, tạo phiếu mới (+) và gửi ghi chú.'
+              : isPartnerEquipDebt
+              ? 'Đọc danh sách vật tư tạm ứng KTV trên Partner (Hàng mới, Hàng tái sử dụng, Khả dụng / Chờ hoàn ứng, MAC & Hợp đồng).'
               : isEquipmentDebt
               ? 'Đọc trực tiếp bảng Tồn công nợ theo NV và lọc bỏ KTV tồn = 0.'
               : act.confirmNote || `Thao tác sẽ được gửi lên ${portal.fullName}.`,
           }),
     ].filter(Boolean);
 
-    if (contractId && !isEquipmentDebt) {
+    if (contractId && !isEquipmentDebt && !isPartnerEquipDebt) {
       sheetParts.push(
         el('div', { className: 'ri-confirm-contract' }, [
           el('span', {
@@ -35923,6 +37333,7 @@ function mountRemoteInside({
         isInsideDeploy ||
         isInsideMaint ||
         isRecallManage ||
+        isPartnerEquipDebt ||
         isEquipmentDebt
           ? 'Đóng'
           : 'Hủy',
@@ -42864,6 +44275,12 @@ function mountRemoteInside({
               el('button', {
                 type: 'button',
                 className: 'ri-secondary-btn',
+                text: 'Xem Vật tư tạm ứng (Partner)',
+                onClick: () => openPartnerEquipFromContext(''),
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
                 text: 'Thử lại',
                 onClick: () => loadEquipmentDebtModal(),
               }),
@@ -42887,6 +44304,12 @@ function mountRemoteInside({
                   launchNextGenViaFoxErp('equipment', {
                     autoAction: 'equipment_debt',
                   }),
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
+                text: 'Xem Vật tư tạm ứng (Partner)',
+                onClick: () => openPartnerEquipFromContext(''),
               }),
               el('button', {
                 type: 'button',
@@ -42920,6 +44343,12 @@ function mountRemoteInside({
               el('button', {
                 type: 'button',
                 className: 'ri-secondary-btn',
+                text: 'Xem Vật tư tạm ứng (Partner)',
+                onClick: () => openPartnerEquipFromContext(''),
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
                 text: 'Thử lại',
                 onClick: () => loadEquipmentDebtModal({ allowAutoSetup: true }),
               }),
@@ -42944,6 +44373,12 @@ function mountRemoteInside({
                     autoAction: 'equipment_debt',
                   });
                 },
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
+                text: 'Xem Vật tư tạm ứng (Partner)',
+                onClick: () => openPartnerEquipFromContext(''),
               }),
               el('button', {
                 type: 'button',
@@ -43073,6 +44508,12 @@ function mountRemoteInside({
           }
 
           promptBtns.push(
+            el('button', {
+              type: 'button',
+              className: 'ri-secondary-btn',
+              text: 'Xem Vật tư tạm ứng (Partner)',
+              onClick: () => openPartnerEquipFromContext(''),
+            }),
             el('button', {
               type: 'button',
               className: 'ri-secondary-btn',
@@ -43232,6 +44673,16 @@ function mountRemoteInside({
                   el('div', {
                     className: 'ri-debt-summary-metric',
                     text: `${staffRes.itemCount} loại VT • Tổng SL: ${staffRes.totalQty}`,
+                  }),
+                ]),
+                el('div', { className: 'ri-debt-summary-actions' }, [
+                  el('button', {
+                    type: 'button',
+                    className: 'ri-debt-pill-btn is-accent',
+                    text: 'Mới / TSD / HƯ',
+                    title: 'Xem Hàng mới, Hàng tái sử dụng, Khả dụng / Chờ hoàn ứng của KTV trên Partner',
+                    'aria-label': `Xem Hàng mới, Tái sử dụng, Chờ hoàn ứng của ${staffRes.staff} trên Partner`,
+                    onClick: () => openPartnerEquipFromContext(staffRes.staff),
                   }),
                 ]),
               ])
@@ -43501,6 +44952,767 @@ function mountRemoteInside({
               matSel,
             ]),
             resultsSlot
+          );
+        }
+      }
+    } else if (isPartnerEquipDebt) {
+      showConfirmBtn = false;
+      cancelBtn.textContent = 'Đóng';
+
+      const scope = state.partnerEquipScope;
+      const scopeResolved = scope
+        ? resolvePartnerEquipDefaultScope(scope, {
+            locationId: state.partnerEquipLocationId,
+            partnerId: state.partnerEquipPartnerId,
+            blockId: state.partnerEquipBlockId,
+          })
+        : null;
+
+      const curLoc =
+        scopeResolved &&
+        (scope.locations || []).find((l) => l.locationId === scopeResolved.locationId);
+      const curPartner =
+        scopeResolved &&
+        (scopeResolved.availablePartners || []).find(
+          (p) => p.partnerId === scopeResolved.partnerId
+        );
+      const curBlock =
+        scopeResolved && scopeResolved.blockId > 0
+          ? (scopeResolved.availableBlocks || []).find(
+              (b) => b.blockId === scopeResolved.blockId
+            )
+          : null;
+
+      const scopeSummaryText = scopeResolved
+        ? [
+            curLoc ? curLoc.name : '',
+            curPartner ? curPartner.name : '',
+            curBlock ? curBlock.name : 'Tất cả khối',
+          ]
+            .filter(Boolean)
+            .join(' • ')
+        : 'Đang đọc phạm vi từ Partner Portal…';
+
+      const utilBtns = [];
+      if (scope) {
+        utilBtns.push(
+          el('button', {
+            type: 'button',
+            className: `ri-sheet-mini-btn${state.partnerEquipScopeOpen ? ' is-accent' : ''}`,
+            text: state.partnerEquipScopeOpen ? 'Ẩn khối' : 'Đổi khối',
+            onClick: () => {
+              state.partnerEquipScopeOpen = !state.partnerEquipScopeOpen;
+              renderConfirm();
+            },
+          })
+        );
+      }
+      utilBtns.push(
+        el('button', {
+          type: 'button',
+          className: 'ri-sheet-mini-btn',
+          disabled: state.partnerEquipScopeLoading || state.partnerEquipRosterLoading,
+          text: 'Tải lại',
+          onClick: () =>
+            loadPartnerEquipDebtModal({
+              preselectAccount: state.partnerEquipSelectedAccount,
+              forceRefresh: true,
+            }),
+        }),
+        el('button', {
+          type: 'button',
+          className: 'ri-sheet-mini-btn is-accent',
+          text: 'Mở Partner',
+          onClick: () =>
+            openExternalOrPortalUrl(PARTNER_EQUIP_ENDPOINTS.monitor, {
+              mode: 'portal',
+              title: 'Partner Monitor',
+              pageWindow,
+            }),
+        })
+      );
+
+      sheetParts.push(
+        el('div', { className: 'ri-peq-scope-bar' }, [
+          el('div', { className: 'ri-peq-scope-text', text: scopeSummaryText }),
+          el('div', { className: 'ri-sheet-meta-actions' }, utilBtns),
+        ])
+      );
+
+      if (state.partnerEquipScopeOpen && scope && scopeResolved) {
+        const locSel = el(
+          'select',
+          {
+            className: 'ri-select',
+            id: 'ri-peq-location',
+            'aria-label': 'Chọn Khu vực Partner',
+          },
+          (scope.locations || []).map((l) => {
+            const o = el('option', {
+              value: String(l.locationId),
+              text: l.code ? `${l.name} (${l.code})` : l.name,
+            });
+            if (l.locationId === scopeResolved.locationId) o.selected = true;
+            return o;
+          })
+        );
+        locSel.value = String(scopeResolved.locationId || '');
+        locSel.addEventListener('change', (e) => {
+          const nextLoc = Number(e.target.value) || 0;
+          const nextRes = resolvePartnerEquipDefaultScope(scope, {
+            locationId: nextLoc,
+            partnerId: 0,
+            blockId: 0,
+          });
+          state.partnerEquipLocationId = nextRes.locationId;
+          state.partnerEquipPartnerId = nextRes.partnerId;
+          state.partnerEquipBlockId = nextRes.blockId;
+          state.partnerEquipSelectedAccount = '';
+          setPartnerEquipScopePref({
+            locationId: nextRes.locationId,
+            partnerId: nextRes.partnerId,
+            blockId: nextRes.blockId,
+          });
+          loadPartnerEquipRosterAndDebt();
+        });
+
+        const partnerSel = el(
+          'select',
+          {
+            className: 'ri-select',
+            id: 'ri-peq-partner',
+            'aria-label': 'Chọn Đối tác Partner',
+          },
+          (scopeResolved.availablePartners || []).map((p) => {
+            const o = el('option', { value: String(p.partnerId), text: p.name });
+            if (p.partnerId === scopeResolved.partnerId) o.selected = true;
+            return o;
+          })
+        );
+        partnerSel.value = String(scopeResolved.partnerId || '');
+        partnerSel.addEventListener('change', (e) => {
+          const nextPartner = Number(e.target.value) || 0;
+          const nextRes = resolvePartnerEquipDefaultScope(scope, {
+            locationId: scopeResolved.locationId,
+            partnerId: nextPartner,
+            blockId: 0,
+          });
+          state.partnerEquipPartnerId = nextRes.partnerId;
+          state.partnerEquipBlockId = nextRes.blockId;
+          state.partnerEquipSelectedAccount = '';
+          setPartnerEquipScopePref({
+            locationId: state.partnerEquipLocationId,
+            partnerId: nextRes.partnerId,
+            blockId: nextRes.blockId,
+          });
+          loadPartnerEquipRosterAndDebt();
+        });
+
+        const blockSel = el(
+          'select',
+          {
+            className: 'ri-select',
+            id: 'ri-peq-block',
+            'aria-label': 'Chọn Khối kỹ thuật',
+          },
+          [
+            el('option', {
+              value: '0',
+              text: `Tất cả khối (${(scopeResolved.availableBlocks || []).length})`,
+            }),
+            ...(scopeResolved.availableBlocks || []).map((b) => {
+              const o = el('option', { value: String(b.blockId), text: b.name });
+              if (b.blockId === scopeResolved.blockId) o.selected = true;
+              return o;
+            }),
+          ]
+        );
+        blockSel.value = String(scopeResolved.blockId || 0);
+        blockSel.addEventListener('change', (e) => {
+          const nextBlock = Number(e.target.value) || 0;
+          state.partnerEquipBlockId = nextBlock;
+          state.partnerEquipSelectedAccount = '';
+          setPartnerEquipScopePref({
+            locationId: state.partnerEquipLocationId,
+            partnerId: state.partnerEquipPartnerId,
+            blockId: nextBlock,
+          });
+          loadPartnerEquipRosterAndDebt();
+        });
+
+        sheetParts.push(
+          el('div', { className: 'ri-peq-scope-panel' }, [locSel, partnerSel, blockSel])
+        );
+      }
+
+      if (state.partnerEquipScopeLoading) {
+        sheetParts.push(
+          el('div', { className: 'ri-sheet-status is-loading', 'aria-live': 'polite' }, [
+            el('span', { className: 'ri-spinner' }),
+            el('span', { text: 'Đang đọc Khu vực / Đối tác / Khối trên Partner…' }),
+          ])
+        );
+      } else if (state.partnerEquipScopeError) {
+        const scopeErrBtns = [];
+        if (state.partnerEquipScopeStatus === 'iam_expired' || state.partnerEquipDebtLoginUrl) {
+          scopeErrBtns.push(
+            el('button', {
+              type: 'button',
+              className: 'ri-primary-btn',
+              text: 'Đăng nhập Partner',
+              onClick: () =>
+                openPortalCleanLogin('inside', {
+                  fallbackUrl: state.partnerEquipDebtLoginUrl || PARTNER_EQUIP_ENDPOINTS.monitor,
+                  title: 'Đăng nhập Partner Portal',
+                  clearIamIdentity: false,
+                }),
+            })
+          );
+        }
+        scopeErrBtns.push(
+          el('button', {
+            type: 'button',
+            className: 'ri-secondary-btn',
+            text: 'Thử lại',
+            onClick: () => loadPartnerEquipDebtModal({ forceRefresh: true }),
+          })
+        );
+        sheetParts.push(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'error', 'aria-live': 'polite' }, [
+            el('div', { text: state.partnerEquipScopeError }),
+            el('div', { className: 'ri-result-actions' }, scopeErrBtns),
+          ])
+        );
+      } else if (scope) {
+        if (state.partnerEquipRosterLoading) {
+          sheetParts.push(
+            el('div', { className: 'ri-sheet-status is-loading', 'aria-live': 'polite' }, [
+              el('span', { className: 'ri-spinner' }),
+              el('span', { text: 'Đang tải danh sách KTV theo khối…' }),
+            ])
+          );
+        } else if (state.partnerEquipRosterError) {
+          const rBtns = [];
+          if (state.partnerEquipDebtStatus === 'iam_expired' || state.partnerEquipDebtLoginUrl) {
+            rBtns.push(
+              el('button', {
+                type: 'button',
+                className: 'ri-primary-btn',
+                text: 'Đăng nhập Partner',
+                onClick: () =>
+                  openPortalCleanLogin('inside', {
+                    fallbackUrl: state.partnerEquipDebtLoginUrl || PARTNER_EQUIP_ENDPOINTS.monitor,
+                    title: 'Đăng nhập Partner Portal',
+                    clearIamIdentity: false,
+                  }),
+              })
+            );
+          }
+          rBtns.push(
+            el('button', {
+              type: 'button',
+              className: 'ri-secondary-btn',
+              text: 'Thử lại',
+              onClick: () => loadPartnerEquipRosterAndDebt(),
+            })
+          );
+          sheetParts.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'error', 'aria-live': 'polite' }, [
+              el('div', { text: state.partnerEquipRosterError }),
+              el('div', { className: 'ri-result-actions' }, rBtns),
+            ])
+          );
+        } else {
+          const roster = Array.isArray(state.partnerEquipRoster) ? state.partnerEquipRoster : [];
+          const staffSearchInput = el('input', {
+            type: 'text',
+            className: 'ri-confirm-input',
+            id: 'ri-peq-staff-search',
+            'aria-label': 'Tìm nhanh KTV theo account hoặc mã nhân viên',
+            placeholder: 'Tìm KTV (account, mã NV, tên khối)…',
+            autocomplete: 'off',
+            spellcheck: 'false',
+            value: state.partnerEquipStaffSearch,
+          });
+          staffSearchInput.value = state.partnerEquipStaffSearch;
+
+          const staffCountSpan = el('span', { className: 'ri-debt-match-count' });
+          const staffSel = el('select', {
+            className: 'ri-select',
+            id: 'ri-peq-staff-select',
+            'aria-label': 'Chọn KTV cần kiểm tra vật tư tạm ứng',
+          });
+          const manualLookupSlot = el('div', { className: 'ri-peq-manual-slot' });
+
+          function populatePartnerStaffSelect() {
+            const rawQ = String(state.partnerEquipStaffSearch || '').trim();
+            const q = rawQ.toLowerCase();
+            const filteredRoster = q
+              ? roster.filter(
+                  (r) =>
+                    r.insideAccount.toLowerCase().includes(q) ||
+                    (r.empCode && r.empCode.toLowerCase().includes(q)) ||
+                    (r.fullName && r.fullName.toLowerCase().includes(q)) ||
+                    (r.blockName && r.blockName.toLowerCase().includes(q))
+                )
+              : roster;
+
+            staffCountSpan.textContent = `${filteredRoster.length} KTV`;
+            staffSel.textContent = '';
+            manualLookupSlot.textContent = '';
+
+            if (filteredRoster.length === 0) {
+              staffSel.appendChild(
+                el('option', {
+                  value: '',
+                  text:
+                    roster.length === 0
+                      ? '-- Chưa có KTV trong khối đang chọn --'
+                      : '-- Không thấy KTV khớp từ khóa --',
+                })
+              );
+            } else {
+              for (const r of filteredRoster) {
+                const label = [
+                  r.insideAccount,
+                  r.blockName || '',
+                  r.status === 'OFF' ? 'OFF' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' • ');
+                const o = el('option', { value: r.insideAccount, text: label });
+                if (
+                  state.partnerEquipSelectedAccount &&
+                  r.insideAccount.toLowerCase() === state.partnerEquipSelectedAccount.toLowerCase()
+                ) {
+                  o.selected = true;
+                }
+                staffSel.appendChild(o);
+              }
+              if (
+                state.partnerEquipSelectedAccount &&
+                filteredRoster.some(
+                  (r) =>
+                    r.insideAccount.toLowerCase() ===
+                    state.partnerEquipSelectedAccount.toLowerCase()
+                )
+              ) {
+                staffSel.value = state.partnerEquipSelectedAccount;
+              } else {
+                staffSel.value = filteredRoster[0].insideAccount;
+              }
+            }
+
+            if (
+              rawQ &&
+              (!filteredRoster.some(
+                (r) => r.insideAccount.toLowerCase() === rawQ.toLowerCase()
+              ))
+            ) {
+              manualLookupSlot.appendChild(
+                el('button', {
+                  type: 'button',
+                  className: 'ri-sheet-mini-btn',
+                  text: `Tra trực tiếp "${rawQ}"`,
+                  onClick: () =>
+                    loadPartnerSelectedKtvDebt({ empAccount: rawQ, empCode: '', blockName: '' }),
+                })
+              );
+            }
+          }
+
+          staffSearchInput.addEventListener('input', (e) => {
+            state.partnerEquipStaffSearch = e.target.value;
+            populatePartnerStaffSelect();
+          });
+
+          staffSel.addEventListener('change', (e) => {
+            const acc = e.target.value;
+            if (!acc) return;
+            const found = roster.find(
+              (r) => r.insideAccount.toLowerCase() === acc.toLowerCase()
+            );
+            loadPartnerSelectedKtvDebt({
+              empAccount: found ? found.insideAccount : acc,
+              empCode: found ? found.empCode : '',
+              blockName: found ? found.blockName : '',
+            });
+          });
+
+          populatePartnerStaffSelect();
+
+          sheetParts.push(
+            el('div', { className: 'ri-debt-picker' }, [
+              el('div', { className: 'ri-debt-search-row' }, [staffSearchInput, staffCountSpan]),
+              staffSel,
+              manualLookupSlot,
+            ])
+          );
+        }
+
+        const peqNoticeSlot = el('div', { 'data-ri-slot': 'peq-notice', 'aria-live': 'polite' });
+        function renderPartnerNoticeBanner() {
+          peqNoticeSlot.textContent = '';
+          if (!state.partnerEquipNotice) return;
+          peqNoticeSlot.appendChild(
+            el('div', {
+              className: 'ri-sheet-status',
+              'data-tone': state.partnerEquipNoticeTone || 'info',
+            }, [el('div', { text: state.partnerEquipNotice })])
+          );
+        }
+        renderPartnerNoticeBanner();
+        sheetParts.push(peqNoticeSlot);
+
+        if (state.partnerEquipDebtLoading) {
+          sheetParts.push(
+            el('div', { className: 'ri-sheet-status is-loading', 'aria-live': 'polite' }, [
+              el('span', { className: 'ri-spinner' }),
+              el('span', {
+                text: `Đang tải vật tư tạm ứng của ${state.partnerEquipSelectedAccount || 'KTV'}…`,
+              }),
+            ])
+          );
+        } else if (state.partnerEquipDebtError) {
+          const dBtns = [];
+          if (state.partnerEquipDebtStatus === 'iam_expired' || state.partnerEquipDebtLoginUrl) {
+            dBtns.push(
+              el('button', {
+                type: 'button',
+                className: 'ri-primary-btn',
+                text: 'Đăng nhập Partner',
+                onClick: () =>
+                  openPortalCleanLogin('inside', {
+                    fallbackUrl: state.partnerEquipDebtLoginUrl || PARTNER_EQUIP_ENDPOINTS.monitor,
+                    title: 'Đăng nhập Partner Portal',
+                    clearIamIdentity: false,
+                  }),
+              })
+            );
+          }
+          dBtns.push(
+            el('button', {
+              type: 'button',
+              className: 'ri-secondary-btn',
+              text: 'Thử lại',
+              onClick: () =>
+                loadPartnerSelectedKtvDebt({
+                  empAccount: state.partnerEquipSelectedAccount,
+                  empCode: state.partnerEquipSelectedEmpCode,
+                  blockName: state.partnerEquipSelectedBlockName,
+                }),
+            })
+          );
+          sheetParts.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'error', 'aria-live': 'polite' }, [
+              el('div', { text: state.partnerEquipDebtError }),
+              el('div', { className: 'ri-result-actions' }, dBtns),
+            ])
+          );
+        } else if (state.partnerEquipDebtStatus === 'ok' && state.partnerEquipDebtData) {
+          const debt = state.partnerEquipDebtData;
+          const summary = debt.summary || {};
+
+          const headerSubParts = [];
+          if (debt.empCode) headerSubParts.push(`Mã NV: ${debt.empCode}`);
+          if (debt.blockName) headerSubParts.push(debt.blockName);
+          headerSubParts.push(`${summary.totalEquipments || 0} đầu VT • ${summary.totalMacs || 0} MAC`);
+          if (state.partnerEquipDebtMode === 'demo') headerSubParts.push('Dữ liệu mẫu');
+
+          sheetParts.push(
+            el('div', { className: 'ri-peq-staff-banner' }, [
+              el('div', { className: 'ri-peq-staff-title', text: debt.empAccount || '-' }),
+              el('div', { className: 'ri-peq-staff-sub', text: headerSubParts.join(' • ') }),
+            ]),
+            el('div', { className: 'ri-peq-kpi-grid' }, [
+              el('div', { className: 'ri-peq-kpi is-new' }, [
+                el('div', { className: 'ri-peq-kpi-val', text: String(summary.newCount || 0) }),
+                el('div', { className: 'ri-peq-kpi-lbl', text: 'Hàng mới' }),
+              ]),
+              el('div', { className: 'ri-peq-kpi is-reused' }, [
+                el('div', { className: 'ri-peq-kpi-val', text: String(summary.reusedCount || 0) }),
+                el('div', { className: 'ri-peq-kpi-lbl', text: 'Tái sử dụng' }),
+              ]),
+              el('div', { className: 'ri-peq-kpi is-avail' }, [
+                el('div', {
+                  className: 'ri-peq-kpi-val',
+                  text: String(summary.availableCount || 0),
+                }),
+                el('div', { className: 'ri-peq-kpi-lbl', text: 'Khả dụng' }),
+              ]),
+              el('div', {
+                className: `ri-peq-kpi${summary.usedOrPendingCount > 0 ? ' is-used' : ''}`,
+              }, [
+                el('div', {
+                  className: 'ri-peq-kpi-val',
+                  text: String(summary.usedOrPendingCount || 0),
+                }),
+                el('div', { className: 'ri-peq-kpi-lbl', text: 'Chờ hoàn ứng' }),
+              ]),
+            ])
+          );
+
+          const filterTabs = [
+            { id: 'all', label: `Tất cả (${summary.totalEquipments || 0})` },
+            { id: 'new', label: `Hàng mới (${summary.newCount || 0})` },
+            { id: 'reused', label: `Tái sử dụng (${summary.reusedCount || 0})` },
+            { id: 'available', label: `Khả dụng (${summary.availableCount || 0})` },
+            { id: 'used_pending', label: `Chờ hoàn ứng (${summary.usedOrPendingCount || 0})` },
+          ];
+          const activeFilterDef =
+            filterTabs.find((t) => t.id === state.partnerEquipConditionFilter) || filterTabs[0];
+
+          sheetParts.push(
+            el(
+              'div',
+              {
+                className: 'ri-sheet-tabs',
+                role: 'tablist',
+                'aria-label': 'Lọc vật tư tạm ứng theo tình trạng',
+              },
+              filterTabs.map((t) => {
+                const isActive = state.partnerEquipConditionFilter === t.id;
+                return el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'data-peq-filter': t.id,
+                  'aria-selected': isActive ? 'true' : 'false',
+                  className: `ri-sheet-tab${isActive ? ' is-active' : ''}`,
+                  text: t.label,
+                  onClick: () => {
+                    state.partnerEquipConditionFilter = t.id;
+                    state.partnerEquipExpandedIds =
+                      t.id === 'all' ? buildDefaultPartnerExpandedMap(debt) : {};
+                    renderConfirm();
+                  },
+                });
+              })
+            )
+          );
+
+          const itemSearchInput = el('input', {
+            type: 'text',
+            className: 'ri-confirm-input',
+            id: 'ri-peq-item-search',
+            'aria-label': 'Tìm tên vật tư, MAC hoặc Mã hợp đồng',
+            placeholder: 'Tìm tên VT, MAC, Mã HĐ…',
+            autocomplete: 'off',
+            spellcheck: 'false',
+            value: state.partnerEquipItemSearch,
+          });
+          itemSearchInput.value = state.partnerEquipItemSearch;
+
+          const expandToggleBtn = el('button', {
+            type: 'button',
+            className: 'ri-debt-pill-btn',
+            id: 'ri-peq-expand-toggle',
+            text: 'Mở hết',
+          });
+          const copyDebtBtn = el('button', {
+            type: 'button',
+            className: 'ri-debt-pill-btn is-accent',
+            id: 'ri-peq-copy-btn',
+            text: 'Chép',
+          });
+          const peqResultsSlot = el('div', {
+            'data-ri-slot': 'peq-results',
+            'aria-live': 'polite',
+          });
+
+          function isPeqItemExpanded(item) {
+            if (!item || !item.isMac || !item.filteredMacs || item.filteredMacs.length === 0) {
+              return false;
+            }
+            const override = state.partnerEquipExpandedIds[item.key];
+            if (override !== undefined) return Boolean(override);
+            return Boolean(item.autoExpand);
+          }
+
+          function renderPartnerEquipResultsSlot() {
+            const fRes = filterPartnerEmployeeEquipmentDebt(debt, {
+              conditionFilter: state.partnerEquipConditionFilter,
+              search: state.partnerEquipItemSearch,
+            });
+            peqResultsSlot.textContent = '';
+
+            const expandableItems = fRes.items.filter(
+              (i) => i.isMac && Array.isArray(i.filteredMacs) && i.filteredMacs.length > 0
+            );
+            const allExpanded =
+              expandableItems.length > 0 && expandableItems.every((i) => isPeqItemExpanded(i));
+            expandToggleBtn.disabled = expandableItems.length === 0;
+            expandToggleBtn.textContent = allExpanded ? 'Thu gọn' : 'Mở hết';
+            copyDebtBtn.disabled = fRes.items.length === 0;
+
+            if (fRes.items.length === 0) {
+              peqResultsSlot.appendChild(
+                el('div', { className: 'ri-sheet-status' }, [
+                  el('div', {
+                    text:
+                      (debt.items || []).length === 0
+                        ? `KTV ${debt.empAccount} hiện chưa có vật tư tạm ứng nào.`
+                        : 'Không có vật tư hoặc MAC khớp bộ lọc / từ khóa hiện tại.',
+                  }),
+                ])
+              );
+              return;
+            }
+
+            const cards = fRes.items.map((item) => {
+              const hasMacs = item.isMac && item.filteredMacs.length > 0;
+              const expanded = isPeqItemExpanded(item);
+              const qtyLabel = `${item.quantity}${item.unitName ? ` ${item.unitName}` : ''}`;
+
+              const metaBadges = [];
+              if (hasMacs || item.isMac) {
+                const macPool =
+                  state.partnerEquipConditionFilter === 'all' && !state.partnerEquipItemSearch
+                    ? item.macs
+                    : item.filteredMacs;
+                const mNew = macPool.filter((m) => m.conditionKey === 'new').length;
+                const mReused = macPool.filter((m) => m.conditionKey === 'reused').length;
+                const mUsed = macPool.filter((m) => m.isUsedOrPending).length;
+                if (mNew > 0) {
+                  metaBadges.push(el('span', { className: 'ri-peq-mini-tag is-new', text: `Mới: ${mNew}` }));
+                }
+                if (mReused > 0) {
+                  metaBadges.push(el('span', { className: 'ri-peq-mini-tag is-reused', text: `TSD: ${mReused}` }));
+                }
+                if (mUsed > 0) {
+                  metaBadges.push(el('span', { className: 'ri-peq-mini-tag is-used', text: `Chờ HƯ: ${mUsed}` }));
+                }
+              } else {
+                metaBadges.push(
+                  el('span', { className: 'ri-peq-mini-tag is-nonmac', text: 'Không theo MAC' })
+                );
+              }
+
+              const headInner = [
+                el('span', {
+                  className: 'ri-peq-chevron',
+                  text: hasMacs ? (expanded ? '▾' : '▸') : '•',
+                }),
+                el('div', { className: 'ri-peq-card-info' }, [
+                  el('div', { className: 'ri-peq-card-title', text: item.equipmentName }),
+                  metaBadges.length > 0
+                    ? el('div', { className: 'ri-peq-card-meta' }, metaBadges)
+                    : null,
+                ].filter(Boolean)),
+                el('span', { className: 'ri-peq-qty-pill', text: qtyLabel }),
+              ];
+
+              const cardParts = [
+                hasMacs
+                  ? el(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'ri-peq-card-head',
+                        'aria-expanded': expanded ? 'true' : 'false',
+                        onClick: () => {
+                          state.partnerEquipExpandedIds[item.key] = !expanded;
+                          renderPartnerEquipResultsSlot();
+                        },
+                      },
+                      headInner
+                    )
+                  : el('div', { className: 'ri-peq-card-head is-static' }, headInner),
+              ];
+
+              if (hasMacs && expanded) {
+                cardParts.push(
+                  el(
+                    'div',
+                    { className: 'ri-peq-mac-list' },
+                    item.filteredMacs.map((m) =>
+                      el('div', { className: 'ri-peq-mac-row' }, [
+                        el('div', { className: 'ri-peq-mac-top' }, [
+                          el('button', {
+                            type: 'button',
+                            className: 'ri-peq-mac-code-btn',
+                            title: `Chạm để chép MAC ${m.mac}`,
+                            'aria-label': `Chép MAC ${m.mac}`,
+                            text: m.mac,
+                            onClick: async () => {
+                              await copyTextSafe(m.mac);
+                              state.partnerEquipNotice = `Đã chép MAC ${m.mac}.`;
+                              state.partnerEquipNoticeTone = 'ok';
+                              renderPartnerNoticeBanner();
+                            },
+                          }),
+                          el('span', {
+                            className: `ri-peq-usage-chip ${m.isUsedOrPending ? 'is-used' : 'is-avail'}`,
+                            text: `${m.isUsedOrPending ? '●' : '✓'} ${m.useDesc}`,
+                          }),
+                        ]),
+                        el('div', { className: 'ri-peq-mac-bottom' }, [
+                          el('span', {
+                            className: `ri-peq-cond-chip is-${m.conditionKey}`,
+                            text: m.statusDesc,
+                          }),
+                          el('span', {
+                            className: `ri-peq-contract-chip${m.hasContract ? ' is-bound' : ''}`,
+                            text: m.hasContract ? `HĐ: ${m.contract}` : 'HĐ: -',
+                          }),
+                        ]),
+                      ])
+                    )
+                  )
+                );
+              }
+
+              return el('div', { className: 'ri-peq-card' }, cardParts);
+            });
+
+            peqResultsSlot.appendChild(el('div', { className: 'ri-peq-list' }, cards));
+          }
+
+          itemSearchInput.addEventListener('input', (e) => {
+            state.partnerEquipItemSearch = e.target.value;
+            renderPartnerEquipResultsSlot();
+          });
+
+          expandToggleBtn.addEventListener('click', () => {
+            const fRes = filterPartnerEmployeeEquipmentDebt(debt, {
+              conditionFilter: state.partnerEquipConditionFilter,
+              search: state.partnerEquipItemSearch,
+            });
+            const expandableItems = fRes.items.filter(
+              (i) => i.isMac && Array.isArray(i.filteredMacs) && i.filteredMacs.length > 0
+            );
+            const currentlyAllExpanded =
+              expandableItems.length > 0 && expandableItems.every((i) => isPeqItemExpanded(i));
+            const nextState = !currentlyAllExpanded;
+            for (const item of expandableItems) {
+              state.partnerEquipExpandedIds[item.key] = nextState;
+            }
+            renderPartnerEquipResultsSlot();
+          });
+
+          copyDebtBtn.addEventListener('click', async () => {
+            const fRes = filterPartnerEmployeeEquipmentDebt(debt, {
+              conditionFilter: state.partnerEquipConditionFilter,
+              search: state.partnerEquipItemSearch,
+            });
+            const txt = formatPartnerEmployeeDebtClipboardText(debt, fRes, {
+              filterLabel: activeFilterDef ? activeFilterDef.label : '',
+            });
+            if (!txt) return;
+            await copyTextSafe(txt);
+            state.partnerEquipNotice = `Đã chép vật tư tạm ứng của ${debt.empAccount}.`;
+            state.partnerEquipNoticeTone = 'ok';
+            renderPartnerNoticeBanner();
+          });
+
+          renderPartnerEquipResultsSlot();
+
+          sheetParts.push(
+            el('div', { className: 'ri-peq-tools-row' }, [
+              itemSearchInput,
+              expandToggleBtn,
+              copyDebtBtn,
+            ]),
+            peqResultsSlot
           );
         }
       }
@@ -45571,6 +47783,8 @@ function mountRemoteInside({
         renderMain();
         if (state.confirmAction && state.confirmAction.id === 'manage_recall') {
           loadRecallModal(state.contractInput);
+        } else if (state.confirmAction && state.confirmAction.id === 'partner_equipment_debt') {
+          loadPartnerEquipDebtModal({ forceRefresh: true });
         } else if (state.confirmAction && state.confirmAction.id === 'equipment_debt') {
           loadEquipmentDebtModal({ allowAutoSetup: true });
         }
@@ -45588,6 +47802,8 @@ function mountRemoteInside({
       refreshSessionStatus();
       if (state.confirmAction && state.confirmAction.id === 'manage_recall') {
         loadRecallModal(state.contractInput);
+      } else if (state.confirmAction && state.confirmAction.id === 'partner_equipment_debt') {
+        loadPartnerEquipDebtModal({ forceRefresh: true });
       } else if (state.confirmAction && state.confirmAction.id === 'equipment_debt') {
         loadEquipmentDebtModal({ allowAutoSetup: true });
       }

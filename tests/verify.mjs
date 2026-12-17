@@ -23,11 +23,13 @@ import {
   consumePendingRecallContract,
   getEffectiveEquipmentDebtFilter,
   getEquipmentDebtFilter,
+  getPartnerEquipScopePref,
   getRecentContracts,
   getState,
   peekNextGenLaunchIntent,
   setEquipmentDebtFilter,
   setNextGenLaunchIntent,
+  setPartnerEquipScopePref,
   setPendingRecallContract,
   setState,
 } from '../src/core/storage.js';
@@ -247,27 +249,44 @@ import {
 } from '../src/adapters/recall.js';
 import {
   EQUIPMENT_ENDPOINTS,
+  PARTNER_EQUIP_ENDPOINTS,
   applyEquipmentDebtFilterToPage,
   buildDemoEquipmentDebtDataset,
+  buildDemoPartnerEmployeeEquipmentDebt,
+  buildDemoPartnerEquipRoster,
+  buildDemoPartnerEquipScope,
   buildEquipmentDebtDataset,
+  classifyPartnerEquipCondition,
+  classifyPartnerEquipUsage,
   collectEquipmentDebtFromDocument,
+  fetchPartnerEmployeeEquipmentDebt,
+  fetchPartnerEquipRoster,
+  fetchPartnerEquipScope,
+  filterPartnerEmployeeEquipmentDebt,
   findEquipmentDebtGrid,
   findEquipmentDebtPageControls,
   formatEquipmentDebtClipboardText,
+  formatPartnerEmployeeDebtClipboardText,
   getEquipmentRealBodyRows,
   handleEquipmentDebtDesktopBridgeRequest,
   isEquipmentPortalLocation,
   loadEquipmentDebtContext,
+  matchPartnerEquipStaff,
   normalizeEquipmentMatchKey,
+  normalizePartnerEmployeeEquipmentDebt,
+  normalizePartnerEquipRoster,
+  normalizePartnerEquipScope,
   parseEquipmentDebtColumns,
   parseEquipmentDebtNumber,
   parseEquipmentDebtPageRows,
   parseEquipmentDebtPagerInfo,
+  partnerEquipFoldText,
   queryEquipmentDebtByStaff,
   queryEquipmentDebtHolders,
   readEquipmentFilterOptions,
   readEquipmentFilterOptionsAsync,
   readEquipmentFilterState,
+  resolvePartnerEquipDefaultScope,
   tryLoadEquipmentDebtViaDesktopBridge,
 } from '../src/adapters/equipment.js';
 import {
@@ -8157,6 +8176,291 @@ async function runTests() {
   assert.ok(fs.existsSync(path.join(ROOT_DIR, 'docs/handoff/camera-contract-v1.md')));
   assert.ok(fs.existsSync(path.join(ROOT_DIR, 'docs/handoff/c03-outcome-mapping-v1.md')));
   console.log('   OK: QA Audit Regression Tests (RI-01..RI-07 & C01..C03) passed.');
+
+  console.log('28. Testing Partner Portal — Vật tư tạm ứng KTV (read-only API, MAC classification & bundles)...');
+  // 28a. Portal action registration & scope preference storage
+  assert.ok(
+    PORTALS.recall.actions.some((a) => a.id === 'partner_equipment_debt'),
+    'PORTALS.recall must expose partner_equipment_debt action'
+  );
+  assert.ok(PORTALS.recall.actions.some((a) => a.id === 'manage_recall'));
+  assert.ok(PORTALS.recall.actions.some((a) => a.id === 'equipment_debt'));
+  assert.ok(PORTALS.recall.actions.some((a) => a.id === 'lookup_recall'));
+
+  const memPrefMap = new Map();
+  const memPrefStorage = {
+    get: (k) => memPrefMap.get(k),
+    set: (k, v) => memPrefMap.set(k, v),
+  };
+  assert.equal(getPartnerEquipScopePref(memPrefStorage), null);
+  assert.equal(setPartnerEquipScopePref({ locationId: 80, partnerId: 501, blockId: 902 }, memPrefStorage), true);
+  assert.deepEqual(getPartnerEquipScopePref(memPrefStorage), { locationId: 80, partnerId: 501, blockId: 902 });
+  assert.equal(setPartnerEquipScopePref({ locationId: -1, partnerId: 501 }, memPrefStorage), false);
+  assert.equal(setPartnerEquipScopePref(null, memPrefStorage), true);
+  assert.equal(getPartnerEquipScopePref(memPrefStorage), null);
+
+  // 28b. Scope, Partner OwnerType=1 filtering, Block join & Default resolution
+  const rawScopeUser = {
+    Info: { UserName: 'ktv.mau02', LocationId: 81, StaffId: '009002' },
+    Permissions: {
+      Locations: [
+        { LocationId: 80, LocationNameVn: 'KV Mẫu 01', Code: 'K1' },
+        { LocationId: 81, LocationNameVn: 'KV Mẫu 02', Code: 'K2' },
+      ],
+    },
+  };
+  const rawPartnersBlocks = {
+    Partners: [
+      { LocationId: 80, Partner: 999, OwnerType: 0, InfdivName: 'Non-Owner Ignored' },
+      { LocationId: 80, Partner: 501, OwnerType: 1, InfdivName: 'Đối tác Alpha' },
+      { LocationId: 81, Partner: 502, OwnerType: 1, InfdivName: 'Đối tác Beta' },
+    ],
+    Blocks: [
+      { Id: 901, PartnerId: 501, LocationId: 80, SubName: 'Khối 1' },
+      { Id: 902, PartnerId: 501, LocationId: 80, SubName: 'Khối 2' },
+      { Id: 903, PartnerId: 502, LocationId: 81, SubName: 'Khối 3' },
+    ],
+    Employees: [
+      { InsideAccount: 'ktv.mau02', EmpCode: '009002', FullName: 'KTV Mẫu Hai' },
+    ],
+  };
+  const normScope = normalizePartnerEquipScope(rawScopeUser, rawPartnersBlocks);
+  assert.equal(normScope.partners.length, 2, 'Only OwnerType == 1 partners must remain');
+  assert.ok(!normScope.partners.some((p) => p.partnerId === 999));
+
+  const defScope = resolvePartnerEquipDefaultScope(normScope, null);
+  assert.equal(defScope.locationId, 81, 'Default scope prefers UserInfo.LocationId when valid');
+  assert.equal(defScope.partnerId, 502);
+  assert.deepEqual(defScope.blockIds, [903]);
+
+  const overrideScope = resolvePartnerEquipDefaultScope(normScope, { locationId: 80, partnerId: 501, blockId: 0 });
+  assert.equal(overrideScope.locationId, 80);
+  assert.equal(overrideScope.partnerId, 501);
+  assert.deepEqual(overrideScope.blockIds, [901, 902], 'blockId=0 expands to all blocks of selected partner');
+
+  // 28c. Roster normalization, dedupe & NextGen staff matching
+  const normRoster = normalizePartnerEquipRoster(
+    {
+      Resources: [
+        { Id: 1, InsideAccount: 'ktv.mau03', EmpCode: '009003', Status: 'OFF', BlockId: 902, BlockName: 'Khối 2' },
+        { Id: 2, InsideAccount: 'ktv.mau01', EmpCode: '009001', Status: 'ON', BlockId: 901, BlockName: 'Khối 1' },
+        { Id: 3, InsideAccount: 'KTV.MAU02', EmpCode: '', Status: 'OFF', BlockId: 901, BlockName: 'Khối 1' },
+        { Id: 4, InsideAccount: 'ktv.mau02', EmpCode: '', Status: 'ON', BlockId: 901, BlockName: 'Khối 1' },
+      ],
+    },
+    normScope.fallbackEmployees
+  );
+  assert.equal(normRoster.length, 3, 'Duplicate InsideAccount case variants must dedupe cleanly');
+  assert.equal(normRoster[0].insideAccount, 'ktv.mau01');
+  assert.equal(normRoster[1].status, 'ON');
+  assert.equal(normRoster[1].empCode, '009002', 'EmpCode missing on Resource should enrich from fallbackEmployees');
+  assert.equal(normRoster[2].status, 'OFF');
+  assert.equal(matchPartnerEquipStaff(normRoster, 'KTV.MAU01')?.insideAccount, 'ktv.mau01');
+  assert.equal(matchPartnerEquipStaff(normRoster, 'Nguyễn Văn A (ktv.mau02)')?.insideAccount, 'ktv.mau02');
+  assert.equal(matchPartnerEquipStaff(normRoster, '009003')?.insideAccount, 'ktv.mau03');
+
+  // 28d. Condition/Usage classifiers, Equipment+MAC join, Orphan MACs & Non-MAC items
+  assert.equal(classifyPartnerEquipCondition('Hàng mới'), 'new');
+  assert.equal(classifyPartnerEquipCondition('Hàng tái sử dụng'), 'reused');
+  assert.equal(classifyPartnerEquipCondition('Chưa phân loại'), 'other');
+  assert.deepEqual(classifyPartnerEquipUsage(0, 'Khả dụng').useKey, 'available');
+  assert.equal(classifyPartnerEquipUsage(1, 'Đã sử dụng - Chờ hoàn ứng').isUsedOrPending, true);
+  assert.equal(classifyPartnerEquipUsage(1, '').useLabel, 'Đã sử dụng / Chờ hoàn ứng');
+
+  const normDebt = normalizePartnerEmployeeEquipmentDebt(
+    {
+      Equipments: [
+        { EquipmentId: 10, EquipmentName: 'Cáp 1core (Mẫu)', UnitName: 'Mét', Quantity: 120, Type: 2, IsMac: 0 },
+        { EquipmentId: 20, EquipmentName: 'Router AX3000H (Mẫu)', UnitName: 'Chiếc', Quantity: 3, Type: 1, IsMac: 1 },
+      ],
+      EquipmentMacs: [
+        { EquipmentId: 20, Mac: '00AA11BB0001', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+        { EquipmentId: 20, Mac: '00AA11BB0002', EquipmentStatusDesc: 'Hàng tái sử dụng', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+        { EquipmentId: 20, Mac: '00AA11BB0003', EquipmentStatusDesc: 'Hàng tái sử dụng', EquipmentStatusUse: 1, EquipmentStatusUseDesc: 'Chờ hoàn ứng', Contract: 'SGN123456' },
+        { EquipmentId: 99, Mac: '00AA11BB9999', EquipmentStatusDesc: 'Hàng mới', EquipmentStatusUse: 0, EquipmentStatusUseDesc: 'Khả dụng', Contract: null },
+      ],
+    },
+    { empAccount: 'ktv.mau01', empCode: '009001', blockName: 'Khối 1' }
+  );
+  assert.equal(normDebt.items[0].equipmentId, 20, 'IsMac items must sort before non-MAC items');
+  assert.equal(normDebt.items.some((i) => i.equipmentId === 99 && i.isMac), true, 'Orphan MAC bucket must be preserved');
+  assert.equal(normDebt.items[2].isMac, false);
+  assert.equal(normDebt.summary.totalMacs, 4);
+  assert.equal(normDebt.summary.newCount, 2);
+  assert.equal(normDebt.summary.reusedCount, 2);
+  assert.equal(normDebt.summary.availableCount, 3);
+  assert.equal(normDebt.summary.usedOrPendingCount, 1);
+  assert.equal(normDebt.summary.contractBoundCount, 1);
+  assert.equal(normDebt.items[0].macs[0].mac, '00AA11BB0003', 'Used/pending MAC should sort first inside equipment');
+
+  // 28e. Filtering & Clipboard Formatting
+  const fUsed = filterPartnerEmployeeEquipmentDebt(normDebt, { conditionFilter: 'used_pending' });
+  assert.equal(fUsed.matchedEquipments, 1);
+  assert.equal(fUsed.matchedMacs, 1);
+  assert.equal(fUsed.items[0].filteredMacs[0].contract, 'SGN123456');
+
+  const fContract = filterPartnerEmployeeEquipmentDebt(normDebt, { conditionFilter: 'all', search: 'SGN123456' });
+  assert.equal(fContract.matchedEquipments, 1);
+  assert.equal(fContract.items[0].autoExpand, true);
+
+  const clipText = formatPartnerEmployeeDebtClipboardText(normDebt, fUsed, { filterLabel: 'Chờ hoàn ứng (1)' });
+  assert.ok(clipText.includes('ktv.mau01') && clipText.includes('00AA11BB0003') && clipText.includes('SGN123456'));
+
+  // 28f. Demo loaders & Live HTTP mock (read-only POSTs, IAM warmup retry, HTTP 502 & Succeeded:false handling)
+  const demoDebtRes = await fetchPartnerEmployeeEquipmentDebt({ empAccount: 'ktv.mau01', forceDemo: true });
+  assert.equal(demoDebtRes.status, 'ok');
+  assert.equal(demoDebtRes.mode, 'demo');
+  assert.equal(demoDebtRes.data.summary.newCount, 4);
+  assert.equal(demoDebtRes.data.summary.reusedCount, 2);
+  assert.equal(demoDebtRes.data.summary.usedOrPendingCount, 2);
+
+  const prevGm28 = globalThis.GM_xmlhttpRequest;
+  const hadGm28 = Object.prototype.hasOwnProperty.call(globalThis, 'GM_xmlhttpRequest');
+  try {
+    let warmCount28 = 0;
+    let debtCalls28 = 0;
+    const seenPayloads28 = [];
+    globalThis.GM_xmlhttpRequest = (opts) => {
+      if (opts.url === PARTNER_EQUIP_ENDPOINTS.monitor && opts.method === 'GET') {
+        warmCount28 += 1;
+        opts.onload({ status: 200, responseText: '<html>monitor ok</html>', finalUrl: opts.url, responseHeaders: '' });
+        return;
+      }
+      if (opts.url === PARTNER_EQUIP_ENDPOINTS.getUserInfo) {
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({ Succeeded: true, Data: rawScopeUser }),
+          finalUrl: opts.url,
+          responseHeaders: '',
+        });
+        return;
+      }
+      if (opts.url === PARTNER_EQUIP_ENDPOINTS.getPartnersBlocksByLocation) {
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({ Succeeded: true, Data: rawPartnersBlocks }),
+          finalUrl: opts.url,
+          responseHeaders: '',
+        });
+        return;
+      }
+      if (opts.url === PARTNER_EQUIP_ENDPOINTS.getEmployeeBacklogs) {
+        seenPayloads28.push({ url: opts.url, body: JSON.parse(opts.data || '{}') });
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({
+            Succeeded: true,
+            Data: {
+              Resources: [
+                { Id: 1, InsideAccount: 'ktv.mau01', EmpCode: '009001', Status: 'ON', BlockId: 901, BlockName: 'Khối 1' },
+              ],
+            },
+          }),
+          finalUrl: opts.url,
+          responseHeaders: '',
+        });
+        return;
+      }
+      if (opts.url === PARTNER_EQUIP_ENDPOINTS.getEmployeeEquipmentDebt) {
+        debtCalls28 += 1;
+        seenPayloads28.push({ url: opts.url, body: JSON.parse(opts.data || '{}') });
+        if (debtCalls28 === 1) {
+          opts.onload({
+            status: 302,
+            responseText: '<html>Sign in</html>',
+            finalUrl: 'https://iam.fpt.net/auth',
+            responseHeaders: '',
+          });
+          return;
+        }
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({
+            Succeeded: true,
+            Data: buildDemoPartnerEmployeeEquipmentDebt('ktv.mau01'),
+          }),
+          finalUrl: opts.url,
+          responseHeaders: '',
+        });
+        return;
+      }
+      opts.onload({ status: 404, responseText: 'not found', finalUrl: opts.url, responseHeaders: '' });
+    };
+
+    const liveScopeRes = await fetchPartnerEquipScope();
+    assert.equal(liveScopeRes.status, 'ok');
+    assert.equal(liveScopeRes.mode, 'live');
+    assert.equal(liveScopeRes.scope.partners.length, 2);
+
+    const liveRosterRes = await fetchPartnerEquipRoster({
+      locationId: 80,
+      partnerId: 501,
+      blockIds: [901, 902],
+    });
+    assert.equal(liveRosterRes.status, 'ok');
+    assert.equal(liveRosterRes.roster[0].empCode, '009001');
+    assert.deepEqual(seenPayloads28[0].body, { LocationId: 80, PartnerId: 501, BlockIds: [901, 902] });
+
+    const liveDebtRes = await fetchPartnerEmployeeEquipmentDebt({
+      empAccount: 'ktv.mau01',
+      empCode: '009001',
+      blockName: 'Khối 1',
+    });
+    assert.equal(liveDebtRes.status, 'ok');
+    assert.equal(warmCount28, 1, 'IAM redirect must trigger single warmup GET to Partner monitor');
+    assert.equal(debtCalls28, 2);
+    assert.deepEqual(seenPayloads28[1].body, { EmpAccount: 'ktv.mau01', EmpCode: '009001' });
+
+    // HTTP 502 Bad Gateway & Succeeded:false negative envelope checks
+    globalThis.GM_xmlhttpRequest = (opts) => {
+      if (opts.url === PARTNER_EQUIP_ENDPOINTS.getEmployeeEquipmentDebt) {
+        opts.onload({ status: 502, responseText: 'Bad Gateway', finalUrl: opts.url, responseHeaders: '' });
+        return;
+      }
+      opts.onload({
+        status: 200,
+        responseText: JSON.stringify({ Succeeded: false, Message: 'Không đủ quyền xem khối khác', Data: null }),
+        finalUrl: opts.url,
+        responseHeaders: '',
+      });
+    };
+    const err502Res = await fetchPartnerEmployeeEquipmentDebt({ empAccount: 'ktv.mau01', empCode: '009001' });
+    assert.equal(err502Res.status, 'error');
+    assert.ok(err502Res.message.includes('502'));
+
+    const errNegRes = await fetchPartnerEquipRoster({ locationId: 80, partnerId: 501, blockIds: [901] });
+    assert.equal(errNegRes.status, 'error');
+    assert.ok(errNegRes.message.includes('Không đủ quyền'));
+  } finally {
+    if (hadGm28) {
+      globalThis.GM_xmlhttpRequest = prevGm28;
+    } else {
+      delete globalThis.GM_xmlhttpRequest;
+    }
+  }
+
+  // 28g. Built bundles include Partner Equipment Debt tokens with 0 PII matches
+  for (const token of [
+    'partner_equipment_debt',
+    'Vật tư tạm ứng (Mới/TSD/HƯ)',
+    'Vật tư tạm ứng KTV (Partner)',
+    'getEmployeeEquipmentDebt',
+    'getEmployeeBacklogs',
+    'getPartnersBlocksByLocation',
+    'ri-peq-kpi-grid',
+  ]) {
+    assert.ok(userscriptContent.includes(token), `Userscript must include ${token}`);
+    assert.ok(androidAssetContent.includes(token), `Android bundle must include ${token}`);
+    assert.ok(iosAssetContent.includes(token), `iOS bundle must include ${token}`);
+  }
+  assert.equal(
+    forbiddenDemoDataRe.test(userscriptContent) ||
+      forbiddenDemoDataRe.test(androidAssetContent) ||
+      forbiddenDemoDataRe.test(iosAssetContent),
+    false,
+    'Built Partner Equipment Debt bundles must pass forbiddenDemoDataRe with 0 matches'
+  );
+  console.log('   OK: Partner Portal — Vật tư tạm ứng KTV tests passed.');
 
   await runTicketSafetyTests();
   await runTicketUiSafetyTests();

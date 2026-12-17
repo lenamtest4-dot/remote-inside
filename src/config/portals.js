@@ -202,7 +202,7 @@ export const PORTALS = {
     status: 'priority',
     statusLabel: 'Thu hồi & Tồn nợ',
     description:
-      'NextGen Vật tư: Phiếu thu hồi vật tư và tra cứu tồn nợ vật tư theo KTV.',
+      'NextGen & Partner Vật tư: Phiếu thu hồi, tra cứu vật tư tạm ứng KTV (Mới/TSD/Chờ hoàn ứng/MAC) và tồn nợ theo KTV.',
     actions: [
       {
         id: 'manage_recall',
@@ -213,6 +213,17 @@ export const PORTALS = {
         requiresConfirm: true,
         requiresContract: false,
         confirmNote: 'Đọc và thao tác trực tiếp trên trang chi tiết phiếu thu hồi NextGen.',
+      },
+      {
+        id: 'partner_equipment_debt',
+        label: 'Vật tư tạm ứng (Mới/TSD/HƯ)',
+        description:
+          'Xem chi tiết vật tư KTV đang tạm ứng trên Partner: phân biệt Hàng mới, Hàng tái sử dụng, Khả dụng / Chờ hoàn ứng, MAC và Hợp đồng.',
+        kind: 'primary',
+        requiresConfirm: true,
+        requiresContract: false,
+        confirmNote:
+          'Đọc trực tiếp danh sách vật tư tạm ứng theo KTV từ Partner Portal (chỉ đọc 100%, không cần mở NextGen).',
       },
       {
         id: 'equipment_debt',

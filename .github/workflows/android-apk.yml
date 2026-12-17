@@ -162,15 +162,15 @@ jobs:
           - **App Android (.apk):** Tải \`remote-inside-${TAG}.apk\` bên dưới về điện thoại Android để cài đặt trực tiếp. Từ \`v0.18.4\`, có thể bấm **"Cập nhật ứng dụng"** ngay ngoài màn hình đăng nhập, nút **"Cập nhật"** trên thanh đỉnh hoặc **"Kiểm tra / Tải bản mới (.apk)"** trong menu Tiện ích để tự kiểm tra, tải và xác thực chữ ký rồi mở trình cài đặt (file tạm tự xóa khi mở bản mới; bản \`v0.18.2\`–\`v0.18.3\` cập nhật tự động qua menu Tiện ích, bản \`v0.18.1\` trở xuống cần mở GitHub Releases để cài lần đầu).
           - **App iPhone / iOS (.ipa):** Tải \`remote-inside-${TAG}-ios.ipa\` (build không ký, cài miễn phí bằng SideStore / Sideloadly / AltStore / TrollStore).
           - **Bản PC (Userscript 1-link tự cập nhật):** \`dist/remote-inside.user.js\`
-          - **Cập nhật nổi bật (\`v0.18.5\`):**
-            - Tự động cuộn thẳng xuống khung kết quả sau khi \`Tra thông tin HĐ\` (tự đo chiều cao thanh đỉnh để không che tiêu đề) và tự căn giữa tab đang chọn trên thanh cổng chính lẫn modal \`TK\`/\`BT\`
-            - Gọn modal Phiếu Thi công (\`TK\`) & Bảo trì (\`BT\`): đổi tab con 2 cột thành 1 hàng ngang (\`.ri-sheet-tabs\`), tạo viền rõ cho nút phụ (\`Mở phiếu gốc\`, \`Mở Chuyển Cloud (Partner)\`, \`Mở FOX-ERP\`, \`Tải lại\`), cập nhật mô tả \`TK\` (hỗ trợ sửa SĐT CMR có kiểm soát) và bỏ ghim đáy ở thanh \`Đóng\` 1 nút để không che nội dung bên dưới
-            - Kế thừa \`v0.18.4\`–\`v0.18.2\`: đưa nút \`Cập nhật ứng dụng\` ra màn hình đăng nhập & nút \`Cập nhật\` ra thanh đỉnh, tối ưu UX/UI WCAG 2.2, sửa SĐT CMR (\`Type=96\`) có kiểm soát trên \`TK\`, hiển thị chỉ đọc \`BT\`/\`TK\` và tự kiểm tra/tải/cài/dọn APK
+          - **Cập nhật nổi bật (\`v0.18.6\`):**
+            - Thêm tính năng chỉ đọc **Vật tư tạm ứng (Mới/TSD/HƯ)** trên tab \`Vật tư\`, gọi trực tiếp API Partner Portal theo cookie SSO (không cần mở NextGen): hiển thị 4 ô tổng hợp KPI (\`Hàng mới\`, \`Tái sử dụng\`, \`Khả dụng\`, \`Chờ hoàn ứng\`), 5 tab lọc nhanh, chi tiết từng \`MAC\` + trạng thái xanh/đỏ + \`Hợp đồng\`, vật tư không theo MAC và chép nhanh MAC/Zalo
+            - Thêm nút nhảy 1 chạm **\`Mới / TSD / HƯ\`** ngay trong \`Tồn nợ vật tư (KTV)\` → \`Theo KTV\` (NextGen) để soi chi tiết MAC Partner của đúng KTV đang xem
+            - Kế thừa \`v0.18.5\`–\`v0.18.2\`: tự cuộn kết quả/tab, gọn modal \`TK\`/\`BT\`, đưa nút cập nhật ra ngoài màn hình đăng nhập & thanh đỉnh, tối ưu UX/UI WCAG 2.2, sửa SĐT CMR có kiểm soát trên \`TK\` và tự kiểm tra/tải/cài/dọn APK
           - **Tính năng đã chạy thật (đã xếp lên đầu tab):**
             - Đăng nhập IAM (Azure AD) **1 lần duy nhất** và tự đồng bộ phiên SSO sang toàn bộ cổng Inside, Partner/FOX-ERP, Port, Vật tư, Radius
             - Inside: Tra thông tin HĐ, xem Phiếu triển khai (kèm Clear MAC, Ký BBĐT, Phân tuyến, Cập nhật Online & Sửa SĐT CMR có kiểm soát) / Phiếu bảo trì FOX-ERP (các thao tác rủi ro cao như đóng/hoàn tất/trả phiếu, lưu vật tư/Camera BT, gửi lỗi BT & Phân tuyến/Ưu tiên/Tích hẹn BT hiện tiếp tục khóa an toàn), ByPass, Reset MAC Modem/Box (+ Lịch sử), Kill Session, Clear OSP
             - Port (FTTH NEW): Xem Port hiện tại, Lịch sử Port, Cấp/Đổi Port & Thu hồi Port
-            - Vật tư (NextGen): Phiếu thu hồi vật tư (đổi tên KTV từng dòng, sửa/thêm VT, tạo phiếu) & Báo cáo tồn nợ vật tư theo KTV
+            - Vật tư (NextGen & Partner): Vật tư tạm ứng KTV trên Partner (Mới/TSD/Chờ hoàn ứng/MAC/HĐ), Phiếu thu hồi vật tư (đổi tên KTV từng dòng, sửa/thêm VT, tạo phiếu) & Báo cáo tồn nợ vật tư theo KTV
             - Radius: Tra cứu thông số kết nối, chỉnh IPNAT (Default/Camera/ByPass), IPv6 (Deactivate/Active/Rule) & Kill Session
           EOF
 

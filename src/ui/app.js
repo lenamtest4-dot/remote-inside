@@ -20,11 +20,13 @@ import {
   consumePendingRecallContract,
   getEffectiveEquipmentDebtFilter,
   getEquipmentDebtFilter,
+  getPartnerEquipScopePref,
   getRecentContracts,
   getState,
   peekNextGenLaunchIntent,
   setEquipmentDebtFilter,
   setNextGenLaunchIntent,
+  setPartnerEquipScopePref,
   setPendingRecallContract,
   setState,
 } from '../core/storage.js';
@@ -223,16 +225,24 @@ import {
 } from '../adapters/recall.js';
 import {
   EQUIPMENT_ENDPOINTS,
+  PARTNER_EQUIP_ENDPOINTS,
   applyEquipmentDebtFilterToPage,
+  fetchPartnerEmployeeEquipmentDebt,
+  fetchPartnerEquipRoster,
+  fetchPartnerEquipScope,
+  filterPartnerEmployeeEquipmentDebt,
   formatEquipmentDebtClipboardText,
+  formatPartnerEmployeeDebtClipboardText,
   handleEquipmentDebtDesktopBridgeRequest,
   isEquipmentPortalLocation,
   loadEquipmentDebtContext,
+  matchPartnerEquipStaff,
   normalizeEquipmentMatchKey,
   queryEquipmentDebtByStaff,
   queryEquipmentDebtHolders,
   readEquipmentFilterOptions,
   readEquipmentFilterOptionsAsync,
+  resolvePartnerEquipDefaultScope,
   selectEquipmentFilterOption,
   triggerEquipmentDebtTab,
   triggerEquipmentDebtViewList,
@@ -779,6 +789,32 @@ export function mountRemoteInside({
     equipDebtSelectedKey: '',
     equipDebtSort: 'qty_desc',
     equipDebtSelectedStaff: '',
+    partnerEquipScopeLoading: false,
+    partnerEquipScopeError: '',
+    partnerEquipScopeStatus: '',
+    partnerEquipScope: null,
+    partnerEquipScopeOpen: false,
+    partnerEquipLocationId: 0,
+    partnerEquipPartnerId: 0,
+    partnerEquipBlockId: 0,
+    partnerEquipRosterLoading: false,
+    partnerEquipRosterError: '',
+    partnerEquipRoster: [],
+    partnerEquipStaffSearch: '',
+    partnerEquipSelectedAccount: '',
+    partnerEquipSelectedEmpCode: '',
+    partnerEquipSelectedBlockName: '',
+    partnerEquipDebtLoading: false,
+    partnerEquipDebtError: '',
+    partnerEquipDebtStatus: '',
+    partnerEquipDebtMode: '',
+    partnerEquipDebtLoginUrl: '',
+    partnerEquipDebtData: null,
+    partnerEquipConditionFilter: 'all',
+    partnerEquipItemSearch: '',
+    partnerEquipExpandedIds: {},
+    partnerEquipNotice: '',
+    partnerEquipNoticeTone: 'info',
     radiusLoading: false,
     radiusError: '',
     radiusLoginUrl: '',
@@ -813,6 +849,9 @@ export function mountRemoteInside({
   let ticketOpSeq = 0;
   let activeDeployOpToken = 0;
   let activeMaintOpToken = 0;
+  let partnerEquipScopeSeq = 0;
+  let partnerEquipRosterSeq = 0;
+  let partnerEquipDebtSeq = 0;
   let maintUrgentComposerRenderSeq = 0;
   let maintDemarcationComposerRenderSeq = 0;
   let maintAppointmentComposerRenderSeq = 0;
@@ -1576,6 +1615,38 @@ export function mountRemoteInside({
     state.equipDebtSelectedStaff = '';
   }
 
+  function resetPartnerEquipModalState() {
+    partnerEquipScopeSeq += 1;
+    partnerEquipRosterSeq += 1;
+    partnerEquipDebtSeq += 1;
+    state.partnerEquipScopeLoading = false;
+    state.partnerEquipScopeError = '';
+    state.partnerEquipScopeStatus = '';
+    state.partnerEquipScope = null;
+    state.partnerEquipScopeOpen = false;
+    state.partnerEquipLocationId = 0;
+    state.partnerEquipPartnerId = 0;
+    state.partnerEquipBlockId = 0;
+    state.partnerEquipRosterLoading = false;
+    state.partnerEquipRosterError = '';
+    state.partnerEquipRoster = [];
+    state.partnerEquipStaffSearch = '';
+    state.partnerEquipSelectedAccount = '';
+    state.partnerEquipSelectedEmpCode = '';
+    state.partnerEquipSelectedBlockName = '';
+    state.partnerEquipDebtLoading = false;
+    state.partnerEquipDebtError = '';
+    state.partnerEquipDebtStatus = '';
+    state.partnerEquipDebtMode = '';
+    state.partnerEquipDebtLoginUrl = '';
+    state.partnerEquipDebtData = null;
+    state.partnerEquipConditionFilter = 'all';
+    state.partnerEquipItemSearch = '';
+    state.partnerEquipExpandedIds = {};
+    state.partnerEquipNotice = '';
+    state.partnerEquipNoticeTone = 'info';
+  }
+
   function resetRadiusModalState() {
     state.radiusLoading = false;
     state.radiusError = '';
@@ -1753,6 +1824,7 @@ export function mountRemoteInside({
     }
     resetRecallModalState();
     resetEquipDebtModalState();
+    resetPartnerEquipModalState();
     resetRadiusModalState();
   }
 
@@ -7683,6 +7755,272 @@ export function mountRemoteInside({
     renderConfirm();
   }
 
+  function buildDefaultPartnerExpandedMap(debt) {
+    const expanded = {};
+    let firstMacKey = '';
+    for (const item of (debt && debt.items) || []) {
+      if (!firstMacKey && item.isMac && item.macs.length > 0) {
+        firstMacKey = item.key;
+      }
+      if (item.usedOrPendingCount > 0) {
+        expanded[item.key] = true;
+      }
+    }
+    if (firstMacKey) {
+      expanded[firstMacKey] = true;
+    }
+    return expanded;
+  }
+
+  function openPartnerEquipFromContext(staffHint = '') {
+    const partnerAct = PORTALS.recall.actions.find((a) => a.id === 'partner_equipment_debt');
+    if (!partnerAct) return;
+    resetConfirmState();
+    state.activePortalId = 'recall';
+    state.confirmAction = partnerAct;
+    render();
+    loadPartnerEquipDebtModal({ preselectAccount: staffHint });
+  }
+
+  async function loadPartnerSelectedKtvDebt({
+    empAccount,
+    empCode = '',
+    blockName = '',
+  } = {}) {
+    const cleanAccount = String(empAccount || '').trim();
+    if (!cleanAccount) {
+      state.partnerEquipDebtLoading = false;
+      state.partnerEquipDebtData = null;
+      state.partnerEquipDebtStatus = '';
+      renderConfirm();
+      return;
+    }
+
+    const reqSeq = ++partnerEquipDebtSeq;
+    state.partnerEquipSelectedAccount = cleanAccount;
+    state.partnerEquipSelectedEmpCode = String(empCode || '').trim();
+    state.partnerEquipSelectedBlockName = String(blockName || '').trim();
+    state.partnerEquipDebtLoading = true;
+    state.partnerEquipDebtError = '';
+    state.partnerEquipDebtLoginUrl = '';
+    renderConfirm();
+
+    try {
+      const res = await fetchPartnerEmployeeEquipmentDebt({
+        empAccount: cleanAccount,
+        empCode: state.partnerEquipSelectedEmpCode,
+        blockName: state.partnerEquipSelectedBlockName,
+      });
+      if (
+        reqSeq !== partnerEquipDebtSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+
+      state.partnerEquipDebtLoading = false;
+      state.partnerEquipDebtStatus = res.status || 'error';
+      state.partnerEquipDebtMode = res.mode || state.partnerEquipDebtMode || '';
+      state.partnerEquipDebtLoginUrl = res.loginUrl || '';
+
+      if (res.status === 'ok' && res.data) {
+        state.partnerEquipDebtData = res.data;
+        state.partnerEquipDebtError = '';
+        state.partnerEquipExpandedIds = buildDefaultPartnerExpandedMap(res.data);
+        const s = res.data.summary || {};
+        addLog(
+          'Vật tư',
+          `Tạm ứng KTV ${res.data.empAccount}`,
+          `${s.totalMacs || 0} MAC (Mới ${s.newCount || 0} • TSD ${s.reusedCount || 0} • Chờ HƯ ${s.usedOrPendingCount || 0})`,
+          'ok'
+        );
+      } else {
+        state.partnerEquipDebtData = null;
+        state.partnerEquipDebtError =
+          res.message || `Không đọc được vật tư tạm ứng của ${cleanAccount}.`;
+      }
+    } catch (err) {
+      if (
+        reqSeq !== partnerEquipDebtSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+      state.partnerEquipDebtLoading = false;
+      state.partnerEquipDebtStatus = 'error';
+      state.partnerEquipDebtData = null;
+      state.partnerEquipDebtError =
+        err && err.message ? err.message : 'Lỗi đọc vật tư tạm ứng KTV.';
+    }
+    renderConfirm();
+  }
+
+  async function loadPartnerEquipRosterAndDebt({ preselectAccount = '' } = {}) {
+    const scope = state.partnerEquipScope;
+    if (!scope) return;
+
+    const reqSeq = ++partnerEquipRosterSeq;
+    const resolved = resolvePartnerEquipDefaultScope(scope, {
+      locationId: state.partnerEquipLocationId,
+      partnerId: state.partnerEquipPartnerId,
+      blockId: state.partnerEquipBlockId,
+    });
+    state.partnerEquipLocationId = resolved.locationId;
+    state.partnerEquipPartnerId = resolved.partnerId;
+    state.partnerEquipBlockId = resolved.blockId;
+
+    state.partnerEquipRosterLoading = true;
+    state.partnerEquipRosterError = '';
+    state.partnerEquipNotice = '';
+    state.partnerEquipDebtData = null;
+    state.partnerEquipDebtError = '';
+    state.partnerEquipDebtStatus = '';
+    renderConfirm();
+
+    try {
+      const res = await fetchPartnerEquipRoster({
+        locationId: resolved.locationId,
+        partnerId: resolved.partnerId,
+        blockIds: resolved.blockIds,
+        fallbackEmployees: scope.fallbackEmployees || [],
+      });
+      if (
+        reqSeq !== partnerEquipRosterSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+
+      state.partnerEquipRosterLoading = false;
+      if (res.status !== 'ok') {
+        state.partnerEquipRoster = [];
+        state.partnerEquipRosterError =
+          res.message || 'Không tải được danh sách KTV từ Partner Portal.';
+        state.partnerEquipDebtStatus = res.status || 'error';
+        state.partnerEquipDebtLoginUrl = res.loginUrl || '';
+        renderConfirm();
+        return;
+      }
+
+      const roster = Array.isArray(res.roster) ? res.roster : [];
+      state.partnerEquipRoster = roster;
+      state.partnerEquipDebtMode = res.mode || state.partnerEquipDebtMode || '';
+
+      let picked = null;
+      const hint = String(preselectAccount || '').trim();
+      if (hint) {
+        picked = matchPartnerEquipStaff(roster, hint);
+        if (!picked) {
+          state.partnerEquipStaffSearch = hint;
+          state.partnerEquipNotice = `Chưa thấy "${hint}" trong khối đang chọn — thử đổi Khối hoặc bấm Tra trực tiếp bên dưới.`;
+          state.partnerEquipNoticeTone = 'warn';
+        }
+      }
+
+      if (!picked && state.partnerEquipSelectedAccount) {
+        picked =
+          roster.find(
+            (r) =>
+              r.insideAccount.toLowerCase() === state.partnerEquipSelectedAccount.toLowerCase()
+          ) || null;
+      }
+      if (!picked && scope.userInfo && scope.userInfo.userName) {
+        picked = matchPartnerEquipStaff(roster, scope.userInfo.userName);
+      }
+      if (!picked && roster.length > 0) {
+        picked = roster[0];
+      }
+
+      if (picked) {
+        await loadPartnerSelectedKtvDebt({
+          empAccount: picked.insideAccount,
+          empCode: picked.empCode,
+          blockName: picked.blockName,
+        });
+        return;
+      }
+    } catch (err) {
+      if (
+        reqSeq !== partnerEquipRosterSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+      state.partnerEquipRosterLoading = false;
+      state.partnerEquipRoster = [];
+      state.partnerEquipRosterError =
+        err && err.message ? err.message : 'Lỗi tải danh sách KTV Partner.';
+    }
+    renderConfirm();
+  }
+
+  async function loadPartnerEquipDebtModal({ preselectAccount = '', forceRefresh = false } = {}) {
+    if (state.partnerEquipScope && !forceRefresh) {
+      await loadPartnerEquipRosterAndDebt({ preselectAccount });
+      return;
+    }
+
+    const reqSeq = ++partnerEquipScopeSeq;
+    state.partnerEquipScopeLoading = true;
+    state.partnerEquipScopeError = '';
+    state.partnerEquipScopeStatus = '';
+    state.partnerEquipNotice = '';
+    state.partnerEquipDebtError = '';
+    state.partnerEquipDebtStatus = '';
+    renderConfirm();
+
+    try {
+      const res = await fetchPartnerEquipScope();
+      if (
+        reqSeq !== partnerEquipScopeSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+
+      state.partnerEquipScopeLoading = false;
+      state.partnerEquipScopeStatus = res.status || 'error';
+      state.partnerEquipDebtMode = res.mode || '';
+      state.partnerEquipDebtLoginUrl = res.loginUrl || '';
+
+      if (res.status !== 'ok' || !res.scope) {
+        state.partnerEquipScope = null;
+        state.partnerEquipScopeError =
+          res.message || 'Không kết nối được Partner Portal để đọc phạm vi KTV.';
+        state.partnerEquipDebtStatus = res.status || 'error';
+        renderConfirm();
+        return;
+      }
+
+      const savedPref = getPartnerEquipScopePref();
+      const resolved = resolvePartnerEquipDefaultScope(res.scope, savedPref);
+      state.partnerEquipScope = res.scope;
+      state.partnerEquipLocationId = resolved.locationId;
+      state.partnerEquipPartnerId = resolved.partnerId;
+      state.partnerEquipBlockId = resolved.blockId;
+      await loadPartnerEquipRosterAndDebt({ preselectAccount });
+      return;
+    } catch (err) {
+      if (
+        reqSeq !== partnerEquipScopeSeq ||
+        !state.confirmAction ||
+        state.confirmAction.id !== 'partner_equipment_debt'
+      ) {
+        return;
+      }
+      state.partnerEquipScopeLoading = false;
+      state.partnerEquipScopeStatus = 'error';
+      state.partnerEquipScopeError =
+        err && err.message ? err.message : 'Lỗi tải phạm vi Partner Portal.';
+    }
+    renderConfirm();
+  }
+
   function applyRadiusRecordToDraft(record, actionId) {
     state.radiusRecord = record;
     let nextNatStatus = record.statusNAT || '1';
@@ -7902,6 +8240,8 @@ export function mountRemoteInside({
         loadPortAssignModal(state.contractInput);
       } else if (state.activePortalId === 'recall' && action.id === 'manage_recall') {
         loadRecallModal(state.contractInput, { clearNotice: true });
+      } else if (state.activePortalId === 'recall' && action.id === 'partner_equipment_debt') {
+        loadPartnerEquipDebtModal();
       } else if (state.activePortalId === 'recall' && action.id === 'equipment_debt') {
         loadEquipmentDebtModal();
       } else if (
@@ -10402,6 +10742,7 @@ export function mountRemoteInside({
     const isPortRelease = portal.id === 'port' && act.id === 'release_port';
     const isPortAssign = portal.id === 'port' && act.id === 'assign_port';
     const isRecallManage = portal.id === 'recall' && act.id === 'manage_recall';
+    const isPartnerEquipDebt = portal.id === 'recall' && act.id === 'partner_equipment_debt';
     const isEquipmentDebt = portal.id === 'recall' && act.id === 'equipment_debt';
     const isRadiusEdit =
       portal.id === 'radius' &&
@@ -10429,6 +10770,8 @@ export function mountRemoteInside({
             ? 'CheckList ByPass'
             : isRecallManage
             ? 'Phiếu thu hồi vật tư'
+            : isPartnerEquipDebt
+            ? 'Vật tư tạm ứng KTV (Partner)'
             : isEquipmentDebt
             ? 'Tồn nợ vật tư theo KTV'
             : isRadiusEdit
@@ -10445,7 +10788,8 @@ export function mountRemoteInside({
           },
         }),
       ]),
-      isEquipmentDebt && state.equipDebtStatus === 'ok'
+      (isEquipmentDebt && state.equipDebtStatus === 'ok') ||
+      (isPartnerEquipDebt && state.partnerEquipDebtStatus === 'ok')
         ? null
         : el('p', {
             className: 'ri-sheet-sub',
@@ -10457,13 +10801,15 @@ export function mountRemoteInside({
               ? 'Xem phiếu bảo trì, mở Chuyển Cloud (Partner), gửi ghi chú, lưu thông tin đại diện/cơ bản & đổi phiếu cuối (lưu vật tư/lỗi và đóng/trả phiếu đang tạm khóa).'
               : isRecallManage
               ? 'Xem danh sách vật tư, thêm thiết bị / TB phụ, bấm sửa trực tiếp, tạo phiếu mới (+) và gửi ghi chú.'
+              : isPartnerEquipDebt
+              ? 'Đọc danh sách vật tư tạm ứng KTV trên Partner (Hàng mới, Hàng tái sử dụng, Khả dụng / Chờ hoàn ứng, MAC & Hợp đồng).'
               : isEquipmentDebt
               ? 'Đọc trực tiếp bảng Tồn công nợ theo NV và lọc bỏ KTV tồn = 0.'
               : act.confirmNote || `Thao tác sẽ được gửi lên ${portal.fullName}.`,
           }),
     ].filter(Boolean);
 
-    if (contractId && !isEquipmentDebt) {
+    if (contractId && !isEquipmentDebt && !isPartnerEquipDebt) {
       sheetParts.push(
         el('div', { className: 'ri-confirm-contract' }, [
           el('span', {
@@ -10494,6 +10840,7 @@ export function mountRemoteInside({
         isInsideDeploy ||
         isInsideMaint ||
         isRecallManage ||
+        isPartnerEquipDebt ||
         isEquipmentDebt
           ? 'Đóng'
           : 'Hủy',
@@ -17435,6 +17782,12 @@ export function mountRemoteInside({
               el('button', {
                 type: 'button',
                 className: 'ri-secondary-btn',
+                text: 'Xem Vật tư tạm ứng (Partner)',
+                onClick: () => openPartnerEquipFromContext(''),
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
                 text: 'Thử lại',
                 onClick: () => loadEquipmentDebtModal(),
               }),
@@ -17458,6 +17811,12 @@ export function mountRemoteInside({
                   launchNextGenViaFoxErp('equipment', {
                     autoAction: 'equipment_debt',
                   }),
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
+                text: 'Xem Vật tư tạm ứng (Partner)',
+                onClick: () => openPartnerEquipFromContext(''),
               }),
               el('button', {
                 type: 'button',
@@ -17491,6 +17850,12 @@ export function mountRemoteInside({
               el('button', {
                 type: 'button',
                 className: 'ri-secondary-btn',
+                text: 'Xem Vật tư tạm ứng (Partner)',
+                onClick: () => openPartnerEquipFromContext(''),
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
                 text: 'Thử lại',
                 onClick: () => loadEquipmentDebtModal({ allowAutoSetup: true }),
               }),
@@ -17515,6 +17880,12 @@ export function mountRemoteInside({
                     autoAction: 'equipment_debt',
                   });
                 },
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ri-secondary-btn',
+                text: 'Xem Vật tư tạm ứng (Partner)',
+                onClick: () => openPartnerEquipFromContext(''),
               }),
               el('button', {
                 type: 'button',
@@ -17644,6 +18015,12 @@ export function mountRemoteInside({
           }
 
           promptBtns.push(
+            el('button', {
+              type: 'button',
+              className: 'ri-secondary-btn',
+              text: 'Xem Vật tư tạm ứng (Partner)',
+              onClick: () => openPartnerEquipFromContext(''),
+            }),
             el('button', {
               type: 'button',
               className: 'ri-secondary-btn',
@@ -17803,6 +18180,16 @@ export function mountRemoteInside({
                   el('div', {
                     className: 'ri-debt-summary-metric',
                     text: `${staffRes.itemCount} loại VT • Tổng SL: ${staffRes.totalQty}`,
+                  }),
+                ]),
+                el('div', { className: 'ri-debt-summary-actions' }, [
+                  el('button', {
+                    type: 'button',
+                    className: 'ri-debt-pill-btn is-accent',
+                    text: 'Mới / TSD / HƯ',
+                    title: 'Xem Hàng mới, Hàng tái sử dụng, Khả dụng / Chờ hoàn ứng của KTV trên Partner',
+                    'aria-label': `Xem Hàng mới, Tái sử dụng, Chờ hoàn ứng của ${staffRes.staff} trên Partner`,
+                    onClick: () => openPartnerEquipFromContext(staffRes.staff),
                   }),
                 ]),
               ])
@@ -18072,6 +18459,767 @@ export function mountRemoteInside({
               matSel,
             ]),
             resultsSlot
+          );
+        }
+      }
+    } else if (isPartnerEquipDebt) {
+      showConfirmBtn = false;
+      cancelBtn.textContent = 'Đóng';
+
+      const scope = state.partnerEquipScope;
+      const scopeResolved = scope
+        ? resolvePartnerEquipDefaultScope(scope, {
+            locationId: state.partnerEquipLocationId,
+            partnerId: state.partnerEquipPartnerId,
+            blockId: state.partnerEquipBlockId,
+          })
+        : null;
+
+      const curLoc =
+        scopeResolved &&
+        (scope.locations || []).find((l) => l.locationId === scopeResolved.locationId);
+      const curPartner =
+        scopeResolved &&
+        (scopeResolved.availablePartners || []).find(
+          (p) => p.partnerId === scopeResolved.partnerId
+        );
+      const curBlock =
+        scopeResolved && scopeResolved.blockId > 0
+          ? (scopeResolved.availableBlocks || []).find(
+              (b) => b.blockId === scopeResolved.blockId
+            )
+          : null;
+
+      const scopeSummaryText = scopeResolved
+        ? [
+            curLoc ? curLoc.name : '',
+            curPartner ? curPartner.name : '',
+            curBlock ? curBlock.name : 'Tất cả khối',
+          ]
+            .filter(Boolean)
+            .join(' • ')
+        : 'Đang đọc phạm vi từ Partner Portal…';
+
+      const utilBtns = [];
+      if (scope) {
+        utilBtns.push(
+          el('button', {
+            type: 'button',
+            className: `ri-sheet-mini-btn${state.partnerEquipScopeOpen ? ' is-accent' : ''}`,
+            text: state.partnerEquipScopeOpen ? 'Ẩn khối' : 'Đổi khối',
+            onClick: () => {
+              state.partnerEquipScopeOpen = !state.partnerEquipScopeOpen;
+              renderConfirm();
+            },
+          })
+        );
+      }
+      utilBtns.push(
+        el('button', {
+          type: 'button',
+          className: 'ri-sheet-mini-btn',
+          disabled: state.partnerEquipScopeLoading || state.partnerEquipRosterLoading,
+          text: 'Tải lại',
+          onClick: () =>
+            loadPartnerEquipDebtModal({
+              preselectAccount: state.partnerEquipSelectedAccount,
+              forceRefresh: true,
+            }),
+        }),
+        el('button', {
+          type: 'button',
+          className: 'ri-sheet-mini-btn is-accent',
+          text: 'Mở Partner',
+          onClick: () =>
+            openExternalOrPortalUrl(PARTNER_EQUIP_ENDPOINTS.monitor, {
+              mode: 'portal',
+              title: 'Partner Monitor',
+              pageWindow,
+            }),
+        })
+      );
+
+      sheetParts.push(
+        el('div', { className: 'ri-peq-scope-bar' }, [
+          el('div', { className: 'ri-peq-scope-text', text: scopeSummaryText }),
+          el('div', { className: 'ri-sheet-meta-actions' }, utilBtns),
+        ])
+      );
+
+      if (state.partnerEquipScopeOpen && scope && scopeResolved) {
+        const locSel = el(
+          'select',
+          {
+            className: 'ri-select',
+            id: 'ri-peq-location',
+            'aria-label': 'Chọn Khu vực Partner',
+          },
+          (scope.locations || []).map((l) => {
+            const o = el('option', {
+              value: String(l.locationId),
+              text: l.code ? `${l.name} (${l.code})` : l.name,
+            });
+            if (l.locationId === scopeResolved.locationId) o.selected = true;
+            return o;
+          })
+        );
+        locSel.value = String(scopeResolved.locationId || '');
+        locSel.addEventListener('change', (e) => {
+          const nextLoc = Number(e.target.value) || 0;
+          const nextRes = resolvePartnerEquipDefaultScope(scope, {
+            locationId: nextLoc,
+            partnerId: 0,
+            blockId: 0,
+          });
+          state.partnerEquipLocationId = nextRes.locationId;
+          state.partnerEquipPartnerId = nextRes.partnerId;
+          state.partnerEquipBlockId = nextRes.blockId;
+          state.partnerEquipSelectedAccount = '';
+          setPartnerEquipScopePref({
+            locationId: nextRes.locationId,
+            partnerId: nextRes.partnerId,
+            blockId: nextRes.blockId,
+          });
+          loadPartnerEquipRosterAndDebt();
+        });
+
+        const partnerSel = el(
+          'select',
+          {
+            className: 'ri-select',
+            id: 'ri-peq-partner',
+            'aria-label': 'Chọn Đối tác Partner',
+          },
+          (scopeResolved.availablePartners || []).map((p) => {
+            const o = el('option', { value: String(p.partnerId), text: p.name });
+            if (p.partnerId === scopeResolved.partnerId) o.selected = true;
+            return o;
+          })
+        );
+        partnerSel.value = String(scopeResolved.partnerId || '');
+        partnerSel.addEventListener('change', (e) => {
+          const nextPartner = Number(e.target.value) || 0;
+          const nextRes = resolvePartnerEquipDefaultScope(scope, {
+            locationId: scopeResolved.locationId,
+            partnerId: nextPartner,
+            blockId: 0,
+          });
+          state.partnerEquipPartnerId = nextRes.partnerId;
+          state.partnerEquipBlockId = nextRes.blockId;
+          state.partnerEquipSelectedAccount = '';
+          setPartnerEquipScopePref({
+            locationId: state.partnerEquipLocationId,
+            partnerId: nextRes.partnerId,
+            blockId: nextRes.blockId,
+          });
+          loadPartnerEquipRosterAndDebt();
+        });
+
+        const blockSel = el(
+          'select',
+          {
+            className: 'ri-select',
+            id: 'ri-peq-block',
+            'aria-label': 'Chọn Khối kỹ thuật',
+          },
+          [
+            el('option', {
+              value: '0',
+              text: `Tất cả khối (${(scopeResolved.availableBlocks || []).length})`,
+            }),
+            ...(scopeResolved.availableBlocks || []).map((b) => {
+              const o = el('option', { value: String(b.blockId), text: b.name });
+              if (b.blockId === scopeResolved.blockId) o.selected = true;
+              return o;
+            }),
+          ]
+        );
+        blockSel.value = String(scopeResolved.blockId || 0);
+        blockSel.addEventListener('change', (e) => {
+          const nextBlock = Number(e.target.value) || 0;
+          state.partnerEquipBlockId = nextBlock;
+          state.partnerEquipSelectedAccount = '';
+          setPartnerEquipScopePref({
+            locationId: state.partnerEquipLocationId,
+            partnerId: state.partnerEquipPartnerId,
+            blockId: nextBlock,
+          });
+          loadPartnerEquipRosterAndDebt();
+        });
+
+        sheetParts.push(
+          el('div', { className: 'ri-peq-scope-panel' }, [locSel, partnerSel, blockSel])
+        );
+      }
+
+      if (state.partnerEquipScopeLoading) {
+        sheetParts.push(
+          el('div', { className: 'ri-sheet-status is-loading', 'aria-live': 'polite' }, [
+            el('span', { className: 'ri-spinner' }),
+            el('span', { text: 'Đang đọc Khu vực / Đối tác / Khối trên Partner…' }),
+          ])
+        );
+      } else if (state.partnerEquipScopeError) {
+        const scopeErrBtns = [];
+        if (state.partnerEquipScopeStatus === 'iam_expired' || state.partnerEquipDebtLoginUrl) {
+          scopeErrBtns.push(
+            el('button', {
+              type: 'button',
+              className: 'ri-primary-btn',
+              text: 'Đăng nhập Partner',
+              onClick: () =>
+                openPortalCleanLogin('inside', {
+                  fallbackUrl: state.partnerEquipDebtLoginUrl || PARTNER_EQUIP_ENDPOINTS.monitor,
+                  title: 'Đăng nhập Partner Portal',
+                  clearIamIdentity: false,
+                }),
+            })
+          );
+        }
+        scopeErrBtns.push(
+          el('button', {
+            type: 'button',
+            className: 'ri-secondary-btn',
+            text: 'Thử lại',
+            onClick: () => loadPartnerEquipDebtModal({ forceRefresh: true }),
+          })
+        );
+        sheetParts.push(
+          el('div', { className: 'ri-sheet-status', 'data-tone': 'error', 'aria-live': 'polite' }, [
+            el('div', { text: state.partnerEquipScopeError }),
+            el('div', { className: 'ri-result-actions' }, scopeErrBtns),
+          ])
+        );
+      } else if (scope) {
+        if (state.partnerEquipRosterLoading) {
+          sheetParts.push(
+            el('div', { className: 'ri-sheet-status is-loading', 'aria-live': 'polite' }, [
+              el('span', { className: 'ri-spinner' }),
+              el('span', { text: 'Đang tải danh sách KTV theo khối…' }),
+            ])
+          );
+        } else if (state.partnerEquipRosterError) {
+          const rBtns = [];
+          if (state.partnerEquipDebtStatus === 'iam_expired' || state.partnerEquipDebtLoginUrl) {
+            rBtns.push(
+              el('button', {
+                type: 'button',
+                className: 'ri-primary-btn',
+                text: 'Đăng nhập Partner',
+                onClick: () =>
+                  openPortalCleanLogin('inside', {
+                    fallbackUrl: state.partnerEquipDebtLoginUrl || PARTNER_EQUIP_ENDPOINTS.monitor,
+                    title: 'Đăng nhập Partner Portal',
+                    clearIamIdentity: false,
+                  }),
+              })
+            );
+          }
+          rBtns.push(
+            el('button', {
+              type: 'button',
+              className: 'ri-secondary-btn',
+              text: 'Thử lại',
+              onClick: () => loadPartnerEquipRosterAndDebt(),
+            })
+          );
+          sheetParts.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'error', 'aria-live': 'polite' }, [
+              el('div', { text: state.partnerEquipRosterError }),
+              el('div', { className: 'ri-result-actions' }, rBtns),
+            ])
+          );
+        } else {
+          const roster = Array.isArray(state.partnerEquipRoster) ? state.partnerEquipRoster : [];
+          const staffSearchInput = el('input', {
+            type: 'text',
+            className: 'ri-confirm-input',
+            id: 'ri-peq-staff-search',
+            'aria-label': 'Tìm nhanh KTV theo account hoặc mã nhân viên',
+            placeholder: 'Tìm KTV (account, mã NV, tên khối)…',
+            autocomplete: 'off',
+            spellcheck: 'false',
+            value: state.partnerEquipStaffSearch,
+          });
+          staffSearchInput.value = state.partnerEquipStaffSearch;
+
+          const staffCountSpan = el('span', { className: 'ri-debt-match-count' });
+          const staffSel = el('select', {
+            className: 'ri-select',
+            id: 'ri-peq-staff-select',
+            'aria-label': 'Chọn KTV cần kiểm tra vật tư tạm ứng',
+          });
+          const manualLookupSlot = el('div', { className: 'ri-peq-manual-slot' });
+
+          function populatePartnerStaffSelect() {
+            const rawQ = String(state.partnerEquipStaffSearch || '').trim();
+            const q = rawQ.toLowerCase();
+            const filteredRoster = q
+              ? roster.filter(
+                  (r) =>
+                    r.insideAccount.toLowerCase().includes(q) ||
+                    (r.empCode && r.empCode.toLowerCase().includes(q)) ||
+                    (r.fullName && r.fullName.toLowerCase().includes(q)) ||
+                    (r.blockName && r.blockName.toLowerCase().includes(q))
+                )
+              : roster;
+
+            staffCountSpan.textContent = `${filteredRoster.length} KTV`;
+            staffSel.textContent = '';
+            manualLookupSlot.textContent = '';
+
+            if (filteredRoster.length === 0) {
+              staffSel.appendChild(
+                el('option', {
+                  value: '',
+                  text:
+                    roster.length === 0
+                      ? '-- Chưa có KTV trong khối đang chọn --'
+                      : '-- Không thấy KTV khớp từ khóa --',
+                })
+              );
+            } else {
+              for (const r of filteredRoster) {
+                const label = [
+                  r.insideAccount,
+                  r.blockName || '',
+                  r.status === 'OFF' ? 'OFF' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' • ');
+                const o = el('option', { value: r.insideAccount, text: label });
+                if (
+                  state.partnerEquipSelectedAccount &&
+                  r.insideAccount.toLowerCase() === state.partnerEquipSelectedAccount.toLowerCase()
+                ) {
+                  o.selected = true;
+                }
+                staffSel.appendChild(o);
+              }
+              if (
+                state.partnerEquipSelectedAccount &&
+                filteredRoster.some(
+                  (r) =>
+                    r.insideAccount.toLowerCase() ===
+                    state.partnerEquipSelectedAccount.toLowerCase()
+                )
+              ) {
+                staffSel.value = state.partnerEquipSelectedAccount;
+              } else {
+                staffSel.value = filteredRoster[0].insideAccount;
+              }
+            }
+
+            if (
+              rawQ &&
+              (!filteredRoster.some(
+                (r) => r.insideAccount.toLowerCase() === rawQ.toLowerCase()
+              ))
+            ) {
+              manualLookupSlot.appendChild(
+                el('button', {
+                  type: 'button',
+                  className: 'ri-sheet-mini-btn',
+                  text: `Tra trực tiếp "${rawQ}"`,
+                  onClick: () =>
+                    loadPartnerSelectedKtvDebt({ empAccount: rawQ, empCode: '', blockName: '' }),
+                })
+              );
+            }
+          }
+
+          staffSearchInput.addEventListener('input', (e) => {
+            state.partnerEquipStaffSearch = e.target.value;
+            populatePartnerStaffSelect();
+          });
+
+          staffSel.addEventListener('change', (e) => {
+            const acc = e.target.value;
+            if (!acc) return;
+            const found = roster.find(
+              (r) => r.insideAccount.toLowerCase() === acc.toLowerCase()
+            );
+            loadPartnerSelectedKtvDebt({
+              empAccount: found ? found.insideAccount : acc,
+              empCode: found ? found.empCode : '',
+              blockName: found ? found.blockName : '',
+            });
+          });
+
+          populatePartnerStaffSelect();
+
+          sheetParts.push(
+            el('div', { className: 'ri-debt-picker' }, [
+              el('div', { className: 'ri-debt-search-row' }, [staffSearchInput, staffCountSpan]),
+              staffSel,
+              manualLookupSlot,
+            ])
+          );
+        }
+
+        const peqNoticeSlot = el('div', { 'data-ri-slot': 'peq-notice', 'aria-live': 'polite' });
+        function renderPartnerNoticeBanner() {
+          peqNoticeSlot.textContent = '';
+          if (!state.partnerEquipNotice) return;
+          peqNoticeSlot.appendChild(
+            el('div', {
+              className: 'ri-sheet-status',
+              'data-tone': state.partnerEquipNoticeTone || 'info',
+            }, [el('div', { text: state.partnerEquipNotice })])
+          );
+        }
+        renderPartnerNoticeBanner();
+        sheetParts.push(peqNoticeSlot);
+
+        if (state.partnerEquipDebtLoading) {
+          sheetParts.push(
+            el('div', { className: 'ri-sheet-status is-loading', 'aria-live': 'polite' }, [
+              el('span', { className: 'ri-spinner' }),
+              el('span', {
+                text: `Đang tải vật tư tạm ứng của ${state.partnerEquipSelectedAccount || 'KTV'}…`,
+              }),
+            ])
+          );
+        } else if (state.partnerEquipDebtError) {
+          const dBtns = [];
+          if (state.partnerEquipDebtStatus === 'iam_expired' || state.partnerEquipDebtLoginUrl) {
+            dBtns.push(
+              el('button', {
+                type: 'button',
+                className: 'ri-primary-btn',
+                text: 'Đăng nhập Partner',
+                onClick: () =>
+                  openPortalCleanLogin('inside', {
+                    fallbackUrl: state.partnerEquipDebtLoginUrl || PARTNER_EQUIP_ENDPOINTS.monitor,
+                    title: 'Đăng nhập Partner Portal',
+                    clearIamIdentity: false,
+                  }),
+              })
+            );
+          }
+          dBtns.push(
+            el('button', {
+              type: 'button',
+              className: 'ri-secondary-btn',
+              text: 'Thử lại',
+              onClick: () =>
+                loadPartnerSelectedKtvDebt({
+                  empAccount: state.partnerEquipSelectedAccount,
+                  empCode: state.partnerEquipSelectedEmpCode,
+                  blockName: state.partnerEquipSelectedBlockName,
+                }),
+            })
+          );
+          sheetParts.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'error', 'aria-live': 'polite' }, [
+              el('div', { text: state.partnerEquipDebtError }),
+              el('div', { className: 'ri-result-actions' }, dBtns),
+            ])
+          );
+        } else if (state.partnerEquipDebtStatus === 'ok' && state.partnerEquipDebtData) {
+          const debt = state.partnerEquipDebtData;
+          const summary = debt.summary || {};
+
+          const headerSubParts = [];
+          if (debt.empCode) headerSubParts.push(`Mã NV: ${debt.empCode}`);
+          if (debt.blockName) headerSubParts.push(debt.blockName);
+          headerSubParts.push(`${summary.totalEquipments || 0} đầu VT • ${summary.totalMacs || 0} MAC`);
+          if (state.partnerEquipDebtMode === 'demo') headerSubParts.push('Dữ liệu mẫu');
+
+          sheetParts.push(
+            el('div', { className: 'ri-peq-staff-banner' }, [
+              el('div', { className: 'ri-peq-staff-title', text: debt.empAccount || '-' }),
+              el('div', { className: 'ri-peq-staff-sub', text: headerSubParts.join(' • ') }),
+            ]),
+            el('div', { className: 'ri-peq-kpi-grid' }, [
+              el('div', { className: 'ri-peq-kpi is-new' }, [
+                el('div', { className: 'ri-peq-kpi-val', text: String(summary.newCount || 0) }),
+                el('div', { className: 'ri-peq-kpi-lbl', text: 'Hàng mới' }),
+              ]),
+              el('div', { className: 'ri-peq-kpi is-reused' }, [
+                el('div', { className: 'ri-peq-kpi-val', text: String(summary.reusedCount || 0) }),
+                el('div', { className: 'ri-peq-kpi-lbl', text: 'Tái sử dụng' }),
+              ]),
+              el('div', { className: 'ri-peq-kpi is-avail' }, [
+                el('div', {
+                  className: 'ri-peq-kpi-val',
+                  text: String(summary.availableCount || 0),
+                }),
+                el('div', { className: 'ri-peq-kpi-lbl', text: 'Khả dụng' }),
+              ]),
+              el('div', {
+                className: `ri-peq-kpi${summary.usedOrPendingCount > 0 ? ' is-used' : ''}`,
+              }, [
+                el('div', {
+                  className: 'ri-peq-kpi-val',
+                  text: String(summary.usedOrPendingCount || 0),
+                }),
+                el('div', { className: 'ri-peq-kpi-lbl', text: 'Chờ hoàn ứng' }),
+              ]),
+            ])
+          );
+
+          const filterTabs = [
+            { id: 'all', label: `Tất cả (${summary.totalEquipments || 0})` },
+            { id: 'new', label: `Hàng mới (${summary.newCount || 0})` },
+            { id: 'reused', label: `Tái sử dụng (${summary.reusedCount || 0})` },
+            { id: 'available', label: `Khả dụng (${summary.availableCount || 0})` },
+            { id: 'used_pending', label: `Chờ hoàn ứng (${summary.usedOrPendingCount || 0})` },
+          ];
+          const activeFilterDef =
+            filterTabs.find((t) => t.id === state.partnerEquipConditionFilter) || filterTabs[0];
+
+          sheetParts.push(
+            el(
+              'div',
+              {
+                className: 'ri-sheet-tabs',
+                role: 'tablist',
+                'aria-label': 'Lọc vật tư tạm ứng theo tình trạng',
+              },
+              filterTabs.map((t) => {
+                const isActive = state.partnerEquipConditionFilter === t.id;
+                return el('button', {
+                  type: 'button',
+                  role: 'tab',
+                  'data-peq-filter': t.id,
+                  'aria-selected': isActive ? 'true' : 'false',
+                  className: `ri-sheet-tab${isActive ? ' is-active' : ''}`,
+                  text: t.label,
+                  onClick: () => {
+                    state.partnerEquipConditionFilter = t.id;
+                    state.partnerEquipExpandedIds =
+                      t.id === 'all' ? buildDefaultPartnerExpandedMap(debt) : {};
+                    renderConfirm();
+                  },
+                });
+              })
+            )
+          );
+
+          const itemSearchInput = el('input', {
+            type: 'text',
+            className: 'ri-confirm-input',
+            id: 'ri-peq-item-search',
+            'aria-label': 'Tìm tên vật tư, MAC hoặc Mã hợp đồng',
+            placeholder: 'Tìm tên VT, MAC, Mã HĐ…',
+            autocomplete: 'off',
+            spellcheck: 'false',
+            value: state.partnerEquipItemSearch,
+          });
+          itemSearchInput.value = state.partnerEquipItemSearch;
+
+          const expandToggleBtn = el('button', {
+            type: 'button',
+            className: 'ri-debt-pill-btn',
+            id: 'ri-peq-expand-toggle',
+            text: 'Mở hết',
+          });
+          const copyDebtBtn = el('button', {
+            type: 'button',
+            className: 'ri-debt-pill-btn is-accent',
+            id: 'ri-peq-copy-btn',
+            text: 'Chép',
+          });
+          const peqResultsSlot = el('div', {
+            'data-ri-slot': 'peq-results',
+            'aria-live': 'polite',
+          });
+
+          function isPeqItemExpanded(item) {
+            if (!item || !item.isMac || !item.filteredMacs || item.filteredMacs.length === 0) {
+              return false;
+            }
+            const override = state.partnerEquipExpandedIds[item.key];
+            if (override !== undefined) return Boolean(override);
+            return Boolean(item.autoExpand);
+          }
+
+          function renderPartnerEquipResultsSlot() {
+            const fRes = filterPartnerEmployeeEquipmentDebt(debt, {
+              conditionFilter: state.partnerEquipConditionFilter,
+              search: state.partnerEquipItemSearch,
+            });
+            peqResultsSlot.textContent = '';
+
+            const expandableItems = fRes.items.filter(
+              (i) => i.isMac && Array.isArray(i.filteredMacs) && i.filteredMacs.length > 0
+            );
+            const allExpanded =
+              expandableItems.length > 0 && expandableItems.every((i) => isPeqItemExpanded(i));
+            expandToggleBtn.disabled = expandableItems.length === 0;
+            expandToggleBtn.textContent = allExpanded ? 'Thu gọn' : 'Mở hết';
+            copyDebtBtn.disabled = fRes.items.length === 0;
+
+            if (fRes.items.length === 0) {
+              peqResultsSlot.appendChild(
+                el('div', { className: 'ri-sheet-status' }, [
+                  el('div', {
+                    text:
+                      (debt.items || []).length === 0
+                        ? `KTV ${debt.empAccount} hiện chưa có vật tư tạm ứng nào.`
+                        : 'Không có vật tư hoặc MAC khớp bộ lọc / từ khóa hiện tại.',
+                  }),
+                ])
+              );
+              return;
+            }
+
+            const cards = fRes.items.map((item) => {
+              const hasMacs = item.isMac && item.filteredMacs.length > 0;
+              const expanded = isPeqItemExpanded(item);
+              const qtyLabel = `${item.quantity}${item.unitName ? ` ${item.unitName}` : ''}`;
+
+              const metaBadges = [];
+              if (hasMacs || item.isMac) {
+                const macPool =
+                  state.partnerEquipConditionFilter === 'all' && !state.partnerEquipItemSearch
+                    ? item.macs
+                    : item.filteredMacs;
+                const mNew = macPool.filter((m) => m.conditionKey === 'new').length;
+                const mReused = macPool.filter((m) => m.conditionKey === 'reused').length;
+                const mUsed = macPool.filter((m) => m.isUsedOrPending).length;
+                if (mNew > 0) {
+                  metaBadges.push(el('span', { className: 'ri-peq-mini-tag is-new', text: `Mới: ${mNew}` }));
+                }
+                if (mReused > 0) {
+                  metaBadges.push(el('span', { className: 'ri-peq-mini-tag is-reused', text: `TSD: ${mReused}` }));
+                }
+                if (mUsed > 0) {
+                  metaBadges.push(el('span', { className: 'ri-peq-mini-tag is-used', text: `Chờ HƯ: ${mUsed}` }));
+                }
+              } else {
+                metaBadges.push(
+                  el('span', { className: 'ri-peq-mini-tag is-nonmac', text: 'Không theo MAC' })
+                );
+              }
+
+              const headInner = [
+                el('span', {
+                  className: 'ri-peq-chevron',
+                  text: hasMacs ? (expanded ? '▾' : '▸') : '•',
+                }),
+                el('div', { className: 'ri-peq-card-info' }, [
+                  el('div', { className: 'ri-peq-card-title', text: item.equipmentName }),
+                  metaBadges.length > 0
+                    ? el('div', { className: 'ri-peq-card-meta' }, metaBadges)
+                    : null,
+                ].filter(Boolean)),
+                el('span', { className: 'ri-peq-qty-pill', text: qtyLabel }),
+              ];
+
+              const cardParts = [
+                hasMacs
+                  ? el(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'ri-peq-card-head',
+                        'aria-expanded': expanded ? 'true' : 'false',
+                        onClick: () => {
+                          state.partnerEquipExpandedIds[item.key] = !expanded;
+                          renderPartnerEquipResultsSlot();
+                        },
+                      },
+                      headInner
+                    )
+                  : el('div', { className: 'ri-peq-card-head is-static' }, headInner),
+              ];
+
+              if (hasMacs && expanded) {
+                cardParts.push(
+                  el(
+                    'div',
+                    { className: 'ri-peq-mac-list' },
+                    item.filteredMacs.map((m) =>
+                      el('div', { className: 'ri-peq-mac-row' }, [
+                        el('div', { className: 'ri-peq-mac-top' }, [
+                          el('button', {
+                            type: 'button',
+                            className: 'ri-peq-mac-code-btn',
+                            title: `Chạm để chép MAC ${m.mac}`,
+                            'aria-label': `Chép MAC ${m.mac}`,
+                            text: m.mac,
+                            onClick: async () => {
+                              await copyTextSafe(m.mac);
+                              state.partnerEquipNotice = `Đã chép MAC ${m.mac}.`;
+                              state.partnerEquipNoticeTone = 'ok';
+                              renderPartnerNoticeBanner();
+                            },
+                          }),
+                          el('span', {
+                            className: `ri-peq-usage-chip ${m.isUsedOrPending ? 'is-used' : 'is-avail'}`,
+                            text: `${m.isUsedOrPending ? '●' : '✓'} ${m.useDesc}`,
+                          }),
+                        ]),
+                        el('div', { className: 'ri-peq-mac-bottom' }, [
+                          el('span', {
+                            className: `ri-peq-cond-chip is-${m.conditionKey}`,
+                            text: m.statusDesc,
+                          }),
+                          el('span', {
+                            className: `ri-peq-contract-chip${m.hasContract ? ' is-bound' : ''}`,
+                            text: m.hasContract ? `HĐ: ${m.contract}` : 'HĐ: -',
+                          }),
+                        ]),
+                      ])
+                    )
+                  )
+                );
+              }
+
+              return el('div', { className: 'ri-peq-card' }, cardParts);
+            });
+
+            peqResultsSlot.appendChild(el('div', { className: 'ri-peq-list' }, cards));
+          }
+
+          itemSearchInput.addEventListener('input', (e) => {
+            state.partnerEquipItemSearch = e.target.value;
+            renderPartnerEquipResultsSlot();
+          });
+
+          expandToggleBtn.addEventListener('click', () => {
+            const fRes = filterPartnerEmployeeEquipmentDebt(debt, {
+              conditionFilter: state.partnerEquipConditionFilter,
+              search: state.partnerEquipItemSearch,
+            });
+            const expandableItems = fRes.items.filter(
+              (i) => i.isMac && Array.isArray(i.filteredMacs) && i.filteredMacs.length > 0
+            );
+            const currentlyAllExpanded =
+              expandableItems.length > 0 && expandableItems.every((i) => isPeqItemExpanded(i));
+            const nextState = !currentlyAllExpanded;
+            for (const item of expandableItems) {
+              state.partnerEquipExpandedIds[item.key] = nextState;
+            }
+            renderPartnerEquipResultsSlot();
+          });
+
+          copyDebtBtn.addEventListener('click', async () => {
+            const fRes = filterPartnerEmployeeEquipmentDebt(debt, {
+              conditionFilter: state.partnerEquipConditionFilter,
+              search: state.partnerEquipItemSearch,
+            });
+            const txt = formatPartnerEmployeeDebtClipboardText(debt, fRes, {
+              filterLabel: activeFilterDef ? activeFilterDef.label : '',
+            });
+            if (!txt) return;
+            await copyTextSafe(txt);
+            state.partnerEquipNotice = `Đã chép vật tư tạm ứng của ${debt.empAccount}.`;
+            state.partnerEquipNoticeTone = 'ok';
+            renderPartnerNoticeBanner();
+          });
+
+          renderPartnerEquipResultsSlot();
+
+          sheetParts.push(
+            el('div', { className: 'ri-peq-tools-row' }, [
+              itemSearchInput,
+              expandToggleBtn,
+              copyDebtBtn,
+            ]),
+            peqResultsSlot
           );
         }
       }
@@ -20142,6 +21290,8 @@ export function mountRemoteInside({
         renderMain();
         if (state.confirmAction && state.confirmAction.id === 'manage_recall') {
           loadRecallModal(state.contractInput);
+        } else if (state.confirmAction && state.confirmAction.id === 'partner_equipment_debt') {
+          loadPartnerEquipDebtModal({ forceRefresh: true });
         } else if (state.confirmAction && state.confirmAction.id === 'equipment_debt') {
           loadEquipmentDebtModal({ allowAutoSetup: true });
         }
@@ -20159,6 +21309,8 @@ export function mountRemoteInside({
       refreshSessionStatus();
       if (state.confirmAction && state.confirmAction.id === 'manage_recall') {
         loadRecallModal(state.contractInput);
+      } else if (state.confirmAction && state.confirmAction.id === 'partner_equipment_debt') {
+        loadPartnerEquipDebtModal({ forceRefresh: true });
       } else if (state.confirmAction && state.confirmAction.id === 'equipment_debt') {
         loadEquipmentDebtModal({ allowAutoSetup: true });
       }

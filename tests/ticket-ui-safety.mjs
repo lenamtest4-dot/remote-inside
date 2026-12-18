@@ -1017,13 +1017,13 @@ export async function runTicketUiSafetyTests() {
     const api = createTicketUiHarness({
       userscriptMode: true,
       adapters: {
-        completeDeploymentTicket: async () => { gatedCalls += 1; return { status: 'ok' }; },
-        updateDeploymentCameraPhone: async () => { gatedCalls += 1; return { status: 'ok' }; },
-        updateMaintenanceEquipments: async () => { gatedCalls += 1; return { status: 'ok' }; },
-        updateMaintenanceServiceInit: async () => { gatedCalls += 1; return { status: 'ok' }; },
-        updateMaintenanceErrorComplete: async () => { gatedCalls += 1; return { status: 'ok' }; },
-        updateMaintenanceTicketInfoAndStatus: async () => { gatedCalls += 1; return { status: 'ok' }; },
-        returnMaintenanceTicketStatus: async () => { gatedCalls += 1; return { status: 'ok' }; },
+        completeDeploymentTicket: async () => { gatedCalls += 1; return { status: 'ok', outcome: 'succeeded' }; },
+        updateDeploymentCameraPhone: async () => { gatedCalls += 1; return { status: 'ok', outcome: 'succeeded' }; },
+        updateMaintenanceEquipments: async () => { gatedCalls += 1; return { status: 'ok', outcome: 'succeeded' }; },
+        updateMaintenanceServiceInit: async () => { gatedCalls += 1; return { status: 'ok', outcome: 'succeeded' }; },
+        updateMaintenanceErrorComplete: async () => { gatedCalls += 1; return { status: 'ok', outcome: 'succeeded' }; },
+        updateMaintenanceTicketInfoAndStatus: async () => { gatedCalls += 1; return { status: 'ok', outcome: 'succeeded' }; },
+        returnMaintenanceTicketStatus: async () => { gatedCalls += 1; return { status: 'ok', outcome: 'succeeded' }; },
       },
     });
     assert.equal(api.uiTicketIsExactEContractSigned({ State: 'Signed' }), true);
@@ -1032,35 +1032,38 @@ export async function runTicketUiSafetyTests() {
     assert.equal(api.uiTicketIsExactEContractPending({ State: 'NotPending' }), false);
 
     seedOpenDeploy(api);
-    assert.equal(api.handleDeployComplete().reason, 'unverified_complete_protocol');
     assert.equal((await api.handleDeployUpdateCameraPhone()).reason, 'missing_cmr_phone_item');
+    assert.equal((await api.handleDeployComplete()).status, 'ok');
+    assert.equal(gatedCalls, 1, 'Controlled Complete handler should call completeDeploymentTicket once');
 
     seedOpenMaint(api);
-    assert.equal(api.handleMaintSaveMaterials().reason, 'unverified_material_update_protocol');
-    assert.equal(api.handleMaintSaveErrors().reason, 'unverified_error_complete_protocol');
-    assert.equal(api.handleMaintSaveInfoOrStatus(true).reason, 'unverified_status_transition_blocked');
-    assert.equal(api.handleMaintReturnStatus().reason, 'unverified_return_status_blocked');
+    assert.equal((await api.handleMaintSaveMaterials()).status, 'ok');
+    api.state.maintEditErrors = [];
+    assert.equal((await api.handleMaintSaveErrors()).status, 'validation_error'); // empty maintEditErrors blocks locally
+    assert.equal((await api.handleMaintSaveInfoOrStatus(true)).status, 'ok');
+    assert.equal((await api.handleMaintReturnStatus()).status, 'ok');
 
     // Non-status save_info must strictly reject invalid non-string lengthLink
+    const callsBeforeInvalid = gatedCalls;
     api.state.maintLengthLink = { bad: 1 };
     const rBadLen = await api.handleMaintSaveInfoOrStatus(false);
     assert.equal(rBadLen.status, 'validation_error');
-    assert.equal(gatedCalls, 0, 'Live gates & invalid draft must make 0 adapter calls');
+    assert.equal(gatedCalls, callsBeforeInvalid, 'Invalid draft must make 0 adapter calls');
 
-    // Gated handlers invoked directly while busy must return write_in_flight without clobbering active notice
+    // Busy handlers invoked directly while busy must return write_in_flight without clobbering active notice
     api.state.deployBusyAction = 'sync_online';
     api.state.deployNotice = 'ACTIVE_NOTICE';
-    assert.equal(api.handleDeployComplete().reason, 'write_in_flight');
+    assert.equal((await api.handleDeployComplete()).reason, 'write_in_flight');
     assert.equal((await api.handleDeployUpdateCameraPhone()).reason, 'write_in_flight');
     assert.equal(api.state.deployNotice, 'ACTIVE_NOTICE');
     api.state.deployBusyAction = '';
 
     api.state.maintBusyKey = 'add_note';
     api.state.maintNotice = 'ACTIVE_MAINT';
-    assert.equal(api.handleMaintSaveMaterials().reason, 'write_in_flight');
-    assert.equal(api.handleMaintSaveErrors().reason, 'write_in_flight');
-    assert.equal(api.handleMaintSaveInfoOrStatus(true).reason, 'write_in_flight');
-    assert.equal(api.handleMaintReturnStatus().reason, 'write_in_flight');
+    assert.equal((await api.handleMaintSaveMaterials()).reason, 'write_in_flight');
+    assert.equal((await api.handleMaintSaveErrors()).reason, 'write_in_flight');
+    assert.equal((await api.handleMaintSaveInfoOrStatus(true)).reason, 'write_in_flight');
+    assert.equal((await api.handleMaintReturnStatus()).reason, 'write_in_flight');
     assert.equal(api.state.maintNotice, 'ACTIVE_MAINT');
     api.state.maintBusyKey = '';
   }
@@ -2654,11 +2657,16 @@ export async function runTicketUiSafetyTests() {
         isUserscriptEnv: () => true,
         updateMaintenanceEquipments: async () => {
           maintEqWriteCalls += 1;
-          return { status: 'error', reason: 'unverified_camera_material_protocol', mutationAttempted: false };
+          return {
+            status: 'ok',
+            outcome: 'succeeded',
+            mode: 'live',
+            materials: maintenanceAdapter.normalizeMaintenanceMaterials({}),
+          };
         },
         completeDeploymentTicket: async () => {
           deployCompleteCalls += 1;
-          return { status: 'error', reason: 'unverified_complete_protocol', mutationAttempted: false };
+          return { status: 'ok', outcome: 'succeeded', mode: 'live' };
         },
       },
     });
@@ -2762,12 +2770,12 @@ export async function runTicketUiSafetyTests() {
 
     const saveMatBtn = findNodes(
       maintMatTree,
-      (n) => n.tagName === 'BUTTON' && /Lưu vật tư \(Tạm khóa\)/.test(n.textContent || '')
+      (n) => n.tagName === 'BUTTON' && /Lưu vật tư sử dụng & thu hồi/.test(n.textContent || '')
     )[0];
-    assert.ok(saveMatBtn && saveMatBtn.disabled === true, 'Live material save button must remain locked');
+    assert.ok(saveMatBtn && saveMatBtn.disabled === false, 'Controlled material save button must be enabled');
     const matWriteRes = await api.handleMaintSaveMaterials();
-    assert.equal(matWriteRes.reason, 'unverified_material_update_protocol');
-    assert.equal(maintEqWriteCalls, 0);
+    assert.equal(matWriteRes.status, 'ok');
+    assert.equal(maintEqWriteCalls, 1);
 
     // BT CheckReplace=1 & mixed state
     const matNormPending = maintenanceAdapter.normalizeMaintenanceMaterials({
@@ -2807,6 +2815,20 @@ export async function runTicketUiSafetyTests() {
     assert.ok(
       findNodes(deployCompReceivedTree, (n) => (n.textContent || '').includes('Đã nhận ca') && (n.textContent || '').includes('kết quả thực tế có thể khác')).length >= 1
     );
+    const activeCompBtn = findNodes(
+      deployCompReceivedTree,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Hoàn tất phiếu TK'
+    )[0];
+    assert.ok(activeCompBtn && activeCompBtn.disabled === false, 'TK complete button must be enabled for active status');
+
+    deploySum.ticket.status = 1;
+    const deployCompDoneTree = api.renderConfirmSheet();
+    const doneCompBtn = findNodes(
+      deployCompDoneTree,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Hoàn tất phiếu TK'
+    )[0];
+    assert.ok(doneCompBtn && doneCompBtn.disabled === true, 'TK complete button must disable on terminal status=1');
+
     deploySum.ticket.status = undefined;
     const deployCompMissingTree = api.renderConfirmSheet();
     assert.equal(
@@ -2816,12 +2838,12 @@ export async function runTicketUiSafetyTests() {
     );
     const completeBtn = findNodes(
       deployCompMissingTree,
-      (n) => n.tagName === 'BUTTON' && /Hoàn tất trực tiếp \(Tạm khóa\)/.test(n.textContent || '')
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Hoàn tất phiếu TK'
     )[0];
-    assert.ok(completeBtn && completeBtn.disabled === true, 'TK complete button must remain disabled');
+    assert.ok(completeBtn && completeBtn.disabled === false);
     const compRes = await api.handleDeployComplete();
-    assert.equal(compRes.reason, 'unverified_complete_protocol');
-    assert.equal(deployCompleteCalls, 0);
+    assert.equal(compRes.status, 'ok');
+    assert.equal(deployCompleteCalls, 1);
   }
 
   // T2.29: TK Type=96 CMR phone single-dispatch safe edit, BBĐT Signed/Error distinction, userInfo stale guard & unknown lock + BT IsReturnStatus=false hint
@@ -3353,6 +3375,94 @@ export async function runTicketUiSafetyTests() {
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(apiCross.state.confirmAction && apiCross.state.confirmAction.id, 'partner_equipment_debt');
     assert.equal(apiCross.state.partnerEquipSelectedAccount, 'ktv.mau01');
+  }
+
+  // T2.33: BT Service tab 5-level ancestor InfoBases filter, export-catalog Vietnamese labels, LevelId 5001..5005 ordering
+  {
+    const api = createTicketUiHarness();
+    seedOpenMaint(api, { contract: 'SGN302000', objId: 3020, supId: 4020 });
+    api.state.maintTab = 'service';
+    api.state.maintCatalogInit = {
+      Service: { Infos: [{ Code: '1', Desc: 'Internet', Enabled: true }] },
+      InitStatus: {
+        Infos: [
+          { Code: '1001', Desc: 'Mất kết nối LOS', Enabled: true, InfoBases: [{ LevelId: 1, Code: '1' }] },
+          { Code: '1002', Desc: 'Chậm / chập chờn', Enabled: true, InfoBases: [{ LevelId: 1, Code: '1' }] },
+        ],
+      },
+    };
+    api.state.maintExportCatalog = [
+      { CategoryCode: 'ErrorElement', Code: 'EL1', Desc: 'Cáp thuê bao ngoài trời', Enabled: true },
+      { CategoryCode: 'ErrorReason', Code: 'RS1', Desc: 'Đứt cáp quang', Enabled: true },
+      { CategoryCode: 'ProcessingDirection5002', Code: 'PR5002', Desc: 'Thay mới đoạn cáp', Enabled: true },
+      { CategoryCode: 'ProcessingDirection5001', Code: 'PR5001', Desc: 'Hàn nối lại cáp', Enabled: true },
+    ];
+    api.state.maintErrorCatalog = {
+      1: {
+        ErrorElement: {
+          Infos: [
+            { Code: 'EL1', Desc: '', Enabled: true, InfoBases: [{ LevelId: 1, Code: '1' }, { LevelId: 2, Code: '1001' }] },
+            { Code: 'EL_OTHER', Desc: 'Lỗi Init khác', Enabled: true, InfoBases: [{ LevelId: 1, Code: '1' }, { LevelId: 2, Code: '1002' }] },
+          ],
+        },
+        ErrorReason: {
+          Infos: [
+            { Code: 'RS1', Desc: '', Enabled: true, InfoBases: [{ LevelId: 1, Code: '1' }, { LevelId: 2, Code: '1001' }, { LevelId: 3, Code: 'EL1' }] },
+            { Code: 'RS_LEAK', Desc: 'Lý do rò rỉ Init 1002', Enabled: true, InfoBases: [{ LevelId: 1, Code: '1' }, { LevelId: 2, Code: '1002' }, { LevelId: 3, Code: 'EL1' }] },
+          ],
+        },
+        ProcessingDiretions: {
+          Infos: [
+            { Code: 'PR5002', Desc: '', LevelId: 5002, Enabled: true, InfoBases: [{ LevelId: 1, Code: '1' }, { LevelId: 2, Code: '1001' }, { LevelId: 3, Code: 'EL1' }, { LevelId: 4, Code: 'RS1' }] },
+            { Code: 'PR5001', Desc: '', LevelId: 5001, Enabled: true, InfoBases: [{ LevelId: 1, Code: '1' }, { LevelId: 2, Code: '1001' }, { LevelId: 3, Code: 'EL1' }, { LevelId: 4, Code: 'RS1' }] },
+          ],
+        },
+      },
+    };
+    api.state.maintErrServiceCode = '1';
+    api.state.maintErrInitCode = '1001';
+    api.state.maintErrElementCode = 'EL1';
+    api.state.maintErrReasonCode = 'RS1';
+    api.state.maintErrProcCode = 'PR5001';
+    api.state.maintEditErrors = [
+      {
+        ServiceCode: '1',
+        InitStatusCode: '1001',
+        ErrorElementCode: 'EL1',
+        ErrorReasonCode: 'RS1',
+        ProcessingDiretions: [{ ProcessingDiretionCode: 'PR5002', LevelId: 5002 }],
+      },
+    ];
+
+    const tree = api.renderConfirmSheet();
+    const elSel = findNodes(tree, (n) => n.id === 'ri-maint-err-el')[0];
+    const rsSel = findNodes(tree, (n) => n.id === 'ri-maint-err-rs')[0];
+    const procSel = findNodes(tree, (n) => n.id === 'ri-maint-err-proc')[0];
+    assert.ok(elSel && rsSel && procSel);
+
+    const elOpts = findNodes(elSel, (n) => n.tagName === 'OPTION').map((o) => o.textContent);
+    assert.ok(elOpts.includes('Cáp thuê bao ngoài trời'));
+    assert.equal(elOpts.includes('Lỗi Init khác'), false);
+
+    const rsOpts = findNodes(rsSel, (n) => n.tagName === 'OPTION').map((o) => o.textContent);
+    assert.ok(rsOpts.includes('Đứt cáp quang'));
+    assert.equal(rsOpts.includes('Lý do rò rỉ Init 1002'), false, 'Ancestor check must block EL1 row belonging to InitStatus 1002');
+
+    const procOpts = findNodes(procSel, (n) => n.tagName === 'OPTION').map((o) => o.textContent);
+    assert.equal(procOpts[1], 'Hàn nối lại cáp', 'LevelId 5001 must sort before 5002');
+    assert.equal(procOpts[2], 'Thay mới đoạn cáp');
+
+    const savedMeta = findNodes(tree, (n) => (n.className || '').includes('ri-history-meta')).map((n) => n.textContent);
+    assert.ok(
+      savedMeta.some((txt) => txt.includes('Cáp thuê bao ngoài trời') && txt.includes('Đứt cáp quang') && txt.includes('Thay mới đoạn cáp')),
+      'Saved error cards must display Vietnamese labels hydrated from export-catalog'
+    );
+
+    const addErrBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === '+ Thêm dòng lỗi')[0];
+    assert.ok(addErrBtn);
+    addErrBtn.dispatchEvent('click');
+    assert.equal(api.state.maintEditErrors.length, 2);
+    assert.equal(api.state.maintEditErrors[1].ProcessingDiretions[0].LevelId, 5001, 'Added row must preserve catalog LevelId 5001');
   }
 
   console.log('   OK: UI Ticket Lifecycle & Concurrency Tests (T2) passed.');

@@ -1,14 +1,17 @@
-# MEMORY.md — Remote Inside (v0.18.6)
+# MEMORY.md — Remote Inside (v0.18.7)
 
 - **Mục tiêu:** Gom các cổng nội bộ FPT (`Inside`, `FOX-ERP`/`Partner`, `Port`, `Vật tư`, `Radius`, v.v.) về giao diện 1 tay gọn nhẹ cho **Android (`.apk`)**, **iPhone (`.ipa`/Safari)** và **MacBook/PC**.
-- **Đã phát hành ở `v0.18.6` (Vật tư tạm ứng KTV trên Partner):**
-  - **Chỉ đọc 100% Partner Portal:** Nút `Vật tư tạm ứng (Mới/TSD/HƯ)` trên tab `Vật tư` gọi trực tiếp JSON POST cookie-SSO (`getUserInfo`, `getPartnersBlocksByLocation`, `getEmployeeBacklogs`, `getEmployeeEquipmentDebt`), gom `EquipmentMacs` theo `EquipmentId`, hiển thị **Hàng mới / Tái sử dụng / Khả dụng (xanh) / Đã sử dụng - Chờ hoàn ứng (đỏ) / Hợp đồng / MAC** kèm 4 ô KPI, 5 tab lọc, chép MAC/Zalo 1 chạm và nút nhảy `Mới / TSD / HƯ` từ NextGen `Theo KTV`; thêm Section 28 (`tests/verify.mjs`) và `T2.32` (`tests/ticket-ui-safety.mjs`).
-- **Đã phát hành ở `v0.18.5` (tối ưu UX sau giả lập 9 màn hình `v0.18.4`):**
-  - **Tự cuộn thông minh:** `scrollResultCardIntoView()` tự đo chiều cao `.ri-topbar` (`scrollMarginTop = height + 12px`) và cuộn xuống `.ri-result-card` sau khi tra cứu/chạy lệnh; `scrollActiveTabIntoView()` căn tab đang chọn trên `.ri-tabs` và `.ri-sheet-tabs`.
-  - **Gọn modal `TK` / `BT`:** Đổi tab con sang 1 hàng ngang `.ri-sheet-tabs` (6 tab `TK`, 5 tab `BT`), biến nút phụ header (`Mở phiếu gốc`, `Mở Chuyển Cloud (Partner)`, `Mở FOX-ERP`, `Tải lại`) thành `.ri-sheet-mini-btn`, cập nhật mô tả `TK` (sửa SĐT CMR có kiểm soát), và dùng `.ri-sheet-buttons.is-static` cho thanh `Đóng` 1 nút khỏi che nội dung; thêm test `T2.31`.
-- **Đã phát hành ở `v0.18.4` (kế thừa `v0.18.3` & `v0.18.2`):**
-  - **Đưa nút cập nhật ra ngoài:** Thêm `Cập nhật ứng dụng` ngay trên màn hình khóa đăng nhập `renderAuthGatePanel` (kể cả khi `checking`/`syncing`) và nút `Cập nhật` trên thanh đỉnh `renderTopBar` ở app Android/iOS (`triggerNativeAppUpdate()` zero-arg `checkForAppUpdate()`, fallback link release), giữ nguyên menu trong `Tiện ích`.
-  - **Tối ưu UX/UI & WCAG 2.2:** Thẻ Auth Gate gọn, ghost-danger reset phiên, `.ri-icon-btn.ri-wide-btn` giữ thanh đỉnh 1 hàng `< 640px`, `.ri-tabs` segmented rail, nút `Dán` nổi bật, cam `#CA4800` (>= 4.7:1), `:focus-visible`, `scroll-margin-top: 64px` & test `T2.30`.
-- **Đã phát hành từ `v0.18.3`:** Mở lại sửa SĐT CMR (`TK`, `Type=96` + `StatusContract=1` + `BBĐT Signed`, gửi 1 lần, chờ 15s đối chiếu `reveal-phone`); hiển thị chỉ đọc BT (`AccountReplace`, `CheckReplace=1/2`, phụ độc lập) & TK.
-- **Khóa an toàn (giữ nguyên):** Khóa ghi vật tư/Camera BT, đóng/hoàn tất/trả tình trạng (`TK`/`BT`), live `save_errors`, `reply-discussion`, `update-assign-manual-gw-v2`, gửi Tích hẹn/Ưu tiên BT, tải Tích hẹn live, `PORTALS.camera.locked = true`.
-- **Kiểm chứng & Bảo mật:** Bộ test Node (`npm run build`, `npm test` mục 1–28, `T1`, `T2` gồm `T2.32`, `cmp -s`) + giả lập Chrome headless 390×844; không ghi PII, cookie, token, mật khẩu hay mã HĐ vào repo.
+- **Đã phát hành ở `v0.18.7` (Đồng bộ cấu trúc TK/BT & mở khóa có kiểm soát 5 thao tác ghi):**
+  - **Đồng bộ cấu trúc BT & TK từ bản quét FOX-ERP (`Trợ lý cá nhân` / `4180`):**
+    - **BT (`maintenance.js` + `app.js`):** Bổ sung `export-catalog`, lọc đủ chuỗi tổ tiên `InfoBases` (`maintMatchesErrorTreeAncestors`), sắp xếp `LevelId` (`5001..5005`), retry 1x đọc `get-info-errror-complete`, đồng bộ `MAINT_STATUS.ChoXacMinh (96)`, chuyển trạng thái `5` về `backlog`, đủ 8 `MAINT_CONTRACT_STATUS_LABELS` và `clSourceName` (`MaintenanceRequestFrom`); thêm `reception-channels` & `get-replace-mac`.
+    - **TK (`deployment.js`):** Đồng bộ đủ 14 trạng thái (`2`, `3`, `4`, `6` + `DEPLOYMENT_TICKET_STATUS_LABELS`), mở rộng `DEPLOYMENT_CATALOG_KEYS`, thêm `get-deployment-records` (`normalizeDeploymentRecords`) & `get-customer-duplicates`.
+  - **Mở khóa có kiểm soát 5 thao tác ghi (`2-step + preflight + gửi 1 lần + đọc lại đối chiếu`):**
+    1. **Hoàn tất phiếu TK** (`completeDeploymentTicket` → `/api/status/completed`, chặn trạng thái kết thúc `[1, -2, -3, 3, 4, 100]`).
+    2. **Lưu nguyên nhân lỗi BT** (`handleMaintSaveErrors`: `update-service-init` + `ticket-update-error-complete`, mặc định `LevelId=5001`).
+    3. **Cập nhật / Đóng phiếu BT** (`updateMaintenanceTicketInfoAndStatus` → `ticket-update-and-complete` hỗ trợ `Complete` & đổi `Final_Status`).
+    4. **Trả tình trạng phiếu BT** (`returnMaintenanceTicketStatus` → `return-final-status`, đọc lại xác nhận về tồn xử lý).
+    5. **Lưu vật tư BT** (`updateMaintenanceEquipments` → `update-equipment`, đối chiếu đọc lại `lstUse`/`lstReturn`; giữ read-only dòng Camera `CheckReplace=2`).
+- **Đã phát hành ở `v0.18.6`:** Vật tư tạm ứng (Mới/TSD/HƯ) chỉ đọc trên Partner Portal (`getEmployeeEquipmentDebt`) + nút nhảy `Mới / TSD / HƯ` từ NextGen `Theo KTV`.
+- **Đã phát hành ở `v0.18.5`–`v0.18.2`:** Tự cuộn `scrollResultCardIntoView`/`scrollActiveTabIntoView`, gọn modal `TK`/`BT`, nút `Cập nhật ứng dụng` ngoài Auth Gate & thanh đỉnh, WCAG 2.2, sửa SĐT CMR (`TK`), tự tải/cài APK.
+- **Khóa an toàn (6 mục tiếp tục khóa vì chưa có endpoint/payload ghi hoặc ngữ nghĩa live đầy đủ):** `PORTALS.camera.locked = true` (`fli-mngt.fcam.vn`), BT `reply-discussion` (Giục tiến độ send), BT `update-assign-manual-gw-v2` (Phân tuyến bảo trì send), đọc slot Tích hẹn live (`fetchMaintenanceAppointmentSlots`), gửi Tích hẹn BT, gửi Ưu tiên BT.
+- **Kiểm chứng & Bảo mật:** Bộ test Node mô phỏng/tĩnh (`npm run build`, `npm test` mục 1–29, `T1`, `T2`, `cmp -s`) pass (chưa thử nghiệm trực tiếp trên VPN FOX-ERP thật từ máy dev); 0 PII/cookie/token/mật khẩu trong repo.

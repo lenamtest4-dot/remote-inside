@@ -18,7 +18,7 @@
   <script>
 (function () {
   'use strict';
-  const __REMOTE_INSIDE_VERSION__ = "0.18.6";
+  const __REMOTE_INSIDE_VERSION__ = "0.18.7";
   const __REMOTE_INSIDE_CSS__ = ":host,\n.ri-root {\n  --bg-canvas: #EEF2F6;\n  --bg-surface: #FFFFFF;\n  --bg-subtle: #E5EBF2;\n  --ink-primary: #111827;\n  --ink-muted: #4B5565;\n  --accent-signal: #CA4800;\n  --accent-signal-hover: #AD3B00;\n  --accent-signal-soft: #FFF3EB;\n  --accent-border: #F6BD92;\n  --border-crisp: #D1D9E2;\n  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.04);\n  --shadow-sheet: 0 -4px 24px rgba(15, 23, 42, 0.14);\n  --state-ok: #0F8A5F;\n  --state-ok-soft: #E9F7F1;\n  --state-warn: #B45309;\n  --state-warn-soft: #FEF6E7;\n  --state-danger: #C81E1E;\n  --state-danger-soft: #FDECEC;\n  --state-danger-border: #F5B8B8;\n\n  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Roboto', 'Segoe UI', sans-serif;\n  font-size: 15px;\n  line-height: 1.45;\n  color: var(--ink-primary);\n  box-sizing: border-box;\n  -webkit-font-smoothing: antialiased;\n  -webkit-text-size-adjust: 100%;\n}\n\n.ri-root *,\n.ri-root *::before,\n.ri-root *::after {\n  box-sizing: border-box;\n}\n\n.ri-root button,\n.ri-root input,\n.ri-root select,\n.ri-root textarea,\n.ri-root a {\n  scroll-margin-top: 64px;\n  scroll-margin-bottom: 24px;\n}\n\n.ri-root button,\n.ri-root input,\n.ri-root select {\n  font-family: inherit;\n  font-size: inherit;\n}\n\n.ri-root button:focus-visible,\n.ri-root input:focus-visible,\n.ri-root select:focus-visible,\n.ri-root textarea:focus-visible,\n.ri-root a:focus-visible {\n  outline: 2.5px solid var(--accent-signal);\n  outline-offset: 2px;\n}\n\n/* Nen boc khi mo dang hop thoai tren trang FPT (Userscript mode) */\n.ri-overlay {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483640;\n  background: rgba(20, 27, 36, 0.45);\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  overflow-y: auto;\n  -webkit-overflow-scrolling: touch;\n  padding: 0;\n}\n\n/* Khung doc lap khi chay tren preview.html */\n.ri-standalone-wrap {\n  min-height: 100dvh;\n  background: var(--bg-canvas);\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  padding: 0;\n}\n\n.ri-shell {\n  width: 100%;\n  max-width: 480px;\n  min-height: 100dvh;\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  padding-bottom: max(20px, env(safe-area-inset-bottom));\n}\n\n@media (min-width: 560px) {\n  .ri-overlay,\n  .ri-standalone-wrap {\n    padding: 20px 16px;\n  }\n\n  .ri-shell {\n    min-height: auto;\n    border: 1px solid var(--border-crisp);\n    border-radius: 14px;\n    overflow: hidden;\n    box-shadow: 0 8px 28px rgba(20, 27, 36, 0.12);\n  }\n}\n\n.ri-wide-btn,\n.ri-icon-btn.ri-wide-btn {\n  display: none;\n}\n\n@media (min-width: 640px) {\n  .ri-wide-btn,\n  .ri-icon-btn.ri-wide-btn {\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n  }\n\n  .ri-shell.is-wide {\n    max-width: 960px;\n  }\n}\n\n/* Thanh top-bar 52px dinh co dinh */\n.ri-topbar {\n  position: sticky;\n  top: 0;\n  z-index: 20;\n  min-height: 54px;\n  background: rgba(255, 255, 255, 0.94);\n  backdrop-filter: blur(8px);\n  -webkit-backdrop-filter: blur(8px);\n  border-bottom: 1px solid var(--border-crisp);\n  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);\n  padding: 8px 12px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-brand {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.ri-brand-mark {\n  width: 11px;\n  height: 11px;\n  border-radius: 3px;\n  background: var(--accent-signal);\n  box-shadow: 0 0 0 3px var(--accent-signal-soft);\n  flex-shrink: 0;\n}\n\n.ri-brand-title {\n  margin: 0;\n  font-size: 15.5px;\n  font-weight: 800;\n  letter-spacing: -0.01em;\n  color: var(--ink-primary);\n  white-space: nowrap;\n}\n\n.ri-brand-ver {\n  padding: 2px 7px;\n  border-radius: 999px;\n  background: var(--bg-subtle);\n  border: 1px solid var(--border-crisp);\n  color: var(--ink-muted);\n  font-size: 11px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n@media (max-width: 429px) {\n  .ri-brand-ver {\n    display: none;\n  }\n}\n\n.ri-topbar-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n}\n\n.ri-status-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 32px;\n  padding: 4px 10px;\n  border-radius: 999px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.ri-status-dot {\n  width: 7px;\n  height: 7px;\n  border-radius: 999px;\n  background: var(--ink-muted);\n}\n\n.ri-status-pill[data-state=\"ok\"] {\n  background: var(--state-ok-soft);\n  border-color: #B4E2D0;\n  color: var(--state-ok);\n}\n\n.ri-status-pill[data-state=\"ok\"] .ri-status-dot {\n  background: var(--state-ok);\n}\n\n.ri-status-pill[data-state=\"iam_expired\"] {\n  background: var(--state-warn-soft);\n  border-color: #F3D19E;\n  color: var(--state-warn);\n}\n\n.ri-status-pill[data-state=\"iam_expired\"] .ri-status-dot {\n  background: var(--state-warn);\n}\n\n.ri-status-pill[data-state=\"offline\"] {\n  background: var(--state-danger-soft);\n  border-color: var(--state-danger-border);\n  color: var(--state-danger);\n}\n\n.ri-status-pill[data-state=\"offline\"] .ri-status-dot {\n  background: var(--state-danger);\n}\n\n.ri-icon-btn {\n  min-height: 36px;\n  padding: 6px 10px;\n  border-radius: 9px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-icon-btn:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-icon-btn:active {\n  transform: translateY(1px);\n}\n\n.ri-icon-btn.ri-update-btn {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-icon-btn.ri-update-btn:hover {\n  background: #FFE5D3;\n}\n\n@media (max-width: 429px) {\n  .ri-topbar {\n    padding: 8px 10px;\n    gap: 6px;\n  }\n\n  .ri-topbar-actions {\n    gap: 5px;\n  }\n\n  .ri-status-pill {\n    padding: 4px 8px;\n  }\n\n  .ri-icon-btn {\n    padding: 5px 9px;\n  }\n}\n\n.ri-main {\n  padding: 12px;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.ri-card {\n  background: var(--bg-surface);\n  border: 1px solid var(--border-crisp);\n  border-radius: 14px;\n  padding: 14px;\n  box-shadow: var(--shadow-card);\n}\n\n/* Khu nhap Ma Hop Dong dung chung */\n.ri-contract-head {\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 7px;\n}\n\n.ri-contract-label {\n  display: block;\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  margin: 0;\n}\n\n.ri-contract-hint {\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  white-space: nowrap;\n}\n\n.ri-contract-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-contract-input {\n  flex: 1;\n  min-width: 0;\n  min-height: 48px;\n  padding: 10px 12px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 17px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  letter-spacing: 0.02em;\n}\n\n.ri-contract-input::placeholder {\n  font-weight: 400;\n  color: #5F6E80;\n}\n\n.ri-contract-input:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n  box-shadow: 0 0 0 3px var(--accent-signal-soft);\n}\n\n.ri-input-tool {\n  min-height: 48px;\n  min-width: 56px;\n  padding: 0 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-input-tool:hover:not(:disabled) {\n  background: var(--bg-subtle);\n}\n\n.ri-input-tool.is-accent {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-input-tool.is-accent:hover:not(:disabled) {\n  background: #FFE5D3;\n}\n\n.ri-recent-wrap {\n  margin-top: 10px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-recent-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  font-size: 12px;\n  color: var(--ink-muted);\n}\n\n.ri-text-btn {\n  background: transparent;\n  border: none;\n  padding: 4px 6px;\n  color: var(--ink-muted);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  border-radius: 6px;\n}\n\n.ri-text-btn:hover {\n  background: var(--bg-subtle);\n  color: var(--ink-primary);\n}\n\n.ri-recent-chips {\n  display: flex;\n  gap: 6px;\n  overflow-x: auto;\n  padding-bottom: 2px;\n  scrollbar-width: thin;\n}\n\n.ri-chip {\n  min-height: 40px;\n  padding: 6px 12px;\n  border-radius: 9px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.ri-chip.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n/* Thanh 5 tab cong cu */\n.ri-tabs {\n  display: flex;\n  gap: 4px;\n  overflow-x: auto;\n  padding: 4px;\n  border-radius: 12px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  scrollbar-width: none;\n}\n\n.ri-tabs::-webkit-scrollbar {\n  display: none;\n}\n\n.ri-tab {\n  min-height: 44px;\n  padding: 8px 12px;\n  border-radius: 9px;\n  border: 1px solid transparent;\n  background: transparent;\n  color: var(--ink-muted);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex-shrink: 0;\n  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;\n}\n\n.ri-tab.is-active {\n  border-color: var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), inset 0 -2.5px 0 var(--accent-signal);\n}\n\n.ri-tab.is-planned {\n  opacity: 0.72;\n  border-style: dashed;\n}\n\n.ri-tab.is-planned.is-active {\n  opacity: 1;\n  border-style: solid;\n}\n\n.ri-tab.is-locked,\n.ri-tab:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n  background: var(--bg-subtle);\n  border-style: dashed;\n}\n\n.ri-tab-sep {\n  width: 1px;\n  align-self: stretch;\n  margin: 6px 2px;\n  background: var(--border-crisp);\n  flex-shrink: 0;\n}\n\n.ri-tab-badge {\n  font-size: 11px;\n  font-weight: 600;\n  padding: 2px 6px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-tab.is-active .ri-tab-badge[data-tier=\"priority\"] {\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-tab.is-active .ri-tab-badge[data-tier=\"in_progress\"] {\n  background: #FEF3C7;\n  color: var(--state-warn);\n}\n\n/* Bang nut lenh thao tac */\n.ri-portal-head {\n  display: flex;\n  justify-content: space-between;\n  align-items: flex-start;\n  gap: 8px;\n  margin-bottom: 12px;\n}\n\n.ri-portal-name {\n  margin: 0;\n  font-size: 16px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-portal-desc {\n  margin: 2px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-portal-host {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  border-radius: 6px;\n  padding: 3px 8px;\n  white-space: nowrap;\n}\n\n.ri-planned-note {\n  margin: 0 0 10px;\n  padding: 9px 11px;\n  border-radius: 9px;\n  background: #FFFBEB;\n  border: 1px solid #FDE68A;\n  color: #92400E;\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 1.4;\n}\n\n.ri-primary-btn {\n  width: 100%;\n  min-height: 50px;\n  padding: 12px 16px;\n  border: none;\n  border-radius: 11px;\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-size: 15px;\n  font-weight: 700;\n  box-shadow: 0 2px 6px rgba(202, 72, 0, 0.24);\n  cursor: pointer;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  transition: background-color 0.14s ease, box-shadow 0.14s ease;\n}\n\n.ri-primary-btn:hover:not(:disabled) {\n  background: var(--accent-signal-hover);\n}\n\n.ri-primary-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-primary-btn:disabled,\n.ri-action-btn:disabled {\n  opacity: 0.6;\n  cursor: not-allowed;\n}\n\n.ri-ops-pad {\n  margin-top: 12px;\n  padding: 10px;\n  border-radius: 11px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n}\n\n.ri-ops-label {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  margin-bottom: 8px;\n}\n\n.ri-action-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-action-btn {\n  min-height: 48px;\n  padding: 10px 12px;\n  border-radius: 11px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n  text-align: center;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n}\n\n.ri-action-btn.is-primary {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-action-btn.is-primary:hover:not(:disabled) {\n  background: #FFE8D6;\n}\n\n.ri-action-btn.is-danger {\n  border-color: var(--state-danger-border);\n  color: var(--state-danger);\n}\n\n.ri-action-btn.is-danger:hover:not(:disabled) {\n  background: var(--state-danger-soft);\n  border-color: var(--state-danger);\n}\n\n.ri-action-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-utility-row {\n  margin-top: 10px;\n  padding-top: 10px;\n  border-top: 1px solid var(--border-crisp);\n  display: flex;\n  gap: 8px;\n}\n\n.ri-secondary-btn {\n  flex: 1;\n  min-height: 46px;\n  padding: 8px 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 13.5px;\n  font-weight: 600;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  text-align: center;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-secondary-btn:hover:not(:disabled) {\n  background: var(--bg-subtle);\n}\n\n.ri-secondary-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-secondary-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n.ri-secondary-btn.ri-update-surface-btn {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-secondary-btn.ri-update-surface-btn:hover:not(:disabled) {\n  background: #FFE5D3;\n}\n\n.ri-ghost-danger-btn {\n  width: 100%;\n  min-height: 44px;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid var(--state-danger-border);\n  background: var(--bg-surface);\n  color: var(--state-danger);\n  font-size: 14px;\n  font-weight: 700;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-ghost-danger-btn:hover:not(:disabled) {\n  background: var(--state-danger-soft);\n}\n\n.ri-ghost-danger-btn:active:not(:disabled) {\n  transform: translateY(1px);\n}\n\n.ri-ghost-danger-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n/* Khung ket qua tra ve */\n.ri-result-card {\n  scroll-margin-top: 72px;\n  border-radius: 14px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  padding: 13px;\n  box-shadow: var(--shadow-card);\n}\n\n.ri-result-card[data-tone=\"ok\"] {\n  border-color: #B4E2D0;\n}\n\n.ri-result-card[data-tone=\"warn\"] {\n  border-color: #F3D19E;\n  background: var(--state-warn-soft);\n}\n\n.ri-result-card[data-tone=\"error\"] {\n  border-color: var(--state-danger-border);\n  background: var(--state-danger-soft);\n}\n\n.ri-result-title {\n  margin: 0;\n  font-size: 15px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-result-msg {\n  margin: 4px 0 0;\n  font-size: 14px;\n  color: var(--ink-primary);\n}\n\n.ri-result-hint {\n  margin: 6px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-result-actions {\n  margin-top: 10px;\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.ri-kv-list {\n  margin: 10px 0 0;\n  padding: 0;\n  list-style: none;\n  border-top: 1px solid var(--border-crisp);\n}\n\n.ri-kv-item {\n  display: flex;\n  justify-content: space-between;\n  align-items: baseline;\n  gap: 12px;\n  padding: 8px 0;\n  border-bottom: 1px solid #EEF2F6;\n  font-size: 13px;\n}\n\n.ri-kv-item:last-child {\n  border-bottom: none;\n  padding-bottom: 0;\n}\n\n.ri-kv-key {\n  color: var(--ink-muted);\n  flex-shrink: 0;\n}\n\n.ri-kv-val {\n  color: var(--ink-primary);\n  font-weight: 600;\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-sub-section-title {\n  margin: 12px 0 4px;\n  padding-top: 10px;\n  border-top: 1px solid var(--border-crisp);\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-muted);\n}\n\n/* Cac khoi nhung chi tiet 5 muc tu he thong */\n.ri-embed-group {\n  margin-top: 14px;\n  padding-top: 12px;\n  border-top: 1px solid var(--border-crisp);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-embed-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-toolbar-title {\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-embed-toolbar-btns {\n  display: flex;\n  gap: 4px;\n}\n\n.ri-embed-card {\n  border: 1px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  overflow: hidden;\n}\n\n.ri-embed-head {\n  min-height: 44px;\n  padding: 6px 10px;\n  background: var(--bg-surface);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-title-wrap {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.ri-embed-title {\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-embed-badge {\n  font-size: 11px;\n  font-weight: 600;\n  padding: 2px 6px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  white-space: nowrap;\n}\n\n.ri-embed-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  flex-wrap: wrap;\n}\n\n.ri-embed-open-link,\n.ri-embed-toggle {\n  min-height: 32px;\n  padding: 4px 9px;\n  border-radius: 7px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.ri-embed-open-link:hover,\n.ri-embed-toggle:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-embed-toggle.is-open {\n  border-color: var(--accent-signal);\n  color: var(--accent-signal-hover);\n  background: var(--accent-signal-soft);\n}\n\n.ri-embed-body {\n  border-top: 1px solid var(--border-crisp);\n  background: #FFFFFF;\n}\n\n.ri-embed-frame {\n  width: 100%;\n  border: 0;\n  display: block;\n  background: #FFFFFF;\n}\n\n.ri-embed-demo {\n  padding: 12px;\n  font-size: 13px;\n  color: var(--ink-muted);\n  background: var(--bg-canvas);\n}\n\n/* Nhat ky thao tac */\n.ri-log-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  margin-bottom: 6px;\n}\n\n.ri-section-title {\n  margin: 0;\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-log-empty {\n  margin: 6px 0 0;\n  font-size: 13px;\n  color: var(--ink-muted);\n}\n\n.ri-log-list {\n  list-style: none;\n  margin: 0;\n  padding: 0;\n}\n\n.ri-log-item {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 10px;\n  padding: 8px 0;\n  border-bottom: 1px solid #EEF2F6;\n  font-size: 13px;\n}\n\n.ri-log-item:last-child {\n  border-bottom: none;\n  padding-bottom: 0;\n}\n\n.ri-log-main {\n  min-width: 0;\n}\n\n.ri-log-action {\n  font-weight: 600;\n  color: var(--ink-primary);\n}\n\n.ri-log-contract {\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-muted);\n  margin-left: 6px;\n}\n\n.ri-log-meta {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex-shrink: 0;\n}\n\n.ri-badge {\n  font-size: 11px;\n  font-weight: 700;\n  padding: 2px 7px;\n  border-radius: 6px;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-badge[data-status=\"ok\"] {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-badge[data-status=\"warn\"] {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-badge[data-status=\"error\"] {\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-log-time {\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n/* Hop thoai xac nhan & Ngan quet cau truc */\n.ri-sheet-backdrop {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483645;\n  background: rgba(20, 27, 36, 0.52);\n  display: flex;\n  align-items: flex-end;\n  justify-content: center;\n  padding: 0;\n}\n\n.ri-sheet {\n  position: relative;\n  width: 100%;\n  max-width: 480px;\n  max-height: 88dvh;\n  overflow-y: auto;\n  -webkit-overflow-scrolling: touch;\n  background: var(--bg-surface);\n  border-top-left-radius: 20px;\n  border-top-right-radius: 20px;\n  border: 1px solid var(--border-crisp);\n  box-shadow: var(--shadow-sheet);\n  padding: 20px 14px max(18px, env(safe-area-inset-bottom));\n}\n\n.ri-sheet::before {\n  content: '';\n  display: block;\n  width: 36px;\n  height: 4px;\n  border-radius: 999px;\n  background: var(--border-crisp);\n  margin: -8px auto 12px;\n}\n\n@media (min-width: 560px) {\n  .ri-sheet-backdrop {\n    align-items: center;\n    padding: 16px;\n  }\n\n  .ri-sheet {\n    border-radius: 16px;\n    box-shadow: 0 12px 36px rgba(15, 23, 42, 0.22);\n    padding: 18px;\n  }\n\n  .ri-sheet::before {\n    display: none;\n  }\n}\n\n.ri-sheet-title {\n  margin: 0;\n  font-size: 17px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-sheet-sub {\n  margin: 6px 0 0;\n  font-size: 14px;\n  color: var(--ink-muted);\n}\n\n.ri-confirm-contract {\n  margin: 12px 0;\n  padding: 10px 12px;\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n}\n\n.ri-confirm-code {\n  font-size: 18px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-primary);\n}\n\n.ri-confirm-meta {\n  margin-top: -6px;\n  margin-bottom: 10px;\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-confirm-input-wrap {\n  margin: 10px 0 4px;\n}\n\n.ri-confirm-label {\n  display: block;\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  margin-bottom: 6px;\n}\n\n.ri-confirm-input {\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 11px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-confirm-input:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n}\n\n.ri-inline-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 6px;\n}\n\n.ri-inline-head .ri-confirm-label {\n  margin-bottom: 0;\n}\n\n.ri-select {\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 11px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.ri-select:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n  background: var(--bg-surface);\n}\n\n.ri-field-hint {\n  margin-top: 6px;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-field-hint[data-state=\"ok\"] {\n  color: var(--state-ok);\n}\n\n.ri-field-hint[data-state=\"warn\"] {\n  color: var(--state-warn);\n}\n\n.ri-field-hint[data-state=\"error\"] {\n  color: var(--state-danger);\n}\n\n.ri-modem-info {\n  margin: 10px 0 6px;\n  padding: 11px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n}\n\n.ri-modem-mac {\n  margin-top: 4px;\n  font-size: 16px;\n  font-weight: 800;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  letter-spacing: 0.02em;\n  word-break: break-all;\n}\n\n.ri-history-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  max-height: 280px;\n  overflow-y: auto;\n}\n\n.ri-history-card {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.ri-history-macs {\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-history-meta {\n  font-size: 12px;\n  color: var(--ink-muted);\n  word-break: break-word;\n}\n\n.ri-conn-box {\n  margin: 10px 0 4px;\n}\n\n.ri-olt-detected {\n  margin: 8px 0 4px;\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid #B4E2D0;\n  background: var(--state-ok-soft);\n  color: #0B6A49;\n}\n\n.ri-olt-detected-title {\n  font-size: 13px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-olt-detected-sub {\n  margin-top: 2px;\n  font-size: 12px;\n  font-weight: 600;\n}\n\n.ri-session-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  max-height: 300px;\n  overflow-y: auto;\n  margin-bottom: 4px;\n}\n\n.ri-session-card {\n  padding: 11px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.ri-session-ip {\n  font-size: 15px;\n  font-weight: 800;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-session-meta {\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-session-actions {\n  margin-top: 6px;\n  display: flex;\n  gap: 8px;\n}\n\n.ri-session-kill-btn {\n  min-height: 44px;\n}\n\n.ri-sheet-status {\n  margin: 10px 0;\n  padding: 12px 13px;\n  border-radius: 12px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13.5px;\n  line-height: 1.45;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-sheet-status.is-loading {\n  flex-direction: row;\n  align-items: center;\n  gap: 10px;\n}\n\n.ri-sheet-status[data-tone=\"error\"] {\n  border-color: var(--state-danger-border);\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-sheet-status[data-tone=\"warn\"] {\n  border-color: #F3D19E;\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-box-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-box-item {\n  width: 100%;\n  min-height: 52px;\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-box-item:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-box-item.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n}\n\n.ri-box-item-main {\n  min-width: 0;\n}\n\n.ri-box-mac {\n  font-size: 15px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  word-break: break-all;\n}\n\n.ri-box-sub {\n  margin-top: 2px;\n  font-size: 12px;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-box-item.is-selected .ri-tab-badge {\n  background: var(--accent-signal);\n  color: #FFFFFF;\n}\n\n.ri-mode-row {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-mode-btn {\n  min-height: 46px;\n  padding: 8px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 14px;\n  font-weight: 600;\n  cursor: pointer;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-mode-btn:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-mode-btn.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-mode-btn--wide {\n  grid-column: 1 / -1;\n}\n\n.ri-reassign-results {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  margin-top: 8px;\n  max-height: 220px;\n  overflow-y: auto;\n}\n\n.ri-reassign-emp-btn {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  gap: 2px;\n  width: 100%;\n  min-height: 44px;\n  padding: 8px 10px;\n  border-radius: 9px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-reassign-emp-btn:hover {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n}\n\n.ri-reassign-emp-btn.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  box-shadow: inset 0 0 0 1px var(--accent-signal);\n}\n\n.ri-reassign-emp-title {\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n}\n\n.ri-reassign-emp-meta {\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--ink-muted);\n}\n\n.ri-reassign-preview {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 1.4;\n}\n\n.ri-port-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-port-chip {\n  min-height: 44px;\n  padding: 6px 4px;\n  border-radius: 9px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  color: var(--ink-primary);\n  font-size: 13px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  cursor: pointer;\n  text-align: center;\n}\n\n.ri-port-chip:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-port-chip.is-selected {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-weight: 700;\n}\n\n.ri-port-chip.is-busy,\n.ri-port-chip:disabled {\n  background: #F4F5F7;\n  color: #9AA5B4;\n  border-color: #E2E7EE;\n  text-decoration: line-through;\n  cursor: not-allowed;\n  opacity: 0.72;\n}\n\n.ri-textarea {\n  width: 100%;\n  min-height: 70px;\n  padding: 10px 12px;\n  border: 1.5px solid var(--border-crisp);\n  border-radius: 10px;\n  font-family: inherit;\n  font-size: 14px;\n  color: var(--ink-primary);\n  background: var(--bg-surface);\n  resize: vertical;\n}\n\n.ri-textarea:focus {\n  outline: none;\n  border-color: var(--accent-signal);\n}\n\n.ri-sheet-buttons {\n  margin-top: 14px;\n  display: flex;\n  gap: 8px;\n  position: sticky;\n  bottom: -18px;\n  background: var(--bg-surface);\n  padding-top: 10px;\n  padding-bottom: 4px;\n  border-top: 1px solid var(--border-crisp);\n  z-index: 2;\n}\n\n.ri-sheet-buttons.is-static {\n  position: static;\n  bottom: auto;\n  padding-bottom: 0;\n}\n\n.ri-sheet-meta-bar {\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  margin-bottom: 8px;\n}\n\n.ri-sheet-meta-title {\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n  word-break: break-word;\n}\n\n.ri-sheet-mini-row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.ri-sheet-mini-btn {\n  min-height: 34px;\n  padding: 5px 10px;\n  border-radius: 8px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12.5px;\n  font-weight: 600;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  white-space: nowrap;\n  transition: background-color 0.14s ease, border-color 0.14s ease;\n}\n\n.ri-sheet-mini-btn:hover:not(:disabled) {\n  background: var(--bg-subtle);\n}\n\n.ri-sheet-mini-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n.ri-sheet-mini-btn.is-accent {\n  border-color: var(--accent-border);\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n}\n\n.ri-sheet-mini-btn.is-accent:hover:not(:disabled) {\n  background: #FFE5D3;\n}\n\n.ri-sheet-tabs {\n  display: flex;\n  gap: 4px;\n  overflow-x: auto;\n  padding: 4px;\n  border-radius: 11px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  scrollbar-width: none;\n}\n\n.ri-sheet-tabs::-webkit-scrollbar {\n  display: none;\n}\n\n.ri-sheet-tab {\n  min-height: 40px;\n  padding: 7px 11px;\n  border-radius: 8px;\n  border: 1px solid transparent;\n  background: transparent;\n  color: var(--ink-muted);\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  flex-shrink: 0;\n  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;\n}\n\n.ri-sheet-tab.is-active {\n  border-color: var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--accent-signal-hover);\n  font-weight: 700;\n  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), inset 0 -2px 0 var(--accent-signal);\n}\n\n.ri-danger-btn {\n  flex: 1;\n  min-height: 48px;\n  padding: 10px 14px;\n  border: none;\n  border-radius: 11px;\n  background: var(--state-danger);\n  color: #FFFFFF;\n  font-size: 15px;\n  font-weight: 700;\n  cursor: pointer;\n  transition: background-color 0.14s ease;\n}\n\n.ri-danger-btn:hover:not(:disabled) {\n  background: #A81818;\n}\n\n.ri-danger-btn:disabled {\n  opacity: 0.48;\n  cursor: not-allowed;\n}\n\n.ri-summary-toggle {\n  cursor: pointer;\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--ink-secondary);\n  padding: 6px 2px;\n  user-select: none;\n}\n\n.ri-menu-switch-toggle {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-height: 40px;\n  margin: 6px 0 4px;\n  padding: 6px 8px;\n  border-radius: 8px;\n  background: var(--bg-subtle);\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--ink-primary);\n  cursor: pointer;\n}\n\n.ri-menu-switch-toggle input[type=\"checkbox\"] {\n  width: 17px;\n  height: 17px;\n  flex-shrink: 0;\n  accent-color: var(--accent-signal);\n}\n\n.ri-privacy-note {\n  margin: 10px 0;\n  padding: 10px;\n  border-radius: 9px;\n  background: var(--state-ok-soft);\n  border: 1px solid #B4E2D0;\n  color: #0B6A49;\n  font-size: 13px;\n}\n\n.ri-scan-stats {\n  margin-top: 10px;\n  padding: 10px;\n  border-radius: 9px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  font-size: 13px;\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 8px;\n  text-align: center;\n}\n\n.ri-scan-stat strong {\n  display: block;\n  font-size: 18px;\n  font-variant-numeric: tabular-nums;\n  color: var(--ink-primary);\n}\n\n/* Nut noi goc phai duoi trong Userscript mode */\n.ri-fab {\n  position: fixed;\n  right: 16px;\n  bottom: 16px;\n  z-index: 2147483642;\n  min-height: 46px;\n  padding: 10px 15px;\n  border-radius: 999px;\n  border: 1.5px solid #FFFFFF;\n  background: var(--accent-signal);\n  color: #FFFFFF;\n  font-size: 14px;\n  font-weight: 700;\n  box-shadow: 0 4px 14px rgba(20, 27, 36, 0.25);\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.ri-fab.is-recording {\n  background: var(--state-danger);\n}\n\n.ri-fab.is-return {\n  background: var(--state-ok);\n}\n\n.ri-recall-toolbar {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.ri-recall-toolbar > button {\n  flex: 1 1 140px;\n}\n\n.ri-recall-card.is-accessory {\n  margin-left: 12px;\n  border-left: 3px solid var(--accent-signal);\n}\n\n.ri-recall-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 8px;\n  border-radius: 6px;\n  font-size: 11px;\n  font-weight: 700;\n  white-space: nowrap;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n}\n\n.ri-recall-badge[data-tone=\"ok\"] {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-recall-badge[data-tone=\"danger\"] {\n  background: var(--state-danger-soft);\n  color: var(--state-danger);\n}\n\n.ri-recall-badge[data-tone=\"warn\"] {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-box-item .ri-tab-badge {\n  white-space: nowrap;\n  flex-shrink: 0;\n}\n\n.ri-recall-card .ri-session-actions {\n  flex-wrap: wrap;\n}\n\n.ri-recall-card .ri-session-actions > button {\n  flex: 1 1 110px;\n  width: auto;\n  white-space: nowrap;\n}\n\n.ri-recall-list {\n  max-height: 360px;\n}\n\n.ri-recall-staff-panel {\n  padding: 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--accent-signal);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.ri-recall-staff-search-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-recall-staff-search-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-recall-staff-search-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding-left: 14px;\n  padding-right: 14px;\n}\n\n.ri-recall-note-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-recall-note-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-recall-note-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding-left: 16px;\n  padding-right: 16px;\n}\n\n.ri-debt-topbar {\n  margin-top: 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-debt-meta-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-debt-picker {\n  margin-top: 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-debt-picker .ri-select,\n.ri-debt-picker .ri-confirm-input {\n  min-height: 40px;\n  padding: 7px 10px;\n}\n\n.ri-debt-filter-row {\n  display: flex;\n  gap: 6px;\n  align-items: stretch;\n}\n\n.ri-debt-filter-row .ri-select {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-debt-chip {\n  flex: 0 0 auto;\n  min-height: 40px;\n  padding: 6px 11px;\n  font-size: 13px;\n  white-space: nowrap;\n}\n\n.ri-debt-search-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.ri-debt-search-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-debt-match-count {\n  flex-shrink: 0;\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n  padding: 0 4px;\n}\n\n.ri-debt-summary-bar {\n  margin-top: 10px;\n  padding: 9px 11px;\n  border-radius: 9px;\n  border: 1.5px solid #B4E2D0;\n  background: var(--state-ok-soft);\n  color: #0B5B3E;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-debt-summary-info {\n  min-width: 0;\n}\n\n.ri-debt-summary-title {\n  font-size: 14px;\n  font-weight: 800;\n  line-height: 1.25;\n  word-break: break-word;\n}\n\n.ri-debt-summary-metric {\n  margin-top: 2px;\n  font-size: 12px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-debt-summary-actions {\n  display: flex;\n  gap: 6px;\n  flex-shrink: 0;\n}\n\n.ri-debt-pill-btn {\n  min-height: 36px;\n  padding: 6px 11px;\n  border-radius: 8px;\n  border: 1px solid #96C9B6;\n  background: #FFFFFF;\n  color: #0B5B3E;\n  font-size: 12px;\n  font-weight: 700;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.ri-debt-pill-btn:hover:not(:disabled) {\n  background: #F4FBF8;\n}\n\n.ri-debt-pill-btn.is-accent {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal);\n  color: #FFFFFF;\n}\n\n.ri-debt-pill-btn.is-accent:hover:not(:disabled) {\n  background: var(--accent-signal-hover);\n}\n\n.ri-debt-pill-btn:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.ri-debt-list {\n  display: flex;\n  flex-direction: column;\n  max-height: 380px;\n  overflow-y: auto;\n  margin-top: 8px;\n  border: 1px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-surface);\n}\n\n.ri-debt-row {\n  width: 100%;\n  min-height: 44px;\n  padding: 8px 11px;\n  border: none;\n  border-bottom: 1px solid #EEF2F6;\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-debt-row:nth-child(even) {\n  background: #F9FAFC;\n}\n\n.ri-debt-row:last-child {\n  border-bottom: none;\n}\n\n.ri-debt-row:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-debt-rank {\n  flex-shrink: 0;\n  min-width: 24px;\n  font-size: 12px;\n  font-weight: 700;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-debt-row-main {\n  min-width: 0;\n  flex: 1 1 auto;\n}\n\n.ri-debt-name {\n  flex: 1 1 auto;\n  min-width: 0;\n  font-size: 14px;\n  font-weight: 700;\n  color: var(--ink-primary);\n  word-break: break-word;\n}\n\n.ri-debt-sub {\n  font-size: 11px;\n  color: var(--ink-muted);\n}\n\n.ri-debt-qty {\n  flex-shrink: 0;\n  min-width: 44px;\n  padding: 3px 10px;\n  border-radius: 999px;\n  background: var(--accent-signal-soft);\n  color: #B44302;\n  font-size: 14px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  text-align: center;\n}\n\n/* Partner Portal — Vật tư tạm ứng KTV (.ri-peq-*) */\n.ri-peq-scope-bar {\n  margin-top: 8px;\n  padding: 8px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-peq-scope-text {\n  min-width: 0;\n  flex: 1 1 180px;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  line-height: 1.35;\n  word-break: break-word;\n}\n\n.ri-peq-scope-panel {\n  margin-top: 8px;\n  padding: 9px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--accent-border);\n  background: #FFF9F5;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ri-peq-scope-panel .ri-select {\n  min-height: 40px;\n  padding: 7px 10px;\n}\n\n.ri-peq-manual-slot {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.ri-peq-manual-slot:empty {\n  display: none;\n}\n\n.ri-peq-staff-banner {\n  margin-top: 10px;\n  padding: 8px 11px;\n  border-radius: 10px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-subtle);\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.ri-peq-staff-title {\n  font-size: 14px;\n  font-weight: 800;\n  color: var(--ink-primary);\n  word-break: break-word;\n}\n\n.ri-peq-staff-sub {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  line-height: 1.35;\n}\n\n.ri-peq-kpi-grid {\n  margin-top: 8px;\n  margin-bottom: 8px;\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 6px;\n}\n\n.ri-peq-kpi {\n  padding: 7px 5px;\n  border-radius: 9px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  text-align: center;\n  min-width: 0;\n}\n\n.ri-peq-kpi-val {\n  font-size: 17px;\n  font-weight: 800;\n  line-height: 1.15;\n  color: var(--ink-primary);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-peq-kpi-lbl {\n  margin-top: 2px;\n  font-size: 10.5px;\n  font-weight: 700;\n  color: var(--ink-muted);\n  line-height: 1.2;\n}\n\n.ri-peq-kpi.is-new {\n  border-color: #BFDBFE;\n  background: #EFF6FF;\n}\n\n.ri-peq-kpi.is-new .ri-peq-kpi-val,\n.ri-peq-kpi.is-new .ri-peq-kpi-lbl {\n  color: #1E40AF;\n}\n\n.ri-peq-kpi.is-reused {\n  border-color: #FED7AA;\n  background: #FFF7ED;\n}\n\n.ri-peq-kpi.is-reused .ri-peq-kpi-val,\n.ri-peq-kpi.is-reused .ri-peq-kpi-lbl {\n  color: #9A3412;\n}\n\n.ri-peq-kpi.is-avail {\n  border-color: #A7F3D0;\n  background: #ECFDF5;\n}\n\n.ri-peq-kpi.is-avail .ri-peq-kpi-val,\n.ri-peq-kpi.is-avail .ri-peq-kpi-lbl {\n  color: #0B5B3E;\n}\n\n.ri-peq-kpi.is-used {\n  border-color: #FECACA;\n  background: #FEF2F2;\n}\n\n.ri-peq-kpi.is-used .ri-peq-kpi-val,\n.ri-peq-kpi.is-used .ri-peq-kpi-lbl {\n  color: #B42318;\n}\n\n.ri-peq-tools-row {\n  margin-top: 8px;\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.ri-peq-tools-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n  min-height: 40px;\n  padding: 7px 10px;\n}\n\n.ri-peq-list {\n  margin-top: 8px;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-peq-card {\n  border: 1px solid var(--border-crisp);\n  border-radius: 10px;\n  background: var(--bg-surface);\n  overflow: hidden;\n}\n\n.ri-peq-card-head {\n  width: 100%;\n  min-height: 44px;\n  padding: 9px 10px;\n  border: none;\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.ri-peq-card-head:hover {\n  background: var(--bg-subtle);\n}\n\n.ri-peq-card-head.is-static {\n  cursor: default;\n}\n\n.ri-peq-card-head.is-static:hover {\n  background: var(--bg-surface);\n}\n\n.ri-peq-card-head:focus-visible,\n.ri-peq-mac-code-btn:focus-visible {\n  outline: 2.5px solid var(--accent-signal);\n  outline-offset: -2px;\n}\n\n.ri-peq-chevron {\n  flex-shrink: 0;\n  width: 16px;\n  text-align: center;\n  font-size: 13px;\n  font-weight: 800;\n  color: var(--ink-muted);\n}\n\n.ri-peq-card-info {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-peq-card-title {\n  font-size: 13.5px;\n  font-weight: 700;\n  line-height: 1.3;\n  color: var(--ink-primary);\n  word-break: break-word;\n}\n\n.ri-peq-card-meta {\n  margin-top: 4px;\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n.ri-peq-mini-tag {\n  display: inline-flex;\n  align-items: center;\n  padding: 1px 6px;\n  border-radius: 6px;\n  font-size: 11px;\n  font-weight: 700;\n  line-height: 1.35;\n}\n\n.ri-peq-mini-tag.is-new {\n  background: #EFF6FF;\n  color: #1E40AF;\n  border: 1px solid #BFDBFE;\n}\n\n.ri-peq-mini-tag.is-reused {\n  background: #FFF7ED;\n  color: #9A3412;\n  border: 1px solid #FED7AA;\n}\n\n.ri-peq-mini-tag.is-used {\n  background: #FEF2F2;\n  color: #B42318;\n  border: 1px solid #FECACA;\n}\n\n.ri-peq-mini-tag.is-nonmac {\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  border: 1px solid var(--border-crisp);\n}\n\n.ri-peq-qty-pill {\n  flex-shrink: 0;\n  padding: 3px 9px;\n  border-radius: 999px;\n  background: var(--accent-signal-soft);\n  color: #B44302;\n  font-size: 12.5px;\n  font-weight: 800;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.ri-peq-mac-list {\n  border-top: 1px solid #EEF2F6;\n  background: #F8FAFC;\n  display: flex;\n  flex-direction: column;\n}\n\n.ri-peq-mac-row {\n  padding: 8px 10px;\n  border-bottom: 1px solid #E8EDF3;\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n\n.ri-peq-mac-row:last-child {\n  border-bottom: none;\n}\n\n.ri-peq-mac-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-peq-mac-code-btn {\n  padding: 4px 8px;\n  min-height: 30px;\n  border-radius: 7px;\n  border: 1px solid #CBD5E1;\n  background: #FFFFFF;\n  color: var(--ink-primary);\n  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;\n  font-size: 12.5px;\n  font-weight: 700;\n  letter-spacing: 0.02em;\n  cursor: pointer;\n  word-break: break-all;\n}\n\n.ri-peq-mac-code-btn:hover {\n  border-color: var(--accent-signal);\n  color: var(--accent-signal-hover);\n}\n\n.ri-peq-usage-chip {\n  display: inline-flex;\n  align-items: center;\n  padding: 3px 8px;\n  border-radius: 999px;\n  font-size: 11.5px;\n  font-weight: 700;\n  white-space: nowrap;\n  flex-shrink: 0;\n}\n\n.ri-peq-usage-chip.is-avail {\n  background: #E6F7EF;\n  color: #0B5B3E;\n  border: 1px solid #9AD8BC;\n}\n\n.ri-peq-usage-chip.is-used {\n  background: #FEECEB;\n  color: #B42318;\n  border: 1px solid #F6B8B3;\n}\n\n.ri-peq-mac-bottom {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n}\n\n.ri-peq-cond-chip {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 7px;\n  border-radius: 6px;\n  font-size: 11.5px;\n  font-weight: 700;\n}\n\n.ri-peq-cond-chip.is-new {\n  background: #EFF6FF;\n  color: #1E40AF;\n  border: 1px solid #BFDBFE;\n}\n\n.ri-peq-cond-chip.is-reused {\n  background: #FFF7ED;\n  color: #9A3412;\n  border: 1px solid #FED7AA;\n}\n\n.ri-peq-cond-chip.is-other {\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  border: 1px solid var(--border-crisp);\n}\n\n.ri-peq-contract-chip {\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--ink-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.ri-peq-contract-chip.is-bound {\n  padding: 2px 7px;\n  border-radius: 6px;\n  background: #F1F5F9;\n  border: 1px solid #CBD5E1;\n  color: var(--ink-primary);\n  font-weight: 700;\n}\n\n.ri-fab.is-left {\n  right: auto;\n  left: 16px;\n  background: #334155;\n}\n\n.ri-fab-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 999px;\n  background: #FFFFFF;\n}\n\n/* Spinner don gian */\n.ri-spinner {\n  width: 16px;\n  height: 16px;\n  border: 2px solid currentColor;\n  border-right-color: transparent;\n  border-radius: 999px;\n  display: inline-block;\n  animation: ri-spin 0.7s linear infinite;\n}\n\n@keyframes ri-spin {\n  to {\n    transform: rotate(360deg);\n  }\n}\n\n/* Radius IPNAT & IPv6 edit controls */\n.ri-radius-badges {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin: 6px 0;\n}\n\n.ri-radius-card {\n  margin-top: 10px;\n  padding: 12px;\n  border-radius: 10px;\n  background: var(--bg-canvas);\n  border: 1px solid var(--border-crisp);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-radius-card-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.ri-radius-card-head .ri-confirm-label {\n  margin: 0;\n}\n\n.ri-radius-diff {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 8px;\n  border-radius: 999px;\n  font-size: 11px;\n  font-weight: 700;\n  background: var(--bg-subtle);\n  color: var(--ink-muted);\n  white-space: nowrap;\n}\n\n.ri-radius-diff.is-changed {\n  background: var(--accent-signal-soft);\n  color: #B44302;\n}\n\n.ri-radius-note-row {\n  display: flex;\n  gap: 8px;\n  align-items: stretch;\n}\n\n.ri-radius-note-row .ri-confirm-input {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-radius-note-row > button {\n  flex: 0 0 auto;\n  width: auto;\n  white-space: nowrap;\n  padding: 0 12px;\n}\n\n.ri-radius-presets {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.ri-radius-chip {\n  min-height: 34px;\n  padding: 5px 10px;\n  border-radius: 8px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-primary);\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.ri-radius-chip.is-active {\n  border-color: var(--accent-signal);\n  background: var(--accent-signal-soft);\n  color: #B44302;\n}\n\n.ri-radius-err {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--state-danger);\n}\n\n/* Android FPT Internal Portal Login Gate */\n.ri-shell.ri-auth-gate-shell {\n  max-width: 460px;\n  margin: 0 auto;\n  justify-content: center;\n}\n\n.ri-auth-gate {\n  padding: 20px 16px max(24px, env(safe-area-inset-bottom));\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n}\n\n.ri-auth-gate-head {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n}\n\n.ri-auth-brand-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n}\n\n.ri-auth-ver-pill {\n  padding: 3px 9px;\n  border-radius: 999px;\n  border: 1px solid var(--border-crisp);\n  background: var(--bg-surface);\n  color: var(--ink-muted);\n  font-size: 12px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.ri-auth-gate-sub {\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ink-muted);\n}\n\n.ri-auth-card {\n  background: var(--bg-surface);\n  border: 1px solid var(--border-crisp);\n  border-radius: 16px;\n  padding: 16px;\n  box-shadow: var(--shadow-card);\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.ri-auth-card .ri-sheet-status {\n  margin: 0;\n}\n\n.ri-auth-status-title {\n  font-size: 14px;\n  font-weight: 700;\n  line-height: 1.35;\n}\n\n.ri-auth-gate-detail {\n  font-size: 13px;\n  line-height: 1.45;\n  color: var(--ink-muted);\n}\n\n.ri-auth-gate-actions {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.ri-auth-secondary-row {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.ri-auth-gate-footer {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n  margin-top: 2px;\n}\n\n.ri-auth-privacy {\n  font-size: 12px;\n  line-height: 1.45;\n  color: var(--ink-muted);\n  text-align: center;\n  padding: 0 6px;\n}\n\n/* Phieu bao tri & Chuyen Cloud Camera */\n.ri-cloud-card {\n  padding: 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-cloud-hint {\n  font-size: 13px;\n  line-height: 1.4;\n  color: var(--ink-muted);\n}\n\n.ri-cloud-badge {\n  display: inline-flex;\n  align-items: center;\n  padding: 3px 9px;\n  border-radius: 999px;\n  font-size: 11.5px;\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.ri-cloud-badge.is-done {\n  background: var(--state-ok-soft);\n  color: var(--state-ok);\n}\n\n.ri-cloud-badge.is-ready {\n  background: var(--accent-signal-soft);\n  color: var(--accent-signal-hover);\n}\n\n.ri-cloud-badge.is-pending {\n  background: var(--state-warn-soft);\n  color: var(--state-warn);\n}\n\n.ri-mat-add-row {\n  display: flex;\n  gap: 6px;\n  align-items: stretch;\n}\n\n.ri-mat-add-row .ri-select {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.ri-mat-qty {\n  width: 68px !important;\n  flex: 0 0 68px;\n  text-align: center;\n}\n\n.ri-mat-add-btn {\n  flex: 0 0 auto;\n  width: auto !important;\n  white-space: nowrap;\n  padding-left: 12px !important;\n  padding-right: 12px !important;\n}\n\n.ri-mat-card {\n  padding: 10px 12px;\n  border-radius: 10px;\n  border: 1.5px solid var(--border-crisp);\n  background: var(--bg-canvas);\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.ri-mat-row-grid {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .ri-spinner {\n    animation: none;\n    border-style: dotted;\n  }\n  .ri-icon-btn,\n  .ri-input-tool,\n  .ri-tab,\n  .ri-sheet-mini-btn,\n  .ri-sheet-tab,\n  .ri-primary-btn,\n  .ri-secondary-btn,\n  .ri-mode-btn,\n  .ri-danger-btn,\n  .ri-ghost-danger-btn {\n    transition: none;\n  }\n  .ri-icon-btn:active,\n  .ri-primary-btn:active,\n  .ri-secondary-btn:active,\n  .ri-action-btn:active,\n  .ri-ghost-danger-btn:active {\n    transform: none;\n  }\n}\n\n/* Prevent iOS Safari / WKWebView auto-zoom when focusing inputs < 16px */\n@supports (-webkit-touch-callout: none) {\n  .ri-root input,\n  .ri-root select,\n  .ri-root textarea {\n    font-size: 16px;\n  }\n}\n";
 
 // --- config/portals.js ---
@@ -7874,6 +7874,8 @@ const DEPLOYMENT_ENDPOINTS = {
   getContractPhone: 'https://fox-erp.fpt.net/app/tkbt/tk/api/contract/get-contract-phone',
   revealPhone: 'https://fox-erp.fpt.net/app/tkbt/tk/api/contract/reveal-phone',
   getEContractRecord: 'https://fox-erp.fpt.net/app/tkbt/tk/api/record/get-e-contract-record',
+  getDeploymentRecords: 'https://fox-erp.fpt.net/app/tkbt/tk/api/record/get-deployment-records',
+  getCustomerDuplicates: 'https://fox-erp.fpt.net/app/tkbt/tk/api/contract/get-customer-duplicates',
   signEContract: 'https://fox-erp.fpt.net/app/tkbt/tk/api/record/sign-econtract',
   getModemMetrics: 'https://fox-erp.fpt.net/app/tkbt/tk/api/product-service/internet/get-modem-metrics',
   syncOnline: 'https://fox-erp.fpt.net/app/tkbt/tk/api/contract/sync-online',
@@ -7903,13 +7905,34 @@ const DEPLOYMENT_TICKET_STATUS = {
   ASSIGNED: 98,
   RECEIVED: 97,
   IN_TRANSIT: 96,
+  WAITING_DEPLOYMENT: 6,
   PROCESSING: 0,
+  ONLINE: 2,
+  CANCELLED_WRONG_INFO: 3,
+  CUSTOMER_CANCELLED_CONTRACT: 4,
   FOLLOWING: 5,
   COMPLETED: 1,
   PENDING_VERIFICATION: -1,
   CANCELLED: -2,
   DELETED: -3,
 };
+const DEPLOYMENT_TICKET_STATUS_LABELS = Object.freeze({
+  100: 'Chưa tạo phiếu',
+  99: 'Chưa phân công',
+  98: 'Đã phân công',
+  97: 'Đã nhận ca',
+  96: 'Đang di chuyển',
+  6: 'Khách hàng chờ triển khai',
+  0: 'Đang xử lý',
+  1: 'Đã xử lý hoàn tất',
+  2: 'Đã Online',
+  3: 'Hủy vì sai thông tin',
+  4: 'Khách hàng đã hủy hđ',
+  5: 'Đã xử lý đang theo dõi',
+  [-1]: 'Chờ xác minh',
+  [-2]: 'Hủy thi công',
+  [-3]: 'Đã xóa',
+});
 const DEPLOYMENT_ORDER_STATUS = {
   NORMAL: 0,
   CANCELLED: -1,
@@ -7928,12 +7951,25 @@ const DEPLOYMENT_EQUIPMENT_TYPE = {
 const DEPLOYMENT_CAMERA_PHONE_TYPE = 96;
 const DEPLOYMENT_CATALOG_KEYS = {
   SUPPORT_STATUS: 'Deloyment_SupportINFStatus',
+  OBJECT_STATUS: 'Deloyment_ObjectStatus',
   REASON_DELAY: 'ReasonCheckInLate',
   REASON_HIFPT: 'ReasonNonSetHiFPT',
   NOT_COMPLETE_WIFI: 'NoneCompleteWifi',
   REASON_UNUSE_CAP_LAN: 'ReasonUnuseCapLan',
   REASON_CHANGE_EMPLOYEE: 'ReasonChangeEmployee',
   CABLE_TYPE: 'SupportINF_CableType',
+  STATUS_SURVEY: 'StatusSurvey',
+  STATUS_RECOVERY: 'StatusRecovery',
+  NOT_OK_CAUSE: 'NotOkCause',
+  REASON_OUT_RELEASE: 'ReasonOutRelease',
+  REASON_TRANSFER_APPOINTMENT: 'ReasonTranferAppointment',
+  STATUS_REASON_RESULT: 'StatusReasonResult',
+  EQUIPMENT_FUNCTION: 'EQuipmentFunction',
+  EQUIPMENT_STATUS: 'EQuipmentStatus',
+  EQUIPMENT_STATUS_2: 'EQuipmentStatus2',
+  TYPE_CONNECTION: 'TypeConnection',
+  SERVICE_TYPE: 'ServiceType',
+  TRANSACTION_TYPE: 'TransactionType',
 };
 
 const DEMO_DATA_FILTER = [
@@ -8148,6 +8184,7 @@ function normalizeTicketSummary(contractData, selectedSupId = 0) {
     const statusDesc =
       String(t.StatusDesc || '').trim() ||
       findDataFilterText(dataFilter, DEPLOYMENT_CATALOG_KEYS.SUPPORT_STATUS, status) ||
+      DEPLOYMENT_TICKET_STATUS_LABELS[status] ||
       (status === 1 ? 'Hoàn tất' : 'Đang xử lý');
 
     return {
@@ -8322,7 +8359,7 @@ function describeDeploymentCompletionState(ticket) {
     return 'Đã quan sát trên mẫu trạng thái "Đã nhận ca": menu Thay đổi tình trạng FOX-ERP chỉ mở "Đang xử lý" và "Chờ xác minh" (kết quả thực tế có thể khác theo phiếu).';
   }
   if (status === DEPLOYMENT_TICKET_STATUS.PROCESSING) {
-    return 'Đã quan sát trên mẫu trạng thái "Đang xử lý": FOX-ERP mở "Đã xử lý đang theo dõi", "Hoàn tất" và "Chờ xác minh" (kết quả thực tế có thể khác; nút Hoàn tất trên app vẫn tạm khóa chờ kiểm chứng payload/readback).';
+    return 'Phiếu đang ở trạng thái "Đang xử lý": có thể lưu thông tin hoặc bấm Hoàn tất phiếu TK (xác nhận 2 bước + gửi 1 lần + tự đối chiếu trạng thái sau khi đóng; nếu thiếu Hi FPT / BBĐT máy chủ sẽ báo nguyên nhân cụ thể).';
   }
   if (status === DEPLOYMENT_TICKET_STATUS.COMPLETED) {
     return 'Phiếu đang ở trạng thái Hoàn tất.';
@@ -8330,7 +8367,43 @@ function describeDeploymentCompletionState(ticket) {
   if (status === DEPLOYMENT_TICKET_STATUS.PENDING_VERIFICATION) {
     return 'Phiếu đang ở trạng thái Chờ xác minh.';
   }
+  if (
+    status === DEPLOYMENT_TICKET_STATUS.CANCELLED_WRONG_INFO ||
+    status === DEPLOYMENT_TICKET_STATUS.CUSTOMER_CANCELLED_CONTRACT ||
+    status === DEPLOYMENT_TICKET_STATUS.CANCELLED ||
+    status === DEPLOYMENT_TICKET_STATUS.DELETED
+  ) {
+    return `Phiếu đang ở trạng thái đã hủy/đóng (${DEPLOYMENT_TICKET_STATUS_LABELS[status] || status}).`;
+  }
   return 'Tạm khóa Hoàn tất trực tiếp: chưa xác minh quy trình chuyển trạng thái trên FOX-ERP.';
+}
+
+/**
+ * Chuẩn hóa danh sách biên bản triển khai từ /api/record/get-deployment-records.
+ */
+function normalizeDeploymentRecords(rawList = []) {
+  const rows = Array.isArray(rawList) ? rawList : [];
+  return rows
+    .filter((r) => r && typeof r === 'object' && !Array.isArray(r))
+    .map((r) => ({
+      supId: ticketSafetyParseStrictInt(r.SupId) || 0,
+      objId: ticketSafetyParseStrictInt(r.ObjId) || 0,
+      code: String(r.Code || '').trim(),
+      contractNo: String(r.ContractNo || '').trim(),
+      confirm: Boolean(r.Confirm),
+      statusRender: Number(r.StatusRender ?? 0),
+      numberOrder: String(r.NumberOrder || '').trim(),
+      idPlhd: Number(r.ID_PLHD ?? 0),
+      confirmDate: String(r.ConfirmDate || '').trim(),
+      createDate: String(r.CreateDate || '').trim(),
+      type: Number(r.Type ?? 0),
+      flag: Number(r.Flag ?? 0),
+      tranIdStr: String(r.TranIdStr || '').trim(),
+      statusInf: Number(r.StatusInf ?? 0),
+      eContractId: Number(r.EContractId ?? 0),
+      serviceIdsStr: String(r.ServiceIdsStr || '').trim(),
+      serviceIds: Array.isArray(r.ServiceIds) ? r.ServiceIds.slice() : [],
+    }));
 }
 
 /**
@@ -10778,6 +10851,7 @@ async function completeDeploymentTicket({
   notCompleteWifi = 0,
   reasonUnuseCapLan = 0,
   grant = '',
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
   const check = validateConstructionUpdate({ outDoorReUsed, descriptionRD });
@@ -10804,21 +10878,108 @@ async function completeDeploymentTicket({
     };
   }
 
-  const guard = ticketSafetyValidateWriteContext({
+  const preflight = await foxPreflightAuthoritativeWrite({
     objId,
     supId,
     contract,
     expectedContract,
+    hash,
+    grant,
     actionLabel: 'Hoàn tất phiếu triển khai',
   });
-  if (!guard.ok) return guard;
+  if (!preflight.ok) return preflight;
 
-  return ticketSafetyBuildBlockedResult({
-    status: 'error',
-    reason: 'unverified_complete_protocol',
-    message:
-      'Tạm khóa Hoàn tất phiếu triển khai trực tiếp: chưa xác minh quy trình chuyển trạng thái hợp lệ theo từng trạng thái hiện tại trên FOX-ERP.',
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const curStatus = ticketSafetyParseStrictInt(
+    preflight.preRead && preflight.preRead.rawTicket && preflight.preRead.rawTicket.Status
+  );
+  if (
+    curStatus !== null &&
+    [
+      DEPLOYMENT_TICKET_STATUS.COMPLETED,
+      DEPLOYMENT_TICKET_STATUS.NOT_CREATED,
+      DEPLOYMENT_TICKET_STATUS.CANCELLED,
+      DEPLOYMENT_TICKET_STATUS.DELETED,
+      DEPLOYMENT_TICKET_STATUS.CANCELLED_WRONG_INFO,
+      DEPLOYMENT_TICKET_STATUS.CUSTOMER_CANCELLED_CONTRACT,
+    ].includes(curStatus)
+  ) {
+    const label = DEPLOYMENT_TICKET_STATUS_LABELS[curStatus] || String(curStatus);
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'terminal_status_blocked',
+      message: `Phiếu triển khai đang ở trạng thái "${label}" (${curStatus}), không thể Hoàn tất thêm lần nữa.`,
+    });
+  }
+
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(
+    beforeDispatch,
+    'Hoàn tất phiếu triển khai',
+    {
+      action: 'complete',
+      contract: preflight.normContract,
+      objId: numObjId,
+      supId: numSupId,
+    }
+  );
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await postFoxJson(
+    DEPLOYMENT_ENDPOINTS.statusCompleted,
+    { ...payload, ObjId: numObjId, SupId: numSupId },
+    { grant }
+  );
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(
+      res,
+      'Hoàn tất phiếu triển khai',
+      preflight.normContract
+    );
+  }
+
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Hoàn tất phiếu triển khai',
+    'FOX-ERP chưa cho hoàn tất phiếu triển khai.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const readRes = await foxReadAuthoritativeTicketSummary({
+    contract: preflight.normContract,
+    expectedObjId: numObjId,
+    hash,
+    selectedSupId: numSupId,
+    grant,
   });
+  const afterStatus =
+    readRes.ok && readRes.rawTicket
+      ? ticketSafetyParseStrictInt(readRes.rawTicket.Status)
+      : null;
+  if (
+    !readRes.ok ||
+    !readRes.rawTicket ||
+    !readRes.ticket ||
+    afterStatus !== DEPLOYMENT_TICKET_STATUS.COMPLETED
+  ) {
+    return ticketSafetyBuildUnknownResult(
+      'Hoàn tất phiếu triển khai',
+      afterStatus === null ? 'readback_failed' : 'readback_mismatch',
+      'Máy chủ đã nhận lệnh hoàn tất phiếu TK, nhưng trạng thái đọc lại chưa xác nhận Hoàn tất (1). Không tự gửi lại.',
+      preflight.normContract
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    summary: readRes.summary,
+    message: ack.message || 'Hoàn tất phiếu triển khai thành công!',
+  };
 }
 
 function normalizePartnerDataPayload(raw) {
@@ -11826,6 +11987,9 @@ const MAINT_ENDPOINTS = {
   updateServiceInit: 'https://fox-erp.fpt.net/app/tkbt/bt/api/origins/update-service-init',
   getInfoErrorComplete:
     'https://fox-erp.fpt.net/app/tkbt/bt/api/contracts/get-info-errror-complete',
+  exportCatalog: 'https://fox-erp.fpt.net/app/tkbt/bt/api/contracts/export-catalog',
+  receptionChannels: 'https://fox-erp.fpt.net/app/tkbt/bt/api/sr/reception-channels',
+  getReplaceMac: 'https://fox-erp.fpt.net/app/tkbt/bt/api/materials/get-replace-mac',
   ticketUpdateErrorComplete:
     'https://fox-erp.fpt.net/app/tkbt/bt/api/contracts/ticket-update-error-complete',
   getDiscussionByCode:
@@ -11876,9 +12040,21 @@ const MAINT_STATUS = {
   DaNhanCa: 6,
   DangDiChuyen: 7,
   DangXuLy: 10,
+  ChoXacMinh: 96,
   DongCheckList: 97,
   HuyCheckList: 100,
 };
+const MAINT_CONTRACT_STATUS_LABELS = Object.freeze({
+  0: 'Chờ kích hoạt',
+  1: 'Bình thường',
+  2: 'Ngưng vì lý do thanh toán',
+  3: 'Ngưng vì tranh chấp cước',
+  4: 'Ngưng vì lý do khác',
+  5: 'Chủ thuê bao đi vắng',
+  6: 'Đã chấm dứt hợp đồng',
+  7: 'KH đang chuyển địa điểm',
+  99: 'Chờ thanh lý',
+});
 const MAINT_CATALOG_KEYS = {
   TICKET_STATUS: 'MaintenanceTicketStatus',
   URGENT: 'MaintenanceTicketUrgent',
@@ -11891,6 +12067,16 @@ const MAINT_CATALOG_KEYS = {
   URGENT_PROGRESS_STATUS: 'TicketUrgentProgressStatus',
   REASON_ASSIGN_MANUAL: 'MaintenanceReasonAssignManual',
   REASON_TRANSFER_APPOINTMENT: 'MaintenanceReasonTransferAppointment',
+  REQUEST_FROM: 'MaintenanceRequestFrom',
+  CONTRACT_STATUS: 'MaintenanceContractStatus',
+  EQUIP_NOT_REVOKE: 'ParentNameEquipmentNotRevoke',
+  REASON_CLOSE: 'TicketReasonClose',
+  RELEASE_OUT_CAUSE: 'TicketReleaseOutCause',
+  RELEASE_OUT_ONSITE: 'ReasonReleaseOutOnsite',
+  CHECKIN_LATE_CAUSE: 'TicketCheckInLateCause',
+  INIT_STATUS: 'MaintenanceInitStatus',
+  EQUIP_FUNCTION_TYPE: 'Equipment_FunctionType',
+  CHECKLIST_ES_STATUS: 'ChecklistESStatus',
 };
 const MAINT_DEMARCATION_LOCK_REASON = 'unverified_maint_reassign_write';
 const MAINT_APPOINTMENT_LOCK_REASON = 'unverified_maint_appointment_write';
@@ -12103,9 +12289,10 @@ function maintResolveTicketStatusBucket(finalStatus, ticketStatusCfg) {
   if (checkIn(cfg.Completes)) return 'complete';
   if (checkIn(cfg.Closes)) return 'close';
   if (checkIn(cfg.Others)) return 'other';
-  if ([0, 2, 6, 7, 10].includes(num)) return 'backlog';
-  if ([1, 3, 5].includes(num)) return 'complete';
+  if ([0, 2, 5, 6, 7, 10].includes(num)) return 'backlog';
+  if ([1, 3].includes(num)) return 'complete';
   if ([97, 100].includes(num)) return 'close';
+  if (num === 96) return 'other';
   return 'other';
 }
 
@@ -12122,10 +12309,128 @@ function maintResolveStatusTitle(comboConfig, finalStatus) {
     6: 'Đã nhận ca',
     7: 'Đang di chuyển',
     10: 'Đang xử lý',
+    96: 'Chờ xác minh',
     97: 'Đóng CheckList',
     100: 'Hủy CheckList',
   };
   return fallback[Number(finalStatus)] || `Mã ${finalStatus}`;
+}
+
+/**
+ * Lập bảng tra nhãn từ /api/contracts/export-catalog (ErrorElement / ErrorReason / ProcessingDirection5001..5005).
+ */
+function buildMaintenanceExportCatalogLookup(rawRows) {
+  const byCatCode = new Map();
+  const procFallback = new Map();
+  for (const row of Array.isArray(rawRows) ? rawRows : []) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+    const cat = String(row.CategoryCode ?? '').trim();
+    const code = String(row.Code ?? '').trim();
+    const desc = String(row.Desc ?? '').replace(/\s+/g, ' ').trim();
+    if (!cat || !code || !desc) continue;
+    const key = `${cat}::${code}`;
+    if (!byCatCode.has(key) || row.Enabled === true) {
+      byCatCode.set(key, desc);
+    }
+    if (
+      /^ProcessingDirection/i.test(cat) &&
+      (!procFallback.has(code) || (!/_BK$/i.test(cat) && row.Enabled === true))
+    ) {
+      procFallback.set(code, desc);
+    }
+  }
+  const pick = (categories, code) => {
+    const cleanCode = String(code ?? '').trim();
+    if (!cleanCode) return '';
+    for (const cat of categories) {
+      const hit = byCatCode.get(`${cat}::${cleanCode}`);
+      if (hit) return hit;
+    }
+    return '';
+  };
+  return {
+    elementDesc: (row) => pick(['ErrorElement', 'ErrorElement_BK'], row && row.Code),
+    reasonDesc: (row) => pick(['ErrorReason', 'ErrorReason_BK'], row && row.Code),
+    directionDesc: (row) => {
+      const cleanCode = String((row && row.Code) ?? '').trim();
+      if (!cleanCode) return '';
+      const rawLvl = row && row.LevelId !== undefined && row.LevelId !== null ? Number(row.LevelId) : NaN;
+      if (Number.isSafeInteger(rawLvl) && rawLvl > 0) {
+        const exact = pick([`ProcessingDirection${rawLvl}`, `ProcessingDirection${rawLvl}_BK`], cleanCode);
+        if (exact) return exact;
+      }
+      return procFallback.get(cleanCode) || '';
+    },
+  };
+}
+
+/**
+ * Bổ sung nhãn tiếng Việt còn thiếu từ export-catalog và sắp xếp hướng xử lý theo LevelId 5001..5005.
+ */
+function enrichMaintenanceErrorCatalog(rawCatalog = {}, exportCatalogRows = []) {
+  const src = rawCatalog && typeof rawCatalog === 'object' && !Array.isArray(rawCatalog) ? rawCatalog : {};
+  const lookup = buildMaintenanceExportCatalogLookup(exportCatalogRows);
+
+  const enrichInfos = (section, descResolver, sortByLevel = false) => {
+    const infos = Array.isArray(section && section.Infos) ? section.Infos : [];
+    const mapped = infos
+      .filter((r) => r && typeof r === 'object' && !Array.isArray(r))
+      .map((r) => {
+        const curDesc = String(r.Desc ?? r.Tittle ?? '').replace(/\s+/g, ' ').trim();
+        const fallbackDesc = typeof descResolver === 'function' ? descResolver(r) : '';
+        return {
+          ...r,
+          Code: String(r.Code ?? ''),
+          Desc: curDesc || fallbackDesc || String(r.Code ?? ''),
+        };
+      });
+    if (sortByLevel) {
+      mapped.sort((a, b) => {
+        const la = Number(a.LevelId ?? 5001);
+        const lb = Number(b.LevelId ?? 5001);
+        if (la !== lb) return la - lb;
+        return String(a.Code).localeCompare(String(b.Code));
+      });
+    }
+    return {
+      ...(section && typeof section === 'object' && !Array.isArray(section) ? section : {}),
+      Infos: mapped,
+    };
+  };
+
+  return {
+    ...src,
+    ErrorElement: enrichInfos(src.ErrorElement, lookup.elementDesc, false),
+    ErrorReason: enrichInfos(src.ErrorReason, lookup.reasonDesc, false),
+    ProcessingDiretions: enrichInfos(src.ProcessingDiretions, lookup.directionDesc, true),
+  };
+}
+
+/**
+ * Kiểm tra InfoBases theo đúng quy tắc tổ tiên FOX-ERP:
+ * khớp cha trực tiếp (LevelId === directLevel) và toàn bộ cấp tổ tiên phía trên nếu item có khai báo LevelId đó.
+ */
+function maintMatchesErrorTreeAncestors(infoBases, directLevel, selectedAncestors = []) {
+  if (!Array.isArray(infoBases) || infoBases.length === 0) return true;
+  const directCode = String(selectedAncestors[directLevel - 1] ?? '').trim();
+  if (directCode) {
+    const hasDirect = infoBases.some(
+      (b) => b && Number(b.LevelId) === directLevel && String(b.Code ?? '').trim() === directCode
+    );
+    if (!hasDirect) return false;
+  }
+  for (let lvl = 1; lvl < directLevel; lvl += 1) {
+    const expected = String(selectedAncestors[lvl - 1] ?? '').trim();
+    if (!expected) continue;
+    const basesForLvl = infoBases.filter((b) => b && Number(b.LevelId) === lvl);
+    if (
+      basesForLvl.length > 0 &&
+      !basesForLvl.some((b) => String(b.Code ?? '').trim() === expected)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function maintFormatAppointmentSummary(appt) {
@@ -12196,7 +12501,7 @@ function normalizeMaintenanceContract(contractData, queryInfo = {}) {
     fullName: String(row.fullnamevn || row.fullname || row.name || '').trim(),
     address: String(row.location || row.address || row.locationl3 || '').trim(),
     status: statusNum,
-    statusName: statusNum === 1 ? 'Bình thường' : statusNum === 0 ? 'Chờ kích hoạt' : `Mã ${statusNum}`,
+    statusName: MAINT_CONTRACT_STATUS_LABELS[statusNum] || `Mã ${statusNum}`,
     localType: Number(row.localtype ?? 0),
     localTypeDesc: String(row.localtypedesc || row.detailservice || '').trim(),
     phone: String(row.locationphone || (mainPhoneObj && mainPhoneObj.phone) || '').trim(),
@@ -12259,6 +12564,13 @@ function normalizeMaintenanceTicketList(
     const no = buildMaintenanceTicketNo(contract, t.createdate, idx + 1, false);
     const flag = Number(t.flag ?? 0);
     const statusBucket = maintResolveTicketStatusBucket(finalStatus, ticketStatusCfg);
+    const requestFromOpts = parseMaintenanceComboOptions(comboConfig, MAINT_CATALOG_KEYS.REQUEST_FROM);
+    const clSourceNum = Number(t.requestfrom ?? 0);
+    const clSourceOpt = requestFromOpts.find(
+      (o) =>
+        (Number.isFinite(o.value) && o.value === clSourceNum) ||
+        String(o.code) === String(t.requestfrom ?? '')
+    );
 
     return {
       objId: Number(t.objid ?? 0),
@@ -12276,7 +12588,8 @@ function normalizeMaintenanceTicketList(
       addressUse: String(t.supportlocation || '').trim(),
       supportWard: String(t.supportward || '').trim(),
       supportDistrict: String(t.supportdistrict || '').trim(),
-      clSource: Number(t.requestfrom ?? 0),
+      clSource: clSourceNum,
+      clSourceName: clSourceOpt ? clSourceOpt.title : '',
       locationId: Number(det.locationid ?? 0),
       deptId: Number(t.deptid ?? 0),
       partnerId: Number(det.partnerid ?? 0),
@@ -12896,10 +13209,10 @@ const DEMO_MAINT_COMBO_CONFIG = [
 ];
 
 const DEMO_MAINT_TICKET_STATUS_CFG = {
-  Backlogs: [0, 2, 6, 7, 10],
-  Completes: [1, 3, 5],
+  Backlogs: [2, 0, 6, 7, 10, 5],
+  Completes: [1, 3],
   Closes: [97, 100],
-  Others: [],
+  Others: [96],
 };
 
 const DEMO_MAINT_EQUIP_INFOS = [
@@ -12976,6 +13289,15 @@ const DEMO_MAINT_CATALOG_INIT = {
   },
 };
 
+const DEMO_MAINT_EXPORT_CATALOG = [
+  { CategoryCode: 'ErrorElement', Code: 'EL_CAM', Desc: 'Thiết bị Camera hư hỏng', Enabled: true },
+  { CategoryCode: 'ErrorElement', Code: 'EL_ONT', Desc: 'Cáp quang đứt / suy hao cao', Enabled: true },
+  { CategoryCode: 'ErrorReason', Code: 'RS_CAM_HW', Desc: 'Lỗi phần cứng Camera — cần đổi mới & chuyển Cloud', Enabled: true },
+  { CategoryCode: 'ErrorReason', Code: 'RS_FIBER', Desc: 'Đứt dây thuê bao ngoài trời', Enabled: true },
+  { CategoryCode: 'ProcessingDirection5001', Code: 'DIR_SWAP_CAM', Desc: 'Đổi Camera mới & Chuyển Cloud trên Partner', Enabled: true },
+  { CategoryCode: 'ProcessingDirection5001', Code: 'DIR_SPLICE', Desc: 'Hàn nối lại cáp thuê bao', Enabled: true },
+];
+
 const DEMO_MAINT_ERROR_CATALOG = {
   ErrorElement: {
     Infos: [
@@ -12983,13 +13305,19 @@ const DEMO_MAINT_ERROR_CATALOG = {
         Code: 'EL_CAM',
         Desc: 'Thiết bị Camera hư hỏng',
         Enabled: true,
-        InfoBases: [{ LevelId: 2, Code: '9601' }],
+        InfoBases: [
+          { LevelId: 1, Code: '96' },
+          { LevelId: 2, Code: '9601' },
+        ],
       },
       {
         Code: 'EL_ONT',
         Desc: 'Cáp quang đứt / suy hao cao',
         Enabled: true,
-        InfoBases: [{ LevelId: 2, Code: '1001' }],
+        InfoBases: [
+          { LevelId: 1, Code: '1' },
+          { LevelId: 2, Code: '1001' },
+        ],
       },
     ],
   },
@@ -12999,13 +13327,21 @@ const DEMO_MAINT_ERROR_CATALOG = {
         Code: 'RS_CAM_HW',
         Desc: 'Lỗi phần cứng Camera — cần đổi mới & chuyển Cloud',
         Enabled: true,
-        InfoBases: [{ LevelId: 3, Code: 'EL_CAM' }],
+        InfoBases: [
+          { LevelId: 1, Code: '96' },
+          { LevelId: 2, Code: '9601' },
+          { LevelId: 3, Code: 'EL_CAM' },
+        ],
       },
       {
         Code: 'RS_FIBER',
         Desc: 'Đứt dây thuê bao ngoài trời',
         Enabled: true,
-        InfoBases: [{ LevelId: 3, Code: 'EL_ONT' }],
+        InfoBases: [
+          { LevelId: 1, Code: '1' },
+          { LevelId: 2, Code: '1001' },
+          { LevelId: 3, Code: 'EL_ONT' },
+        ],
       },
     ],
   },
@@ -13015,15 +13351,25 @@ const DEMO_MAINT_ERROR_CATALOG = {
         Code: 'DIR_SWAP_CAM',
         Desc: 'Đổi Camera mới & Chuyển Cloud trên Partner',
         Enabled: true,
-        LevelId: 4,
-        InfoBases: [{ LevelId: 4, Code: 'RS_CAM_HW' }],
+        LevelId: 5001,
+        InfoBases: [
+          { LevelId: 1, Code: '96' },
+          { LevelId: 2, Code: '9601' },
+          { LevelId: 3, Code: 'EL_CAM' },
+          { LevelId: 4, Code: 'RS_CAM_HW' },
+        ],
       },
       {
         Code: 'DIR_SPLICE',
         Desc: 'Hàn nối lại cáp thuê bao',
         Enabled: true,
-        LevelId: 4,
-        InfoBases: [{ LevelId: 4, Code: 'RS_FIBER' }],
+        LevelId: 5001,
+        InfoBases: [
+          { LevelId: 1, Code: '1' },
+          { LevelId: 2, Code: '1001' },
+          { LevelId: 3, Code: 'EL_ONT' },
+          { LevelId: 4, Code: 'RS_FIBER' },
+        ],
       },
     ],
   },
@@ -13382,7 +13728,7 @@ async function fetchMaintenanceTicketDetail({
           InitStatusCode: '9601',
           ErrorElementCode: 'EL_CAM',
           ErrorReasonCode: 'RS_CAM_HW',
-          ProcessingDiretions: [{ ProcessingDiretionCode: 'DIR_SWAP_CAM', LevelId: 4 }],
+          ProcessingDiretions: [{ ProcessingDiretionCode: 'DIR_SWAP_CAM', LevelId: 5001 }],
         },
       ],
       discussions: [
@@ -13960,6 +14306,7 @@ async function fetchMaintenanceTicket(
       comboConfig: DEMO_MAINT_COMBO_CONFIG,
       ticketStatusCfg: DEMO_MAINT_TICKET_STATUS_CFG,
       catalogInit: DEMO_MAINT_CATALOG_INIT,
+      exportCatalog: DEMO_MAINT_EXPORT_CATALOG,
       contractProducts: [
         { ServiceId: 1, ServiceName: 'Internet' },
         { ServiceId: 96, ServiceName: 'FPT Camera' },
@@ -14159,20 +14506,22 @@ async function fetchMaintenanceTicket(
     }
   }
 
-  const [userRes, comboRes, statusCfgRes, listRes, catInitRes, prodRes] = await Promise.allSettled([
-    maintRequestJson(MAINT_ENDPOINTS.userInfo, null, { method: 'POST' }),
-    maintRequestJson(MAINT_ENDPOINTS.loadComboConfig, {}),
-    maintRequestJson(MAINT_ENDPOINTS.getTicketStatus, {}),
-    maintRequestJson(MAINT_ENDPOINTS.getListContractInfo, {
-      objId,
-      contract: resolvedContract,
-      supId: objId,
-    }),
-    maintRequestJson(MAINT_ENDPOINTS.catalogGetInfoInit, { ObjId: 0, IsGetAll: true }),
-    maintRequestJson(MAINT_ENDPOINTS.getContractProduct, {
-      query: `query { contractProducts(contractId: ${objId}) { contractId, contractNo, productId, productName } }`,
-    }),
-  ]);
+  const [userRes, comboRes, statusCfgRes, listRes, catInitRes, prodRes, expCatRes] =
+    await Promise.allSettled([
+      maintRequestJson(MAINT_ENDPOINTS.userInfo, null, { method: 'POST' }),
+      maintRequestJson(MAINT_ENDPOINTS.loadComboConfig, {}),
+      maintRequestJson(MAINT_ENDPOINTS.getTicketStatus, {}),
+      maintRequestJson(MAINT_ENDPOINTS.getListContractInfo, {
+        objId,
+        contract: resolvedContract,
+        supId: objId,
+      }),
+      maintRequestJson(MAINT_ENDPOINTS.catalogGetInfoInit, { ObjId: 0, IsGetAll: true }),
+      maintRequestJson(MAINT_ENDPOINTS.getContractProduct, {
+        query: `query { contractProducts(contractId: ${objId}) { contractId, contractNo, productId, productName } }`,
+      }),
+      maintRequestJson(MAINT_ENDPOINTS.exportCatalog, null, { method: 'GET' }),
+    ]);
 
   const userJson =
     userRes.status === 'fulfilled' && userRes.value?.status === 'ok' ? userRes.value.json : null;
@@ -14213,6 +14562,11 @@ async function fetchMaintenanceTicket(
       ? ticketSafetyEvaluateReadEnvelope(prodRes.value, { requireData: false })
       : { ok: false };
   const prodRaw = prodEnv.ok ? prodEnv.data?.contractProducts || [] : [];
+  const expCatEnv =
+    expCatRes.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(expCatRes.value, { requireData: false, allowArrayJson: true })
+      : { ok: false };
+  const exportCatalog = expCatEnv.ok && Array.isArray(expCatEnv.data) ? expCatEnv.data : [];
 
   const tickets = normalizeMaintenanceTicketList(
     listRaw,
@@ -14251,6 +14605,7 @@ async function fetchMaintenanceTicket(
     comboConfig: Array.isArray(comboConfig) ? comboConfig : [],
     ticketStatusCfg,
     catalogInit,
+    exportCatalog,
     contractProducts: Array.isArray(prodRaw)
       ? prodRaw.map((p) => ({ ServiceId: p.productId, ServiceName: p.productName }))
       : [],
@@ -14689,8 +15044,7 @@ function maintErrorRowMatches(sent, srv) {
 }
 
 /**
- * Luu dieu chinh vat tu su dung & vat tu thu hoi len /api/materials/update-equipment.
- * Trên luồng thật hiện tạm khóa mọi thao tác ghi vật tư cho tới khi xác minh ngữ nghĩa ghi đè/gộp và bảo toàn trường ẩn.
+ * Luu dieu chinh vat tu su dung & vat tu thu hoi len /api/materials/update-equipment (preflight + 1 lan + doc lai).
  */
 async function updateMaintenanceEquipments({
   objId = 0,
@@ -14701,6 +15055,7 @@ async function updateMaintenanceEquipments({
   logonUser = '',
   lstUse = [],
   lstReturn = [],
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
   const check = validateMaintenanceMaterials({
@@ -14726,59 +15081,150 @@ async function updateMaintenanceEquipments({
     };
   }
 
-  const guard = ticketSafetyValidateWriteContext({
+  const preflight = await maintPreflightAuthoritativeWrite({
     objId,
     supId,
     contract,
     expectedContract,
     actionLabel: 'Cập nhật vật tư bảo trì',
   });
-  if (!guard.ok) return guard;
+  if (!preflight.ok) return preflight;
 
-  if (maintHasCameraOrLockedRow(lstUse) || maintHasCameraOrLockedRow(lstReturn)) {
-    return ticketSafetyBuildBlockedResult({
-      status: 'error',
-      reason: 'unverified_camera_material_protocol',
-      message:
-        'Tạm khóa lưu vật tư có dòng FPT Camera hoặc CheckReplace=2: chưa xác minh cơ chế ghi đè/gộp, chuyển Cloud và ràng buộc FPT Fife trên FOX-ERP.',
-    });
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Cập nhật vật tư bảo trì', {
+    action: 'save_materials',
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await maintRequestJson(MAINT_ENDPOINTS.updateEquipment, {
+    ...check.payload,
+    ObjId: numObjId,
+    SupId: numSupId,
+  });
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(
+      res,
+      'Cập nhật vật tư bảo trì',
+      preflight.normContract
+    );
   }
 
-  return ticketSafetyBuildBlockedResult({
-    status: 'error',
-    reason: 'unverified_material_update_protocol',
-    message:
-      'Tạm khóa lưu vật tư trực tiếp trên phiếu bảo trì: chưa xác minh giao thức ghi đè/gộp toàn danh sách và bảo toàn trường ẩn của FOX-ERP.',
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Cập nhật vật tư bảo trì',
+    'Cập nhật vật tư bảo trì thất bại.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const [targetRead, eqRes] = await Promise.all([
+    maintReadAuthoritativeTarget({
+      contract: preflight.normContract,
+      objId: numObjId,
+      supId: numSupId,
+    }),
+    maintRequestJson(MAINT_ENDPOINTS.getTicketEquipments, { ObjId: numObjId, SupId: numSupId }),
+  ]);
+  const eqEnv = ticketSafetyEvaluateReadEnvelope(eqRes, {
+    requireData: true,
+    fallbackMessage: 'Không đọc lại được danh sách vật tư phiếu bảo trì.',
   });
+  if (
+    !targetRead.ok ||
+    !eqEnv.ok ||
+    !eqEnv.data ||
+    typeof eqEnv.data !== 'object' ||
+    Array.isArray(eqEnv.data)
+  ) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật vật tư bảo trì',
+      'readback_failed',
+      'Máy chủ đã nhận lệnh cập nhật vật tư bảo trì, nhưng không đọc lại được ngữ cảnh phiếu và vật tư để xác minh.',
+      preflight.normContract
+    );
+  }
+
+  const readbackMaterials = normalizeMaintenanceMaterials(eqEnv.data);
+  const rowSig = (row) =>
+    `${Number(row?.CodeID || 0)}|${Number(row?.Quantity ?? 1)}|${String(row?.MacAddress || '').trim().toUpperCase()}|${Number(row?.CauseReturn || 0)}`;
+  const expectedUse = check.payload.Equipment.filter((r) => Number(r.IsReturn) === 2)
+    .map(rowSig)
+    .sort();
+  const expectedReturn = check.payload.Equipment.filter((r) => Number(r.IsReturn) === 1)
+    .map(rowSig)
+    .sort();
+  const actualUse = (readbackMaterials.lstUse || []).map(rowSig).sort();
+  const actualReturn = (readbackMaterials.lstReturn || []).map(rowSig).sort();
+  const listMatches = (a, b) => a.length === b.length && a.every((v, idx) => v === b[idx]);
+  if (!listMatches(expectedUse, actualUse) || !listMatches(expectedReturn, actualReturn)) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật vật tư bảo trì',
+      'readback_mismatch',
+      'Máy chủ đã nhận lệnh cập nhật vật tư bảo trì, nhưng danh sách vật tư đọc lại chưa khớp số lượng/mã/MAC vừa gửi.',
+      preflight.normContract
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    ticket: targetRead.ticket,
+    materials: readbackMaterials,
+    message: ack.message || 'Cập nhật vật tư bảo trì thành công!',
+  };
 }
 
 /**
- * Tai danh muc Phan tu loi / Nguyen nhan loi / Huong xu ly cho ma dich vu.
+ * Tai danh muc Phan tu loi / Nguyen nhan loi / Huong xu ly cho ma dich vu (1x retry doc, tu ghep export-catalog).
  */
 async function fetchMaintenanceErrorCatalog({
   objId = 0,
   supId = 0,
   serviceCodes = [],
+  exportCatalogRows = null,
   forceDemo = false,
 } = {}) {
   if (!isUserscriptEnv() || forceDemo) {
-    return { status: 'ok', mode: 'demo', data: DEMO_MAINT_ERROR_CATALOG };
+    return {
+      status: 'ok',
+      mode: 'demo',
+      data: enrichMaintenanceErrorCatalog(
+        DEMO_MAINT_ERROR_CATALOG,
+        Array.isArray(exportCatalogRows) ? exportCatalogRows : DEMO_MAINT_EXPORT_CATALOG
+      ),
+    };
   }
 
   const codes = (Array.isArray(serviceCodes) ? serviceCodes : [serviceCodes])
     .map((c) => ticketSafetyParseStrictInt(c))
     .filter((n) => n !== null && n > 0);
-  const res = await maintRequestJson(MAINT_ENDPOINTS.getInfoErrorComplete, {
+  const body = {
     ObjId: ticketSafetyParseStrictInt(objId) || 0,
     SupId: ticketSafetyParseStrictInt(supId) || 0,
     Request: 1,
     IsGetAll: true,
     ServiceCodes: codes,
-  });
-  const env = ticketSafetyEvaluateReadEnvelope(res, {
+  };
+  let res = await maintRequestJson(MAINT_ENDPOINTS.getInfoErrorComplete, body);
+  let env = ticketSafetyEvaluateReadEnvelope(res, {
     requireData: false,
     fallbackMessage: 'Không tải được danh mục nguyên nhân lỗi.',
   });
+  if (!env.ok && res.status !== 'iam_expired') {
+    await new Promise((r) => setTimeout(r, 150));
+    res = await maintRequestJson(MAINT_ENDPOINTS.getInfoErrorComplete, body);
+    env = ticketSafetyEvaluateReadEnvelope(res, {
+      requireData: false,
+      fallbackMessage: 'Không tải được danh mục nguyên nhân lỗi.',
+    });
+  }
   if (!env.ok) {
     return {
       status: env.status,
@@ -14786,7 +15232,24 @@ async function fetchMaintenanceErrorCatalog({
       ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
     };
   }
-  return { status: 'ok', mode: 'live', data: env.data || {} };
+  let resolvedExportRows = Array.isArray(exportCatalogRows) ? exportCatalogRows : null;
+  if (!resolvedExportRows) {
+    try {
+      const expRes = await maintRequestJson(MAINT_ENDPOINTS.exportCatalog, null, { method: 'GET' });
+      const expEnv = ticketSafetyEvaluateReadEnvelope(expRes, {
+        requireData: false,
+        allowArrayJson: true,
+      });
+      resolvedExportRows = expEnv.ok && Array.isArray(expEnv.data) ? expEnv.data : [];
+    } catch {
+      resolvedExportRows = [];
+    }
+  }
+  return {
+    status: 'ok',
+    mode: 'live',
+    data: enrichMaintenanceErrorCatalog(env.data || {}, resolvedExportRows),
+  };
 }
 
 /**
@@ -15024,7 +15487,7 @@ async function updateMaintenanceErrorComplete({
         };
       }
       const resolvedDirCode = hasPCode ? pCodeCheck.value : codeCheck.value;
-      let levelId = 4; // Tương thích nội bộ khi thiếu hoàn toàn cả LevelId lẫn Value (chưa chứng minh ngữ nghĩa API gốc)
+      let levelId = 5001; // Mặc định LevelId 5001 chuẩn cây lỗi FOX-ERP khi thiếu cả LevelId lẫn Value
       const hasLvl = maintHasRawField(d, 'LevelId');
       const hasVal = maintHasRawField(d, 'Value');
       if (hasLvl || hasVal) {
@@ -15427,24 +15890,30 @@ async function updateMaintenanceTicketInfoAndStatus(params = {}) {
   }
   const requestedStatusCode = String(params.statusCode || '').trim();
   const payloadFinalStatus = ticketSafetyParseStrictInt(payload.Final_Status);
-  if (
-    requestedStatusCode === 'Complete' ||
-    payloadFinalStatus === null ||
-    payloadFinalStatus !== currentFinalStatus
-  ) {
-    return ticketSafetyBuildBlockedResult({
-      status: 'error',
-      reason: 'unverified_status_transition_blocked',
-      message:
-        'Tạm khóa đóng phiếu / chuyển trạng thái bảo trì trực tiếp: chưa xác minh quy trình chuyển trạng thái, điều kiện HiFPT và lỗi trên phiếu gốc FOX-ERP.',
-    });
+  if (payloadFinalStatus === null || payloadFinalStatus < 0) {
+    return {
+      status: 'validation_error',
+      outcome: 'needs_info',
+      mutationAttempted: false,
+      message: 'Mã tình trạng phiếu bảo trì (Final_Status) không hợp lệ.',
+    };
   }
+  const isStatusTransition =
+    requestedStatusCode === 'Complete' || payloadFinalStatus !== currentFinalStatus;
+  const actionLabel = isStatusTransition
+    ? 'Cập nhật / Đóng phiếu bảo trì'
+    : 'Cập nhật thông tin phiếu bảo trì';
 
   const dispatchCheck = ticketSafetyRunBeforeDispatch(
     params.beforeDispatch,
-    'Cập nhật thông tin phiếu bảo trì',
+    actionLabel,
     {
-      action: payload.RepreName !== undefined ? 'save_rep' : 'save_info',
+      action:
+        payload.RepreName !== undefined
+          ? 'save_rep'
+          : isStatusTransition
+          ? 'update_status'
+          : 'save_info',
       contract: preflight.normContract,
       objId: numObjId,
       supId: numSupId,
@@ -15456,14 +15925,14 @@ async function updateMaintenanceTicketInfoAndStatus(params = {}) {
   if (res.status !== 'ok') {
     return ticketSafetyHandleHttpWriteFailure(
       res,
-      'Cập nhật thông tin phiếu bảo trì',
+      actionLabel,
       preflight.normContract
     );
   }
   const ack = ticketSafetyEvaluateWriteAck(
     res.json,
-    'Cập nhật thông tin phiếu bảo trì',
-    'Cập nhật không thành công.',
+    actionLabel,
+    isStatusTransition ? 'Cập nhật / đóng phiếu bảo trì không thành công.' : 'Cập nhật không thành công.',
     { allowPositiveData: true, targetLabel: preflight.normContract }
   );
   if (ack.ack !== 'positive') return ack.result;
@@ -15476,7 +15945,7 @@ async function updateMaintenanceTicketInfoAndStatus(params = {}) {
   });
   if (!readRes.ok || !readRes.rawTicket || !readRes.rawDetail || !readRes.ticket) {
     return ticketSafetyBuildUnknownResult(
-      'Cập nhật thông tin phiếu bảo trì',
+      actionLabel,
       'readback_failed',
       'Máy chủ đã nhận lệnh cập nhật, nhưng không đọc lại được bản ghi phiếu hợp lệ để đối chiếu.',
       preflight.normContract
@@ -15487,13 +15956,13 @@ async function updateMaintenanceTicketInfoAndStatus(params = {}) {
   let matched = false;
   if (payload.RepreName !== undefined) {
     matched =
-      maintRawIntMatches(rt, 'finalstatus', currentFinalStatus) &&
+      maintRawIntMatches(rt, 'finalstatus', payloadFinalStatus) &&
       maintRawStringMatches(rd, 'reprename', payload.RepreName) &&
       maintRawStringMatches(rd, 'reprerelation', payload.RepreRelation) &&
       maintRawStringMatches(rd, 'reprephone', payload.ReprePhone);
   } else {
     matched =
-      maintRawIntMatches(rt, 'finalstatus', currentFinalStatus) &&
+      maintRawIntMatches(rt, 'finalstatus', payloadFinalStatus) &&
       maintNullableCodeMatches(rt, 'urgentnew', payload.UrgentType) &&
       maintNullableCodeMatches(rt, 'nonsethifpt', payload.NonSetHiFPT) &&
       maintNullableCodeMatches(rd, 'reasonincable', payload.ReasonInCable) &&
@@ -15504,9 +15973,9 @@ async function updateMaintenanceTicketInfoAndStatus(params = {}) {
   }
   if (!matched) {
     return ticketSafetyBuildUnknownResult(
-      'Cập nhật thông tin phiếu bảo trì',
+      actionLabel,
       'readback_mismatch',
-      'Máy chủ báo đã nhận lệnh, nhưng dữ liệu thô đọc lại thiếu trường hoặc chưa khớp thông tin vừa gửi.',
+      'Máy chủ báo đã nhận lệnh, nhưng dữ liệu thô đọc lại thiếu trường hoặc chưa khớp thông tin/trạng thái vừa gửi.',
       preflight.normContract
     );
   }
@@ -15518,12 +15987,12 @@ async function updateMaintenanceTicketInfoAndStatus(params = {}) {
     verification: 'readback_matched',
     mode: 'live',
     ticket: readRes.ticket,
-    message: ack.message || 'Cập nhật thành công!',
+    message: ack.message || (isStatusTransition ? 'Cập nhật / đóng phiếu bảo trì thành công!' : 'Cập nhật thành công!'),
   };
 }
 
 /**
- * Tra tinh trang phieu bao tri da hoan tat (/api/maintenances/return-final-status).
+ * Tra tinh trang phieu bao tri da hoan tat (/api/maintenances/return-final-status) kem doc lai kiem chung.
  */
 async function returnMaintenanceTicketStatus({
   objId = 0,
@@ -15531,6 +16000,7 @@ async function returnMaintenanceTicketStatus({
   contract = '',
   expectedContract = '',
   updateBy = '',
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
   const body = {
@@ -15544,21 +16014,79 @@ async function returnMaintenanceTicketStatus({
     return { status: 'ok', mode: 'demo', message: 'Trả tình trạng phiếu thành công! (Mô phỏng)', body };
   }
 
-  const guard = ticketSafetyValidateWriteContext({
+  const preflight = await maintPreflightAuthoritativeWrite({
     objId,
     supId,
     contract,
     expectedContract,
     actionLabel: 'Trả tình trạng phiếu bảo trì',
   });
-  if (!guard.ok) return guard;
+  if (!preflight.ok) return preflight;
 
-  return ticketSafetyBuildBlockedResult({
-    status: 'error',
-    reason: 'unverified_return_status_blocked',
-    message:
-      'Tạm khóa Trả tình trạng phiếu bảo trì trực tiếp: chưa xác minh ngữ nghĩa trạng thái đầu ra (0 / 10) trên máy chủ FOX-ERP.',
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(
+    beforeDispatch,
+    'Trả tình trạng phiếu bảo trì',
+    {
+      action: 'return_status',
+      contract: preflight.normContract,
+      objId: numObjId,
+      supId: numSupId,
+    }
+  );
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await maintRequestJson(MAINT_ENDPOINTS.returnFinalStatus, {
+    ...body,
+    ObjId: numObjId,
+    SupId: numSupId,
   });
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(
+      res,
+      'Trả tình trạng phiếu bảo trì',
+      preflight.normContract
+    );
+  }
+
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Trả tình trạng phiếu bảo trì',
+    'Trả tình trạng phiếu bảo trì thất bại.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const readRes = await maintReadAuthoritativeTarget({
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+  });
+  const afterStatus =
+    readRes.ok && readRes.rawTicket
+      ? ticketSafetyParseStrictInt(readRes.rawTicket.finalstatus)
+      : null;
+  const returnedToBacklog =
+    afterStatus !== null && [0, 2, 5, 6, 7, 10].includes(afterStatus);
+  if (!readRes.ok || !readRes.rawTicket || !readRes.ticket || !returnedToBacklog) {
+    return ticketSafetyBuildUnknownResult(
+      'Trả tình trạng phiếu bảo trì',
+      afterStatus === null ? 'readback_failed' : 'readback_mismatch',
+      'Máy chủ đã nhận lệnh trả tình trạng phiếu, nhưng chưa xác nhận phiếu quay về trạng thái tồn xử lý. Không tự gửi lại.',
+      preflight.normContract
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    ticket: readRes.ticket,
+    message: ack.message || 'Đã trả tình trạng phiếu về Đang xử lý!',
+  };
 }
 
 /**
@@ -27148,6 +27676,7 @@ function mountRemoteInside({
     maintCamHistory: [],
     maintModemCallerId: '',
     maintInitAndErrors: [],
+    maintExportCatalog: [],
     maintErrorCatalog: null,
     maintErrorCatalogLoading: false,
     maintErrorCatalogError: '',
@@ -27950,6 +28479,7 @@ function mountRemoteInside({
     state.maintCamHistory = [];
     state.maintModemCallerId = '';
     state.maintInitAndErrors = [];
+    state.maintExportCatalog = [];
     state.maintErrorCatalog = null;
     state.maintErrorCatalogLoading = false;
     state.maintErrorCatalogError = '';
@@ -29952,30 +30482,57 @@ function mountRemoteInside({
   }
 
   function handleDeployComplete() {
-    if (isAnyTicketWriteBusy()) {
-      return {
-        status: 'error',
-        reason: 'write_in_flight',
-        outcome: 'blocked',
-        mutationAttempted: false,
-        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
-      };
-    }
-    state.deployArmedAction = '';
-    const statusTxt =
-      (state.deploySummary && state.deploySummary.ticket && state.deploySummary.ticket.statusDesc) ||
-      'hiện tại';
-    const msg = `Tạm khóa Hoàn tất trực tiếp: trạng thái "${statusTxt}" chưa có bằng chứng chuyển trạng thái hợp lệ trên phiếu gốc FOX-ERP (vd. Đã nhận ca chỉ mở Đang xử lý / Chờ xác minh). Vui lòng dùng "Mở phiếu gốc".`;
-    state.deployNotice = msg;
-    state.deployNoticeTone = 'warn';
-    renderConfirm();
-    return {
-      status: 'error',
-      reason: 'unverified_complete_protocol',
-      outcome: 'failed',
-      mutationAttempted: false,
-      message: msg,
-    };
+    return runDeployMutation({
+      busyKey: 'complete',
+      pendingText: 'Đang gửi Hoàn tất phiếu triển khai & đối chiếu trạng thái…',
+      fallbackErr: 'Hoàn tất phiếu triển khai chưa thành công.',
+      logAction: 'Hoàn tất phiếu TK',
+      fn: (snap, beforeDispatch) =>
+        completeDeploymentTicket({
+          objId: snap.objId,
+          supId: snap.supId,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          hash: snap.hash,
+          outDoorReUsed: snap.draft.outDoorReUsed,
+          descriptionRD: snap.draft.descriptionRD,
+          reasonDelay: snap.draft.reasonDelay,
+          reasonHiFPT: snap.draft.reasonHiFPT,
+          notCompleteWifi: snap.draft.notCompleteWifi,
+          reasonUnuseCapLan: snap.draft.reasonUnuseCapLan,
+          grant: snap.grant,
+          beforeDispatch,
+        }),
+      onOk: (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        if (res.summary && res.summary.ticket) {
+          state.deploySummary = res.summary;
+          applyDeployTicketDraftFromSummary(res.summary);
+          return;
+        }
+        if (res.mode === 'demo' && state.deploySummary && state.deploySummary.ticket) {
+          const nextTicket = {
+            ...state.deploySummary.ticket,
+            status: 1,
+            statusDesc: 'Đã xử lý hoàn tất',
+            outDoorReUsed: Number(snap.draft.outDoorReUsed || 0),
+            descriptionRd: String(snap.draft.descriptionRD || ''),
+            reasonDelay: String(snap.draft.reasonDelay || '0'),
+            reasonHiFPT: String(snap.draft.reasonHiFPT || '0'),
+            notCompleteWifi: String(snap.draft.notCompleteWifi || '0'),
+            reasonUnuseCapLan: String(snap.draft.reasonUnuseCapLan || '0'),
+          };
+          const nextTickets = (state.deploySummary.tickets || []).map((t) =>
+            t && t.supId === nextTicket.supId ? nextTicket : t
+          );
+          state.deploySummary = {
+            ...state.deploySummary,
+            ticket: nextTicket,
+            tickets: nextTickets,
+          };
+        }
+      },
+    });
   }
 
   async function handleDeployRevealPhone(item) {
@@ -30320,7 +30877,7 @@ function mountRemoteInside({
       ProcessingDiretions: procs
         .map((d) => ({
           ProcessingDiretionCode: String((d && (d.ProcessingDiretionCode || d.Code)) || ''),
-          LevelId: Number((d && (d.LevelId ?? d.Value ?? 4)) || 4),
+          LevelId: Number((d && (d.LevelId ?? d.Value ?? 5001)) || 5001),
         }))
         .filter((d) => Boolean(d.ProcessingDiretionCode)),
     };
@@ -30605,6 +31162,7 @@ function mountRemoteInside({
       state.maintComboConfig = Array.isArray(res.comboConfig) ? res.comboConfig : [];
       state.maintTicketStatusCfg = res.ticketStatusCfg || null;
       state.maintCatalogInit = res.catalogInit || null;
+      state.maintExportCatalog = Array.isArray(res.exportCatalog) ? res.exportCatalog : [];
       state.maintContractProducts = Array.isArray(res.contractProducts) ? res.contractProducts : [];
       state.maintTickets = Array.isArray(res.tickets) ? res.tickets : [];
       state.maintTicket = res.ticket || null;
@@ -32186,6 +32744,7 @@ function mountRemoteInside({
             objId: expectedObjId,
             supId: expectedSupId,
             serviceCodes: [svc],
+            exportCatalogRows: state.maintExportCatalog,
           }),
         }))
       );
@@ -32237,30 +32796,6 @@ function mountRemoteInside({
   }
 
   function handleMaintSaveMaterials() {
-    if (isAnyTicketWriteBusy()) {
-      return {
-        status: 'error',
-        reason: 'write_in_flight',
-        outcome: 'blocked',
-        mutationAttempted: false,
-        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
-      };
-    }
-    if (isUserscriptEnv()) {
-      const msg =
-        'Tạm khóa lưu vật tư trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp toàn danh sách và quy trình chuyển Cloud Camera.';
-      state.maintArmedAction = '';
-      state.maintNotice = msg;
-      state.maintNoticeTone = 'warn';
-      renderConfirm();
-      return {
-        status: 'error',
-        reason: 'unverified_material_update_protocol',
-        outcome: 'failed',
-        mutationAttempted: false,
-        message: msg,
-      };
-    }
     return runMaintMutation({
       busyKey: 'save_materials',
       pendingText: 'Đang lưu vật tư giao & thu hồi lên FOX-ERP…',
@@ -32287,6 +32822,16 @@ function mountRemoteInside({
           });
           state.maintEditUse = cloneMaintEquipmentRows(state.maintMaterials.lstUse);
           state.maintEditReturn = cloneMaintEquipmentRows(state.maintMaterials.lstReturn);
+          return;
+        }
+        if (res.ticket) {
+          state.maintTicket = res.ticket;
+          syncMaintTicketIntoList(res.ticket);
+        }
+        if (res.materials) {
+          state.maintMaterials = res.materials;
+          state.maintEditUse = cloneMaintEquipmentRows(res.materials.lstUse);
+          state.maintEditReturn = cloneMaintEquipmentRows(res.materials.lstReturn);
           return;
         }
         await refreshMaintDetailInModal();
@@ -32341,30 +32886,6 @@ function mountRemoteInside({
   }
 
   function handleMaintSaveErrors() {
-    if (isAnyTicketWriteBusy()) {
-      return {
-        status: 'error',
-        reason: 'write_in_flight',
-        outcome: 'blocked',
-        mutationAttempted: false,
-        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
-      };
-    }
-    if (isUserscriptEnv()) {
-      const msg =
-        'Tạm khóa lưu ghi nhận ban đầu / nguyên nhân lỗi trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp toàn danh sách và bảo toàn các dòng đã có.';
-      state.maintArmedAction = '';
-      state.maintNotice = msg;
-      state.maintNoticeTone = 'warn';
-      renderConfirm();
-      return {
-        status: 'error',
-        reason: 'unverified_error_complete_protocol',
-        outcome: 'failed',
-        mutationAttempted: false,
-        message: msg,
-      };
-    }
     return runMaintMutation({
       busyKey: 'save_errors',
       pendingText: 'Đang cập nhật ghi nhận ban đầu & nguyên nhân lỗi…',
@@ -32521,31 +33042,6 @@ function mountRemoteInside({
   }
 
   function handleMaintSaveInfoOrStatus(isStatusUpdate) {
-    if (isStatusUpdate && isAnyTicketWriteBusy()) {
-      return {
-        status: 'error',
-        reason: 'write_in_flight',
-        outcome: 'blocked',
-        mutationAttempted: false,
-        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
-      };
-    }
-    if (isStatusUpdate && isUserscriptEnv()) {
-      const msg =
-        'Tạm khóa đóng phiếu / chuyển trạng thái bảo trì trực tiếp trên FOX-ERP: chưa xác minh quy trình HiFPT và bảo toàn dữ liệu đã lưu.';
-      state.maintArmedAction = '';
-      state.maintNotice = msg;
-      state.maintNoticeTone = 'warn';
-      renderConfirm();
-      return {
-        status: 'error',
-        reason: 'unverified_status_transition_blocked',
-        outcome: 'failed',
-        mutationAttempted: false,
-        message: msg,
-      };
-    }
-
     let prepared = null;
     return runMaintMutation({
       busyKey: isStatusUpdate ? 'update_status' : 'save_info',
@@ -32628,8 +33124,12 @@ function mountRemoteInside({
           };
           if (prepared.chosenStatusOpt && isStatusUpdate) {
             updated.statusName = prepared.chosenStatusOpt.title;
-            updated.statusBucket = [1, 3, 5].includes(prepared.nextFinalStatus)
+            updated.statusBucket = [1, 3].includes(prepared.nextFinalStatus)
               ? 'complete'
+              : [97, 100].includes(prepared.nextFinalStatus)
+              ? 'close'
+              : prepared.nextFinalStatus === 96
+              ? 'other'
               : 'backlog';
             if (!updated.finishDate && updated.statusBucket === 'complete') {
               updated.finishDate = new Date().toISOString();
@@ -32644,30 +33144,6 @@ function mountRemoteInside({
   }
 
   function handleMaintReturnStatus() {
-    if (isAnyTicketWriteBusy()) {
-      return {
-        status: 'error',
-        reason: 'write_in_flight',
-        outcome: 'blocked',
-        mutationAttempted: false,
-        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
-      };
-    }
-    if (isUserscriptEnv()) {
-      const msg =
-        'Tạm khóa Trả tình trạng phiếu bảo trì trực tiếp: chưa xác minh ngữ nghĩa trạng thái đầu ra (0 / 10) trên FOX-ERP.';
-      state.maintArmedAction = '';
-      state.maintNotice = msg;
-      state.maintNoticeTone = 'warn';
-      renderConfirm();
-      return {
-        status: 'error',
-        reason: 'unverified_return_status_blocked',
-        outcome: 'failed',
-        mutationAttempted: false,
-        message: msg,
-      };
-    }
     return runMaintMutation({
       busyKey: 'return_status',
       pendingText: 'Đang trả tình trạng phiếu về Đang xử lý…',
@@ -37255,9 +37731,9 @@ function mountRemoteInside({
             text: isInsideKill
               ? 'Kiểm tra đúng IP đang chạy bên dưới rồi chạm nút Kill để ngắt phiên (2 bước xác nhận ngay trên dòng).'
               : isInsideDeploy
-              ? 'Thao tác phiếu triển khai: xem thông số, phân tuyến KTV, đồng bộ Online, Clear MAC, lưu thi công, sửa SĐT CMR (có kiểm soát) & ký BBĐT (Hoàn tất đang tạm khóa).'
+              ? 'Thao tác phiếu triển khai: xem thông số, phân tuyến KTV, đồng bộ Online, Clear MAC, lưu thi công, Hoàn tất (có kiểm soát), sửa SĐT CMR (có kiểm soát) & ký BBĐT.'
               : isInsideMaint
-              ? 'Xem phiếu bảo trì, mở Chuyển Cloud (Partner), gửi ghi chú, lưu thông tin đại diện/cơ bản & đổi phiếu cuối (lưu vật tư/lỗi và đóng/trả phiếu đang tạm khóa).'
+              ? 'Thao tác phiếu bảo trì: mở Chuyển Cloud (Partner), điều chỉnh vật tư, lưu ghi nhận/lỗi, gửi ghi chú, lưu đại diện & đóng/trả tình trạng phiếu (có kiểm soát).'
               : isRecallManage
               ? 'Xem danh sách vật tư, thêm thiết bị / TB phụ, bấm sửa trực tiếp, tạo phiếu mới (+) và gửi ghi chú.'
               : isPartnerEquipDebt
@@ -40607,11 +41083,13 @@ function mountRemoteInside({
               }),
               buildArmedConfirmRow({
                 armKey: 'complete',
-                idleLabel: 'Hoàn tất trực tiếp (Tạm khóa)',
+                idleLabel: 'Hoàn tất phiếu TK',
                 idleClass: 'ri-primary-btn',
                 confirmLabel: 'Xác nhận hoàn tất ngay',
                 busyKey: 'complete',
-                disabled: true,
+                disabled:
+                  isDeployWriteBlocked ||
+                  [1, -2, -3, 3, 4, 100].includes(Number(ticket.status)),
                 title: describeDeploymentCompletionState(ticket),
                 onConfirm: handleDeployComplete,
               }),
@@ -41869,6 +42347,8 @@ function mountRemoteInside({
             buildSheetKvList([
               ['Mã phiếu', ticket.no],
               ['Tình trạng', `${ticket.statusName} (${ticket.finalStatus})`],
+              ['Trạng thái HĐ', contract.statusName],
+              ['Nguồn tạo CL', ticket.clSourceName],
               ['Khách hàng', contract.fullName],
               ['Địa chỉ', ticket.addressUse || contract.address],
               ['SĐT KH / Hỗ trợ', ticket.supportPhone || contract.phone],
@@ -42379,24 +42859,19 @@ function mountRemoteInside({
           sheetParts.push(
             buildMaintMatSection(2),
             buildMaintMatSection(1),
-            isLiveEnv
-              ? el('div', {
-                  className: 'ri-field-hint',
-                  'data-state': 'warn',
-                  text: 'Tạm khóa lưu vật tư trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp toàn danh sách và chuyển Cloud Camera.',
-                })
-              : null,
+            el('div', {
+              className: 'ri-field-hint',
+              text: 'Mỗi thao tác đều xác nhận 2 bước, gửi 1 lần và tự đọc lại vật tư để kiểm chứng (nếu thay FPT Camera dùng thêm nút Mở Chuyển Cloud trên Partner).',
+            }),
             el('div', { className: 'ri-result-actions' }, [
               buildMaintArmedRow({
                 armKey: 'save_materials',
-                idleLabel: isLiveEnv ? 'Lưu vật tư (Tạm khóa)' : 'Lưu vật tư sử dụng & thu hồi',
+                idleLabel: 'Lưu vật tư sử dụng & thu hồi',
                 idleClass: 'ri-primary-btn',
                 confirmLabel: 'Xác nhận lưu vật tư lên FOX-ERP',
                 busyKey: 'save_materials',
-                disabled: isLiveEnv || isMaintWriteBlocked,
-                title: isLiveEnv
-                  ? 'Tạm khóa lưu vật tư trực tiếp: chưa xác minh cơ chế ghi đè/gộp và chuyển Cloud Camera trên FOX-ERP.'
-                  : '',
+                disabled: isMaintWriteBlocked,
+                title: 'Lưu điều chỉnh vật tư lên FOX-ERP và đọc lại để xác minh.',
                 onConfirm: handleMaintSaveMaterials,
               }),
             ])
@@ -42406,27 +42881,26 @@ function mountRemoteInside({
           const svcList = (catInit.Service && catInit.Service.Infos) || [];
           const initAll = (catInit.InitStatus && catInit.InitStatus.Infos) || [];
           const curSvc = String(state.maintErrServiceCode || '');
+          const curInit = String(state.maintErrInitCode || '');
+          const curEl = String(state.maintErrElementCode || '');
+          const curReason = String(state.maintErrReasonCode || '');
+          const expLookup = buildMaintenanceExportCatalogLookup(state.maintExportCatalog);
+
           const filteredInits = initAll.filter(
             (i) =>
               i &&
               i.Enabled !== false &&
-              (!Array.isArray(i.InfoBases) ||
-                i.InfoBases.length === 0 ||
-                i.InfoBases.some((b) => Number(b.LevelId) === 1 && String(b.Code) === curSvc))
+              maintMatchesErrorTreeAncestors(i.InfoBases, 1, [curSvc])
           );
 
-          const errCat = (state.maintErrorCatalog && state.maintErrorCatalog[curSvc]) || {};
+          const rawErrCat = (state.maintErrorCatalog && state.maintErrorCatalog[curSvc]) || {};
+          const errCat = enrichMaintenanceErrorCatalog(rawErrCat, state.maintExportCatalog);
           const elAll = (errCat.ErrorElement && errCat.ErrorElement.Infos) || [];
           const filteredEls = elAll.filter(
             (x) =>
               x &&
               x.Enabled !== false &&
-              (!state.maintErrInitCode ||
-                !Array.isArray(x.InfoBases) ||
-                x.InfoBases.length === 0 ||
-                x.InfoBases.some(
-                  (b) => Number(b.LevelId) === 2 && String(b.Code) === String(state.maintErrInitCode)
-                ))
+              (!curInit || maintMatchesErrorTreeAncestors(x.InfoBases, 2, [curSvc, curInit]))
           );
 
           const rsAll = (errCat.ErrorReason && errCat.ErrorReason.Infos) || [];
@@ -42434,12 +42908,8 @@ function mountRemoteInside({
             (x) =>
               x &&
               x.Enabled !== false &&
-              (!state.maintErrElementCode ||
-                !Array.isArray(x.InfoBases) ||
-                x.InfoBases.length === 0 ||
-                x.InfoBases.some(
-                  (b) => Number(b.LevelId) === 3 && String(b.Code) === String(state.maintErrElementCode)
-                ))
+              (!curEl ||
+                maintMatchesErrorTreeAncestors(x.InfoBases, 3, [curSvc, curInit, curEl]))
           );
 
           const procAll = (errCat.ProcessingDiretions && errCat.ProcessingDiretions.Infos) || [];
@@ -42447,12 +42917,13 @@ function mountRemoteInside({
             (x) =>
               x &&
               x.Enabled !== false &&
-              (!state.maintErrReasonCode ||
-                !Array.isArray(x.InfoBases) ||
-                x.InfoBases.length === 0 ||
-                x.InfoBases.some(
-                  (b) => Number(b.LevelId) === 4 && String(b.Code) === String(state.maintErrReasonCode)
-                ))
+              (!curReason ||
+                maintMatchesErrorTreeAncestors(x.InfoBases, 4, [
+                  curSvc,
+                  curInit,
+                  curEl,
+                  curReason,
+                ]))
           );
 
           const svcSel = el('select', { className: 'ri-select', id: 'ri-maint-err-svc' }, [
@@ -42518,9 +42989,24 @@ function mountRemoteInside({
             state.maintErrProcCode = e.target.value;
           });
 
-          const resolveDesc = (arr, code) => {
-            const hit = (arr || []).find((x) => String(x.Code) === String(code));
-            return (hit && (hit.Desc || hit.Tittle)) || String(code || '—');
+          const resolveDesc = (arr, code, fallbackFn = null, extra = {}) => {
+            const clean = String(code ?? '').trim();
+            if (!clean) return '—';
+            const hit = (arr || []).find(
+              (x) =>
+                x &&
+                String(x.Code) === clean &&
+                (extra.LevelId === undefined ||
+                  x.LevelId === undefined ||
+                  Number(x.LevelId) === Number(extra.LevelId))
+            );
+            const direct = hit && String(hit.Desc || hit.Tittle || '').trim();
+            if (direct) return direct;
+            if (typeof fallbackFn === 'function') {
+              const expTxt = fallbackFn({ Code: clean, ...extra });
+              if (expTxt) return expTxt;
+            }
+            return clean;
           };
 
           sheetParts.push(
@@ -42565,7 +43051,7 @@ function mountRemoteInside({
                         ? [
                             {
                               ProcessingDiretionCode: state.maintErrProcCode,
-                              LevelId: Number((chosenProc && chosenProc.LevelId) || 4),
+                              LevelId: Number((chosenProc && chosenProc.LevelId) || 5001),
                             },
                           ]
                         : [],
@@ -42576,43 +43062,48 @@ function mountRemoteInside({
                 }),
                 buildMaintArmedRow({
                   armKey: 'save_errors',
-                  idleLabel: isLiveEnv ? 'Lưu nguyên nhân lỗi (Tạm khóa)' : 'Lưu nguyên nhân lỗi',
+                  idleLabel: 'Lưu nguyên nhân lỗi',
                   idleClass: 'ri-primary-btn',
                   confirmLabel: 'Xác nhận lưu nguyên nhân lỗi',
                   busyKey: 'save_errors',
-                  disabled: isLiveEnv || isMaintWriteBlocked,
-                  title: isLiveEnv
-                    ? 'Tạm khóa lưu ghi nhận ban đầu / nguyên nhân lỗi trực tiếp: chưa xác minh cơ chế ghi đè/gộp và bảo toàn các dòng đã có trên FOX-ERP.'
-                    : '',
+                  disabled: isMaintWriteBlocked,
+                  title: 'Lưu ghi nhận ban đầu & cây nguyên nhân lỗi lên FOX-ERP (gửi 1 lần + đọc lại).',
                   onConfirm: handleMaintSaveErrors,
                 }),
               ]),
-              isLiveEnv
-                ? el('div', {
-                    className: 'ri-field-hint',
-                    'data-state': 'warn',
-                    text: 'Tạm khóa lưu ghi nhận ban đầu / nguyên nhân lỗi trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp và bảo toàn các dòng đã có.',
-                  })
-                : null,
               state.maintEditErrors.length === 0
                 ? el('div', { className: 'ri-field-hint', text: 'Chưa có dòng nguyên nhân lỗi nào trên phiếu.' })
                 : el(
                     'div',
                     { className: 'ri-history-list' },
                     state.maintEditErrors.map((errRow, idx) => {
-                      const catForSvc =
+                      const rawRowCat =
                         (state.maintErrorCatalog && state.maintErrorCatalog[errRow.ServiceCode]) || {};
+                      const catForSvc = enrichMaintenanceErrorCatalog(
+                        rawRowCat,
+                        state.maintExportCatalog
+                      );
                       const elTxt = errRow.ErrorElementCode
-                        ? resolveDesc(catForSvc.ErrorElement && catForSvc.ErrorElement.Infos, errRow.ErrorElementCode)
+                        ? resolveDesc(
+                            catForSvc.ErrorElement && catForSvc.ErrorElement.Infos,
+                            errRow.ErrorElementCode,
+                            expLookup.elementDesc
+                          )
                         : '';
                       const rsTxt = errRow.ErrorReasonCode
-                        ? resolveDesc(catForSvc.ErrorReason && catForSvc.ErrorReason.Infos, errRow.ErrorReasonCode)
+                        ? resolveDesc(
+                            catForSvc.ErrorReason && catForSvc.ErrorReason.Infos,
+                            errRow.ErrorReasonCode,
+                            expLookup.reasonDesc
+                          )
                         : '';
                       const prTxt = (errRow.ProcessingDiretions || [])
                         .map((d) =>
                           resolveDesc(
                             catForSvc.ProcessingDiretions && catForSvc.ProcessingDiretions.Infos,
-                            d.ProcessingDiretionCode
+                            d.ProcessingDiretionCode,
+                            expLookup.directionDesc,
+                            { LevelId: d.LevelId }
                           )
                         )
                         .filter(Boolean)
@@ -42843,14 +43334,12 @@ function mountRemoteInside({
               el('div', { className: 'ri-result-actions' }, [
                 buildMaintArmedRow({
                   armKey: 'update_status',
-                  idleLabel: isLiveEnv ? 'Cập nhật / Đóng phiếu (Tạm khóa)' : 'Cập nhật kết quả xử lý',
+                  idleLabel: 'Cập nhật / Đóng phiếu BT',
                   idleClass: 'ri-primary-btn',
                   confirmLabel: 'Xác nhận cập nhật / đóng phiếu',
                   busyKey: 'update_status',
-                  disabled: isLiveEnv || isMaintWriteBlocked,
-                  title: isLiveEnv
-                    ? 'Tạm khóa đóng phiếu / chuyển trạng thái bảo trì trực tiếp: chưa xác minh quy trình HiFPT và bảo toàn dữ liệu trên FOX-ERP.'
-                    : '',
+                  disabled: isMaintWriteBlocked,
+                  title: 'Cập nhật kết quả xử lý / đóng phiếu bảo trì lên FOX-ERP và đọc lại kiểm chứng.',
                   onConfirm: () => handleMaintSaveInfoOrStatus(true),
                 }),
               ]),
@@ -42875,14 +43364,12 @@ function mountRemoteInside({
                   : canReturn
                   ? buildMaintArmedRow({
                       armKey: 'return_status',
-                      idleLabel: isLiveEnv ? 'Trả tình trạng phiếu (Tạm khóa)' : 'Trả tình trạng phiếu',
+                      idleLabel: 'Trả tình trạng phiếu',
                       idleClass: 'ri-danger-btn',
                       confirmLabel: 'Xác nhận trả tình trạng về Đang xử lý',
                       busyKey: 'return_status',
-                      disabled: isLiveEnv || isMaintWriteBlocked,
-                      title: isLiveEnv
-                        ? 'Tạm khóa Trả tình trạng phiếu trực tiếp: chưa xác minh ngữ nghĩa trạng thái đầu ra (0/10) trên FOX-ERP.'
-                        : '',
+                      disabled: isMaintWriteBlocked,
+                      title: 'Trả tình trạng phiếu đã kết thúc về trạng thái tồn để xử lý lại.',
                       onConfirm: handleMaintReturnStatus,
                     })
                   : el('div', {

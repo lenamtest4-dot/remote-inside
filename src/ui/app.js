@@ -167,9 +167,11 @@ import {
   buildMaintenanceAppointmentPreview,
   buildMaintenanceBbntViewUrl,
   buildMaintenanceDemarcationPreview,
+  buildMaintenanceExportCatalogLookup,
   buildMaintenancePriorityPreview,
   buildMaintenanceUrgentReplyPreview,
   canReturnMaintenanceTicketStatus,
+  enrichMaintenanceErrorCatalog,
   evaluateMaintenanceCameraCloud,
   fetchMaintenanceAppointmentHistory,
   fetchMaintenanceAppointmentSlots,
@@ -191,6 +193,7 @@ import {
   filterAllowedMaintenanceStatuses,
   maintFoldText,
   maintIsFinalStatusInBacklogs,
+  maintMatchesErrorTreeAncestors,
   normalizeMaintenanceMaterials,
   parseMaintenanceComboOptions,
   returnMaintenanceTicketStatus,
@@ -689,6 +692,7 @@ export function mountRemoteInside({
     maintCamHistory: [],
     maintModemCallerId: '',
     maintInitAndErrors: [],
+    maintExportCatalog: [],
     maintErrorCatalog: null,
     maintErrorCatalogLoading: false,
     maintErrorCatalogError: '',
@@ -1491,6 +1495,7 @@ export function mountRemoteInside({
     state.maintCamHistory = [];
     state.maintModemCallerId = '';
     state.maintInitAndErrors = [];
+    state.maintExportCatalog = [];
     state.maintErrorCatalog = null;
     state.maintErrorCatalogLoading = false;
     state.maintErrorCatalogError = '';
@@ -3493,30 +3498,57 @@ export function mountRemoteInside({
   }
 
   function handleDeployComplete() {
-    if (isAnyTicketWriteBusy()) {
-      return {
-        status: 'error',
-        reason: 'write_in_flight',
-        outcome: 'blocked',
-        mutationAttempted: false,
-        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
-      };
-    }
-    state.deployArmedAction = '';
-    const statusTxt =
-      (state.deploySummary && state.deploySummary.ticket && state.deploySummary.ticket.statusDesc) ||
-      'hiện tại';
-    const msg = `Tạm khóa Hoàn tất trực tiếp: trạng thái "${statusTxt}" chưa có bằng chứng chuyển trạng thái hợp lệ trên phiếu gốc FOX-ERP (vd. Đã nhận ca chỉ mở Đang xử lý / Chờ xác minh). Vui lòng dùng "Mở phiếu gốc".`;
-    state.deployNotice = msg;
-    state.deployNoticeTone = 'warn';
-    renderConfirm();
-    return {
-      status: 'error',
-      reason: 'unverified_complete_protocol',
-      outcome: 'failed',
-      mutationAttempted: false,
-      message: msg,
-    };
+    return runDeployMutation({
+      busyKey: 'complete',
+      pendingText: 'Đang gửi Hoàn tất phiếu triển khai & đối chiếu trạng thái…',
+      fallbackErr: 'Hoàn tất phiếu triển khai chưa thành công.',
+      logAction: 'Hoàn tất phiếu TK',
+      fn: (snap, beforeDispatch) =>
+        completeDeploymentTicket({
+          objId: snap.objId,
+          supId: snap.supId,
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          hash: snap.hash,
+          outDoorReUsed: snap.draft.outDoorReUsed,
+          descriptionRD: snap.draft.descriptionRD,
+          reasonDelay: snap.draft.reasonDelay,
+          reasonHiFPT: snap.draft.reasonHiFPT,
+          notCompleteWifi: snap.draft.notCompleteWifi,
+          reasonUnuseCapLan: snap.draft.reasonUnuseCapLan,
+          grant: snap.grant,
+          beforeDispatch,
+        }),
+      onOk: (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        if (res.summary && res.summary.ticket) {
+          state.deploySummary = res.summary;
+          applyDeployTicketDraftFromSummary(res.summary);
+          return;
+        }
+        if (res.mode === 'demo' && state.deploySummary && state.deploySummary.ticket) {
+          const nextTicket = {
+            ...state.deploySummary.ticket,
+            status: 1,
+            statusDesc: 'Đã xử lý hoàn tất',
+            outDoorReUsed: Number(snap.draft.outDoorReUsed || 0),
+            descriptionRd: String(snap.draft.descriptionRD || ''),
+            reasonDelay: String(snap.draft.reasonDelay || '0'),
+            reasonHiFPT: String(snap.draft.reasonHiFPT || '0'),
+            notCompleteWifi: String(snap.draft.notCompleteWifi || '0'),
+            reasonUnuseCapLan: String(snap.draft.reasonUnuseCapLan || '0'),
+          };
+          const nextTickets = (state.deploySummary.tickets || []).map((t) =>
+            t && t.supId === nextTicket.supId ? nextTicket : t
+          );
+          state.deploySummary = {
+            ...state.deploySummary,
+            ticket: nextTicket,
+            tickets: nextTickets,
+          };
+        }
+      },
+    });
   }
 
   async function handleDeployRevealPhone(item) {
@@ -3861,7 +3893,7 @@ export function mountRemoteInside({
       ProcessingDiretions: procs
         .map((d) => ({
           ProcessingDiretionCode: String((d && (d.ProcessingDiretionCode || d.Code)) || ''),
-          LevelId: Number((d && (d.LevelId ?? d.Value ?? 4)) || 4),
+          LevelId: Number((d && (d.LevelId ?? d.Value ?? 5001)) || 5001),
         }))
         .filter((d) => Boolean(d.ProcessingDiretionCode)),
     };
@@ -4146,6 +4178,7 @@ export function mountRemoteInside({
       state.maintComboConfig = Array.isArray(res.comboConfig) ? res.comboConfig : [];
       state.maintTicketStatusCfg = res.ticketStatusCfg || null;
       state.maintCatalogInit = res.catalogInit || null;
+      state.maintExportCatalog = Array.isArray(res.exportCatalog) ? res.exportCatalog : [];
       state.maintContractProducts = Array.isArray(res.contractProducts) ? res.contractProducts : [];
       state.maintTickets = Array.isArray(res.tickets) ? res.tickets : [];
       state.maintTicket = res.ticket || null;
@@ -5727,6 +5760,7 @@ export function mountRemoteInside({
             objId: expectedObjId,
             supId: expectedSupId,
             serviceCodes: [svc],
+            exportCatalogRows: state.maintExportCatalog,
           }),
         }))
       );
@@ -5778,30 +5812,6 @@ export function mountRemoteInside({
   }
 
   function handleMaintSaveMaterials() {
-    if (isAnyTicketWriteBusy()) {
-      return {
-        status: 'error',
-        reason: 'write_in_flight',
-        outcome: 'blocked',
-        mutationAttempted: false,
-        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
-      };
-    }
-    if (isUserscriptEnv()) {
-      const msg =
-        'Tạm khóa lưu vật tư trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp toàn danh sách và quy trình chuyển Cloud Camera.';
-      state.maintArmedAction = '';
-      state.maintNotice = msg;
-      state.maintNoticeTone = 'warn';
-      renderConfirm();
-      return {
-        status: 'error',
-        reason: 'unverified_material_update_protocol',
-        outcome: 'failed',
-        mutationAttempted: false,
-        message: msg,
-      };
-    }
     return runMaintMutation({
       busyKey: 'save_materials',
       pendingText: 'Đang lưu vật tư giao & thu hồi lên FOX-ERP…',
@@ -5828,6 +5838,16 @@ export function mountRemoteInside({
           });
           state.maintEditUse = cloneMaintEquipmentRows(state.maintMaterials.lstUse);
           state.maintEditReturn = cloneMaintEquipmentRows(state.maintMaterials.lstReturn);
+          return;
+        }
+        if (res.ticket) {
+          state.maintTicket = res.ticket;
+          syncMaintTicketIntoList(res.ticket);
+        }
+        if (res.materials) {
+          state.maintMaterials = res.materials;
+          state.maintEditUse = cloneMaintEquipmentRows(res.materials.lstUse);
+          state.maintEditReturn = cloneMaintEquipmentRows(res.materials.lstReturn);
           return;
         }
         await refreshMaintDetailInModal();
@@ -5882,30 +5902,6 @@ export function mountRemoteInside({
   }
 
   function handleMaintSaveErrors() {
-    if (isAnyTicketWriteBusy()) {
-      return {
-        status: 'error',
-        reason: 'write_in_flight',
-        outcome: 'blocked',
-        mutationAttempted: false,
-        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
-      };
-    }
-    if (isUserscriptEnv()) {
-      const msg =
-        'Tạm khóa lưu ghi nhận ban đầu / nguyên nhân lỗi trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp toàn danh sách và bảo toàn các dòng đã có.';
-      state.maintArmedAction = '';
-      state.maintNotice = msg;
-      state.maintNoticeTone = 'warn';
-      renderConfirm();
-      return {
-        status: 'error',
-        reason: 'unverified_error_complete_protocol',
-        outcome: 'failed',
-        mutationAttempted: false,
-        message: msg,
-      };
-    }
     return runMaintMutation({
       busyKey: 'save_errors',
       pendingText: 'Đang cập nhật ghi nhận ban đầu & nguyên nhân lỗi…',
@@ -6062,31 +6058,6 @@ export function mountRemoteInside({
   }
 
   function handleMaintSaveInfoOrStatus(isStatusUpdate) {
-    if (isStatusUpdate && isAnyTicketWriteBusy()) {
-      return {
-        status: 'error',
-        reason: 'write_in_flight',
-        outcome: 'blocked',
-        mutationAttempted: false,
-        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
-      };
-    }
-    if (isStatusUpdate && isUserscriptEnv()) {
-      const msg =
-        'Tạm khóa đóng phiếu / chuyển trạng thái bảo trì trực tiếp trên FOX-ERP: chưa xác minh quy trình HiFPT và bảo toàn dữ liệu đã lưu.';
-      state.maintArmedAction = '';
-      state.maintNotice = msg;
-      state.maintNoticeTone = 'warn';
-      renderConfirm();
-      return {
-        status: 'error',
-        reason: 'unverified_status_transition_blocked',
-        outcome: 'failed',
-        mutationAttempted: false,
-        message: msg,
-      };
-    }
-
     let prepared = null;
     return runMaintMutation({
       busyKey: isStatusUpdate ? 'update_status' : 'save_info',
@@ -6169,8 +6140,12 @@ export function mountRemoteInside({
           };
           if (prepared.chosenStatusOpt && isStatusUpdate) {
             updated.statusName = prepared.chosenStatusOpt.title;
-            updated.statusBucket = [1, 3, 5].includes(prepared.nextFinalStatus)
+            updated.statusBucket = [1, 3].includes(prepared.nextFinalStatus)
               ? 'complete'
+              : [97, 100].includes(prepared.nextFinalStatus)
+              ? 'close'
+              : prepared.nextFinalStatus === 96
+              ? 'other'
               : 'backlog';
             if (!updated.finishDate && updated.statusBucket === 'complete') {
               updated.finishDate = new Date().toISOString();
@@ -6185,30 +6160,6 @@ export function mountRemoteInside({
   }
 
   function handleMaintReturnStatus() {
-    if (isAnyTicketWriteBusy()) {
-      return {
-        status: 'error',
-        reason: 'write_in_flight',
-        outcome: 'blocked',
-        mutationAttempted: false,
-        message: 'Đang có thao tác ghi phiếu khác chưa xong. Vui lòng đợi hoàn tất.',
-      };
-    }
-    if (isUserscriptEnv()) {
-      const msg =
-        'Tạm khóa Trả tình trạng phiếu bảo trì trực tiếp: chưa xác minh ngữ nghĩa trạng thái đầu ra (0 / 10) trên FOX-ERP.';
-      state.maintArmedAction = '';
-      state.maintNotice = msg;
-      state.maintNoticeTone = 'warn';
-      renderConfirm();
-      return {
-        status: 'error',
-        reason: 'unverified_return_status_blocked',
-        outcome: 'failed',
-        mutationAttempted: false,
-        message: msg,
-      };
-    }
     return runMaintMutation({
       busyKey: 'return_status',
       pendingText: 'Đang trả tình trạng phiếu về Đang xử lý…',
@@ -10796,9 +10747,9 @@ export function mountRemoteInside({
             text: isInsideKill
               ? 'Kiểm tra đúng IP đang chạy bên dưới rồi chạm nút Kill để ngắt phiên (2 bước xác nhận ngay trên dòng).'
               : isInsideDeploy
-              ? 'Thao tác phiếu triển khai: xem thông số, phân tuyến KTV, đồng bộ Online, Clear MAC, lưu thi công, sửa SĐT CMR (có kiểm soát) & ký BBĐT (Hoàn tất đang tạm khóa).'
+              ? 'Thao tác phiếu triển khai: xem thông số, phân tuyến KTV, đồng bộ Online, Clear MAC, lưu thi công, Hoàn tất (có kiểm soát), sửa SĐT CMR (có kiểm soát) & ký BBĐT.'
               : isInsideMaint
-              ? 'Xem phiếu bảo trì, mở Chuyển Cloud (Partner), gửi ghi chú, lưu thông tin đại diện/cơ bản & đổi phiếu cuối (lưu vật tư/lỗi và đóng/trả phiếu đang tạm khóa).'
+              ? 'Thao tác phiếu bảo trì: mở Chuyển Cloud (Partner), điều chỉnh vật tư, lưu ghi nhận/lỗi, gửi ghi chú, lưu đại diện & đóng/trả tình trạng phiếu (có kiểm soát).'
               : isRecallManage
               ? 'Xem danh sách vật tư, thêm thiết bị / TB phụ, bấm sửa trực tiếp, tạo phiếu mới (+) và gửi ghi chú.'
               : isPartnerEquipDebt
@@ -14148,11 +14099,13 @@ export function mountRemoteInside({
               }),
               buildArmedConfirmRow({
                 armKey: 'complete',
-                idleLabel: 'Hoàn tất trực tiếp (Tạm khóa)',
+                idleLabel: 'Hoàn tất phiếu TK',
                 idleClass: 'ri-primary-btn',
                 confirmLabel: 'Xác nhận hoàn tất ngay',
                 busyKey: 'complete',
-                disabled: true,
+                disabled:
+                  isDeployWriteBlocked ||
+                  [1, -2, -3, 3, 4, 100].includes(Number(ticket.status)),
                 title: describeDeploymentCompletionState(ticket),
                 onConfirm: handleDeployComplete,
               }),
@@ -15410,6 +15363,8 @@ export function mountRemoteInside({
             buildSheetKvList([
               ['Mã phiếu', ticket.no],
               ['Tình trạng', `${ticket.statusName} (${ticket.finalStatus})`],
+              ['Trạng thái HĐ', contract.statusName],
+              ['Nguồn tạo CL', ticket.clSourceName],
               ['Khách hàng', contract.fullName],
               ['Địa chỉ', ticket.addressUse || contract.address],
               ['SĐT KH / Hỗ trợ', ticket.supportPhone || contract.phone],
@@ -15920,24 +15875,19 @@ export function mountRemoteInside({
           sheetParts.push(
             buildMaintMatSection(2),
             buildMaintMatSection(1),
-            isLiveEnv
-              ? el('div', {
-                  className: 'ri-field-hint',
-                  'data-state': 'warn',
-                  text: 'Tạm khóa lưu vật tư trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp toàn danh sách và chuyển Cloud Camera.',
-                })
-              : null,
+            el('div', {
+              className: 'ri-field-hint',
+              text: 'Mỗi thao tác đều xác nhận 2 bước, gửi 1 lần và tự đọc lại vật tư để kiểm chứng (nếu thay FPT Camera dùng thêm nút Mở Chuyển Cloud trên Partner).',
+            }),
             el('div', { className: 'ri-result-actions' }, [
               buildMaintArmedRow({
                 armKey: 'save_materials',
-                idleLabel: isLiveEnv ? 'Lưu vật tư (Tạm khóa)' : 'Lưu vật tư sử dụng & thu hồi',
+                idleLabel: 'Lưu vật tư sử dụng & thu hồi',
                 idleClass: 'ri-primary-btn',
                 confirmLabel: 'Xác nhận lưu vật tư lên FOX-ERP',
                 busyKey: 'save_materials',
-                disabled: isLiveEnv || isMaintWriteBlocked,
-                title: isLiveEnv
-                  ? 'Tạm khóa lưu vật tư trực tiếp: chưa xác minh cơ chế ghi đè/gộp và chuyển Cloud Camera trên FOX-ERP.'
-                  : '',
+                disabled: isMaintWriteBlocked,
+                title: 'Lưu điều chỉnh vật tư lên FOX-ERP và đọc lại để xác minh.',
                 onConfirm: handleMaintSaveMaterials,
               }),
             ])
@@ -15947,27 +15897,26 @@ export function mountRemoteInside({
           const svcList = (catInit.Service && catInit.Service.Infos) || [];
           const initAll = (catInit.InitStatus && catInit.InitStatus.Infos) || [];
           const curSvc = String(state.maintErrServiceCode || '');
+          const curInit = String(state.maintErrInitCode || '');
+          const curEl = String(state.maintErrElementCode || '');
+          const curReason = String(state.maintErrReasonCode || '');
+          const expLookup = buildMaintenanceExportCatalogLookup(state.maintExportCatalog);
+
           const filteredInits = initAll.filter(
             (i) =>
               i &&
               i.Enabled !== false &&
-              (!Array.isArray(i.InfoBases) ||
-                i.InfoBases.length === 0 ||
-                i.InfoBases.some((b) => Number(b.LevelId) === 1 && String(b.Code) === curSvc))
+              maintMatchesErrorTreeAncestors(i.InfoBases, 1, [curSvc])
           );
 
-          const errCat = (state.maintErrorCatalog && state.maintErrorCatalog[curSvc]) || {};
+          const rawErrCat = (state.maintErrorCatalog && state.maintErrorCatalog[curSvc]) || {};
+          const errCat = enrichMaintenanceErrorCatalog(rawErrCat, state.maintExportCatalog);
           const elAll = (errCat.ErrorElement && errCat.ErrorElement.Infos) || [];
           const filteredEls = elAll.filter(
             (x) =>
               x &&
               x.Enabled !== false &&
-              (!state.maintErrInitCode ||
-                !Array.isArray(x.InfoBases) ||
-                x.InfoBases.length === 0 ||
-                x.InfoBases.some(
-                  (b) => Number(b.LevelId) === 2 && String(b.Code) === String(state.maintErrInitCode)
-                ))
+              (!curInit || maintMatchesErrorTreeAncestors(x.InfoBases, 2, [curSvc, curInit]))
           );
 
           const rsAll = (errCat.ErrorReason && errCat.ErrorReason.Infos) || [];
@@ -15975,12 +15924,8 @@ export function mountRemoteInside({
             (x) =>
               x &&
               x.Enabled !== false &&
-              (!state.maintErrElementCode ||
-                !Array.isArray(x.InfoBases) ||
-                x.InfoBases.length === 0 ||
-                x.InfoBases.some(
-                  (b) => Number(b.LevelId) === 3 && String(b.Code) === String(state.maintErrElementCode)
-                ))
+              (!curEl ||
+                maintMatchesErrorTreeAncestors(x.InfoBases, 3, [curSvc, curInit, curEl]))
           );
 
           const procAll = (errCat.ProcessingDiretions && errCat.ProcessingDiretions.Infos) || [];
@@ -15988,12 +15933,13 @@ export function mountRemoteInside({
             (x) =>
               x &&
               x.Enabled !== false &&
-              (!state.maintErrReasonCode ||
-                !Array.isArray(x.InfoBases) ||
-                x.InfoBases.length === 0 ||
-                x.InfoBases.some(
-                  (b) => Number(b.LevelId) === 4 && String(b.Code) === String(state.maintErrReasonCode)
-                ))
+              (!curReason ||
+                maintMatchesErrorTreeAncestors(x.InfoBases, 4, [
+                  curSvc,
+                  curInit,
+                  curEl,
+                  curReason,
+                ]))
           );
 
           const svcSel = el('select', { className: 'ri-select', id: 'ri-maint-err-svc' }, [
@@ -16059,9 +16005,24 @@ export function mountRemoteInside({
             state.maintErrProcCode = e.target.value;
           });
 
-          const resolveDesc = (arr, code) => {
-            const hit = (arr || []).find((x) => String(x.Code) === String(code));
-            return (hit && (hit.Desc || hit.Tittle)) || String(code || '—');
+          const resolveDesc = (arr, code, fallbackFn = null, extra = {}) => {
+            const clean = String(code ?? '').trim();
+            if (!clean) return '—';
+            const hit = (arr || []).find(
+              (x) =>
+                x &&
+                String(x.Code) === clean &&
+                (extra.LevelId === undefined ||
+                  x.LevelId === undefined ||
+                  Number(x.LevelId) === Number(extra.LevelId))
+            );
+            const direct = hit && String(hit.Desc || hit.Tittle || '').trim();
+            if (direct) return direct;
+            if (typeof fallbackFn === 'function') {
+              const expTxt = fallbackFn({ Code: clean, ...extra });
+              if (expTxt) return expTxt;
+            }
+            return clean;
           };
 
           sheetParts.push(
@@ -16106,7 +16067,7 @@ export function mountRemoteInside({
                         ? [
                             {
                               ProcessingDiretionCode: state.maintErrProcCode,
-                              LevelId: Number((chosenProc && chosenProc.LevelId) || 4),
+                              LevelId: Number((chosenProc && chosenProc.LevelId) || 5001),
                             },
                           ]
                         : [],
@@ -16117,43 +16078,48 @@ export function mountRemoteInside({
                 }),
                 buildMaintArmedRow({
                   armKey: 'save_errors',
-                  idleLabel: isLiveEnv ? 'Lưu nguyên nhân lỗi (Tạm khóa)' : 'Lưu nguyên nhân lỗi',
+                  idleLabel: 'Lưu nguyên nhân lỗi',
                   idleClass: 'ri-primary-btn',
                   confirmLabel: 'Xác nhận lưu nguyên nhân lỗi',
                   busyKey: 'save_errors',
-                  disabled: isLiveEnv || isMaintWriteBlocked,
-                  title: isLiveEnv
-                    ? 'Tạm khóa lưu ghi nhận ban đầu / nguyên nhân lỗi trực tiếp: chưa xác minh cơ chế ghi đè/gộp và bảo toàn các dòng đã có trên FOX-ERP.'
-                    : '',
+                  disabled: isMaintWriteBlocked,
+                  title: 'Lưu ghi nhận ban đầu & cây nguyên nhân lỗi lên FOX-ERP (gửi 1 lần + đọc lại).',
                   onConfirm: handleMaintSaveErrors,
                 }),
               ]),
-              isLiveEnv
-                ? el('div', {
-                    className: 'ri-field-hint',
-                    'data-state': 'warn',
-                    text: 'Tạm khóa lưu ghi nhận ban đầu / nguyên nhân lỗi trực tiếp trên FOX-ERP: chưa xác minh cơ chế ghi đè/gộp và bảo toàn các dòng đã có.',
-                  })
-                : null,
               state.maintEditErrors.length === 0
                 ? el('div', { className: 'ri-field-hint', text: 'Chưa có dòng nguyên nhân lỗi nào trên phiếu.' })
                 : el(
                     'div',
                     { className: 'ri-history-list' },
                     state.maintEditErrors.map((errRow, idx) => {
-                      const catForSvc =
+                      const rawRowCat =
                         (state.maintErrorCatalog && state.maintErrorCatalog[errRow.ServiceCode]) || {};
+                      const catForSvc = enrichMaintenanceErrorCatalog(
+                        rawRowCat,
+                        state.maintExportCatalog
+                      );
                       const elTxt = errRow.ErrorElementCode
-                        ? resolveDesc(catForSvc.ErrorElement && catForSvc.ErrorElement.Infos, errRow.ErrorElementCode)
+                        ? resolveDesc(
+                            catForSvc.ErrorElement && catForSvc.ErrorElement.Infos,
+                            errRow.ErrorElementCode,
+                            expLookup.elementDesc
+                          )
                         : '';
                       const rsTxt = errRow.ErrorReasonCode
-                        ? resolveDesc(catForSvc.ErrorReason && catForSvc.ErrorReason.Infos, errRow.ErrorReasonCode)
+                        ? resolveDesc(
+                            catForSvc.ErrorReason && catForSvc.ErrorReason.Infos,
+                            errRow.ErrorReasonCode,
+                            expLookup.reasonDesc
+                          )
                         : '';
                       const prTxt = (errRow.ProcessingDiretions || [])
                         .map((d) =>
                           resolveDesc(
                             catForSvc.ProcessingDiretions && catForSvc.ProcessingDiretions.Infos,
-                            d.ProcessingDiretionCode
+                            d.ProcessingDiretionCode,
+                            expLookup.directionDesc,
+                            { LevelId: d.LevelId }
                           )
                         )
                         .filter(Boolean)
@@ -16384,14 +16350,12 @@ export function mountRemoteInside({
               el('div', { className: 'ri-result-actions' }, [
                 buildMaintArmedRow({
                   armKey: 'update_status',
-                  idleLabel: isLiveEnv ? 'Cập nhật / Đóng phiếu (Tạm khóa)' : 'Cập nhật kết quả xử lý',
+                  idleLabel: 'Cập nhật / Đóng phiếu BT',
                   idleClass: 'ri-primary-btn',
                   confirmLabel: 'Xác nhận cập nhật / đóng phiếu',
                   busyKey: 'update_status',
-                  disabled: isLiveEnv || isMaintWriteBlocked,
-                  title: isLiveEnv
-                    ? 'Tạm khóa đóng phiếu / chuyển trạng thái bảo trì trực tiếp: chưa xác minh quy trình HiFPT và bảo toàn dữ liệu trên FOX-ERP.'
-                    : '',
+                  disabled: isMaintWriteBlocked,
+                  title: 'Cập nhật kết quả xử lý / đóng phiếu bảo trì lên FOX-ERP và đọc lại kiểm chứng.',
                   onConfirm: () => handleMaintSaveInfoOrStatus(true),
                 }),
               ]),
@@ -16416,14 +16380,12 @@ export function mountRemoteInside({
                   : canReturn
                   ? buildMaintArmedRow({
                       armKey: 'return_status',
-                      idleLabel: isLiveEnv ? 'Trả tình trạng phiếu (Tạm khóa)' : 'Trả tình trạng phiếu',
+                      idleLabel: 'Trả tình trạng phiếu',
                       idleClass: 'ri-danger-btn',
                       confirmLabel: 'Xác nhận trả tình trạng về Đang xử lý',
                       busyKey: 'return_status',
-                      disabled: isLiveEnv || isMaintWriteBlocked,
-                      title: isLiveEnv
-                        ? 'Tạm khóa Trả tình trạng phiếu trực tiếp: chưa xác minh ngữ nghĩa trạng thái đầu ra (0/10) trên FOX-ERP.'
-                        : '',
+                      disabled: isMaintWriteBlocked,
+                      title: 'Trả tình trạng phiếu đã kết thúc về trạng thái tồn để xử lý lại.',
                       onConfirm: handleMaintReturnStatus,
                     })
                   : el('div', {

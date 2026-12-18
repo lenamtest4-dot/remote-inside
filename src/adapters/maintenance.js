@@ -61,6 +61,9 @@ export const MAINT_ENDPOINTS = {
   updateServiceInit: 'https://fox-erp.fpt.net/app/tkbt/bt/api/origins/update-service-init',
   getInfoErrorComplete:
     'https://fox-erp.fpt.net/app/tkbt/bt/api/contracts/get-info-errror-complete',
+  exportCatalog: 'https://fox-erp.fpt.net/app/tkbt/bt/api/contracts/export-catalog',
+  receptionChannels: 'https://fox-erp.fpt.net/app/tkbt/bt/api/sr/reception-channels',
+  getReplaceMac: 'https://fox-erp.fpt.net/app/tkbt/bt/api/materials/get-replace-mac',
   ticketUpdateErrorComplete:
     'https://fox-erp.fpt.net/app/tkbt/bt/api/contracts/ticket-update-error-complete',
   getDiscussionByCode:
@@ -113,9 +116,22 @@ export const MAINT_STATUS = {
   DaNhanCa: 6,
   DangDiChuyen: 7,
   DangXuLy: 10,
+  ChoXacMinh: 96,
   DongCheckList: 97,
   HuyCheckList: 100,
 };
+
+export const MAINT_CONTRACT_STATUS_LABELS = Object.freeze({
+  0: 'Chờ kích hoạt',
+  1: 'Bình thường',
+  2: 'Ngưng vì lý do thanh toán',
+  3: 'Ngưng vì tranh chấp cước',
+  4: 'Ngưng vì lý do khác',
+  5: 'Chủ thuê bao đi vắng',
+  6: 'Đã chấm dứt hợp đồng',
+  7: 'KH đang chuyển địa điểm',
+  99: 'Chờ thanh lý',
+});
 
 export const MAINT_CATALOG_KEYS = {
   TICKET_STATUS: 'MaintenanceTicketStatus',
@@ -129,6 +145,16 @@ export const MAINT_CATALOG_KEYS = {
   URGENT_PROGRESS_STATUS: 'TicketUrgentProgressStatus',
   REASON_ASSIGN_MANUAL: 'MaintenanceReasonAssignManual',
   REASON_TRANSFER_APPOINTMENT: 'MaintenanceReasonTransferAppointment',
+  REQUEST_FROM: 'MaintenanceRequestFrom',
+  CONTRACT_STATUS: 'MaintenanceContractStatus',
+  EQUIP_NOT_REVOKE: 'ParentNameEquipmentNotRevoke',
+  REASON_CLOSE: 'TicketReasonClose',
+  RELEASE_OUT_CAUSE: 'TicketReleaseOutCause',
+  RELEASE_OUT_ONSITE: 'ReasonReleaseOutOnsite',
+  CHECKIN_LATE_CAUSE: 'TicketCheckInLateCause',
+  INIT_STATUS: 'MaintenanceInitStatus',
+  EQUIP_FUNCTION_TYPE: 'Equipment_FunctionType',
+  CHECKLIST_ES_STATUS: 'ChecklistESStatus',
 };
 
 export const MAINT_DEMARCATION_LOCK_REASON = 'unverified_maint_reassign_write';
@@ -343,9 +369,10 @@ function maintResolveTicketStatusBucket(finalStatus, ticketStatusCfg) {
   if (checkIn(cfg.Completes)) return 'complete';
   if (checkIn(cfg.Closes)) return 'close';
   if (checkIn(cfg.Others)) return 'other';
-  if ([0, 2, 6, 7, 10].includes(num)) return 'backlog';
-  if ([1, 3, 5].includes(num)) return 'complete';
+  if ([0, 2, 5, 6, 7, 10].includes(num)) return 'backlog';
+  if ([1, 3].includes(num)) return 'complete';
   if ([97, 100].includes(num)) return 'close';
+  if (num === 96) return 'other';
   return 'other';
 }
 
@@ -362,10 +389,128 @@ function maintResolveStatusTitle(comboConfig, finalStatus) {
     6: 'Đã nhận ca',
     7: 'Đang di chuyển',
     10: 'Đang xử lý',
+    96: 'Chờ xác minh',
     97: 'Đóng CheckList',
     100: 'Hủy CheckList',
   };
   return fallback[Number(finalStatus)] || `Mã ${finalStatus}`;
+}
+
+/**
+ * Lập bảng tra nhãn từ /api/contracts/export-catalog (ErrorElement / ErrorReason / ProcessingDirection5001..5005).
+ */
+export function buildMaintenanceExportCatalogLookup(rawRows) {
+  const byCatCode = new Map();
+  const procFallback = new Map();
+  for (const row of Array.isArray(rawRows) ? rawRows : []) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+    const cat = String(row.CategoryCode ?? '').trim();
+    const code = String(row.Code ?? '').trim();
+    const desc = String(row.Desc ?? '').replace(/\s+/g, ' ').trim();
+    if (!cat || !code || !desc) continue;
+    const key = `${cat}::${code}`;
+    if (!byCatCode.has(key) || row.Enabled === true) {
+      byCatCode.set(key, desc);
+    }
+    if (
+      /^ProcessingDirection/i.test(cat) &&
+      (!procFallback.has(code) || (!/_BK$/i.test(cat) && row.Enabled === true))
+    ) {
+      procFallback.set(code, desc);
+    }
+  }
+  const pick = (categories, code) => {
+    const cleanCode = String(code ?? '').trim();
+    if (!cleanCode) return '';
+    for (const cat of categories) {
+      const hit = byCatCode.get(`${cat}::${cleanCode}`);
+      if (hit) return hit;
+    }
+    return '';
+  };
+  return {
+    elementDesc: (row) => pick(['ErrorElement', 'ErrorElement_BK'], row && row.Code),
+    reasonDesc: (row) => pick(['ErrorReason', 'ErrorReason_BK'], row && row.Code),
+    directionDesc: (row) => {
+      const cleanCode = String((row && row.Code) ?? '').trim();
+      if (!cleanCode) return '';
+      const rawLvl = row && row.LevelId !== undefined && row.LevelId !== null ? Number(row.LevelId) : NaN;
+      if (Number.isSafeInteger(rawLvl) && rawLvl > 0) {
+        const exact = pick([`ProcessingDirection${rawLvl}`, `ProcessingDirection${rawLvl}_BK`], cleanCode);
+        if (exact) return exact;
+      }
+      return procFallback.get(cleanCode) || '';
+    },
+  };
+}
+
+/**
+ * Bổ sung nhãn tiếng Việt còn thiếu từ export-catalog và sắp xếp hướng xử lý theo LevelId 5001..5005.
+ */
+export function enrichMaintenanceErrorCatalog(rawCatalog = {}, exportCatalogRows = []) {
+  const src = rawCatalog && typeof rawCatalog === 'object' && !Array.isArray(rawCatalog) ? rawCatalog : {};
+  const lookup = buildMaintenanceExportCatalogLookup(exportCatalogRows);
+
+  const enrichInfos = (section, descResolver, sortByLevel = false) => {
+    const infos = Array.isArray(section && section.Infos) ? section.Infos : [];
+    const mapped = infos
+      .filter((r) => r && typeof r === 'object' && !Array.isArray(r))
+      .map((r) => {
+        const curDesc = String(r.Desc ?? r.Tittle ?? '').replace(/\s+/g, ' ').trim();
+        const fallbackDesc = typeof descResolver === 'function' ? descResolver(r) : '';
+        return {
+          ...r,
+          Code: String(r.Code ?? ''),
+          Desc: curDesc || fallbackDesc || String(r.Code ?? ''),
+        };
+      });
+    if (sortByLevel) {
+      mapped.sort((a, b) => {
+        const la = Number(a.LevelId ?? 5001);
+        const lb = Number(b.LevelId ?? 5001);
+        if (la !== lb) return la - lb;
+        return String(a.Code).localeCompare(String(b.Code));
+      });
+    }
+    return {
+      ...(section && typeof section === 'object' && !Array.isArray(section) ? section : {}),
+      Infos: mapped,
+    };
+  };
+
+  return {
+    ...src,
+    ErrorElement: enrichInfos(src.ErrorElement, lookup.elementDesc, false),
+    ErrorReason: enrichInfos(src.ErrorReason, lookup.reasonDesc, false),
+    ProcessingDiretions: enrichInfos(src.ProcessingDiretions, lookup.directionDesc, true),
+  };
+}
+
+/**
+ * Kiểm tra InfoBases theo đúng quy tắc tổ tiên FOX-ERP:
+ * khớp cha trực tiếp (LevelId === directLevel) và toàn bộ cấp tổ tiên phía trên nếu item có khai báo LevelId đó.
+ */
+export function maintMatchesErrorTreeAncestors(infoBases, directLevel, selectedAncestors = []) {
+  if (!Array.isArray(infoBases) || infoBases.length === 0) return true;
+  const directCode = String(selectedAncestors[directLevel - 1] ?? '').trim();
+  if (directCode) {
+    const hasDirect = infoBases.some(
+      (b) => b && Number(b.LevelId) === directLevel && String(b.Code ?? '').trim() === directCode
+    );
+    if (!hasDirect) return false;
+  }
+  for (let lvl = 1; lvl < directLevel; lvl += 1) {
+    const expected = String(selectedAncestors[lvl - 1] ?? '').trim();
+    if (!expected) continue;
+    const basesForLvl = infoBases.filter((b) => b && Number(b.LevelId) === lvl);
+    if (
+      basesForLvl.length > 0 &&
+      !basesForLvl.some((b) => String(b.Code ?? '').trim() === expected)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function maintFormatAppointmentSummary(appt) {
@@ -436,7 +581,7 @@ export function normalizeMaintenanceContract(contractData, queryInfo = {}) {
     fullName: String(row.fullnamevn || row.fullname || row.name || '').trim(),
     address: String(row.location || row.address || row.locationl3 || '').trim(),
     status: statusNum,
-    statusName: statusNum === 1 ? 'Bình thường' : statusNum === 0 ? 'Chờ kích hoạt' : `Mã ${statusNum}`,
+    statusName: MAINT_CONTRACT_STATUS_LABELS[statusNum] || `Mã ${statusNum}`,
     localType: Number(row.localtype ?? 0),
     localTypeDesc: String(row.localtypedesc || row.detailservice || '').trim(),
     phone: String(row.locationphone || (mainPhoneObj && mainPhoneObj.phone) || '').trim(),
@@ -499,6 +644,13 @@ export function normalizeMaintenanceTicketList(
     const no = buildMaintenanceTicketNo(contract, t.createdate, idx + 1, false);
     const flag = Number(t.flag ?? 0);
     const statusBucket = maintResolveTicketStatusBucket(finalStatus, ticketStatusCfg);
+    const requestFromOpts = parseMaintenanceComboOptions(comboConfig, MAINT_CATALOG_KEYS.REQUEST_FROM);
+    const clSourceNum = Number(t.requestfrom ?? 0);
+    const clSourceOpt = requestFromOpts.find(
+      (o) =>
+        (Number.isFinite(o.value) && o.value === clSourceNum) ||
+        String(o.code) === String(t.requestfrom ?? '')
+    );
 
     return {
       objId: Number(t.objid ?? 0),
@@ -516,7 +668,8 @@ export function normalizeMaintenanceTicketList(
       addressUse: String(t.supportlocation || '').trim(),
       supportWard: String(t.supportward || '').trim(),
       supportDistrict: String(t.supportdistrict || '').trim(),
-      clSource: Number(t.requestfrom ?? 0),
+      clSource: clSourceNum,
+      clSourceName: clSourceOpt ? clSourceOpt.title : '',
       locationId: Number(det.locationid ?? 0),
       deptId: Number(t.deptid ?? 0),
       partnerId: Number(det.partnerid ?? 0),
@@ -1136,10 +1289,10 @@ const DEMO_MAINT_COMBO_CONFIG = [
 ];
 
 const DEMO_MAINT_TICKET_STATUS_CFG = {
-  Backlogs: [0, 2, 6, 7, 10],
-  Completes: [1, 3, 5],
+  Backlogs: [2, 0, 6, 7, 10, 5],
+  Completes: [1, 3],
   Closes: [97, 100],
-  Others: [],
+  Others: [96],
 };
 
 const DEMO_MAINT_EQUIP_INFOS = [
@@ -1216,6 +1369,15 @@ const DEMO_MAINT_CATALOG_INIT = {
   },
 };
 
+const DEMO_MAINT_EXPORT_CATALOG = [
+  { CategoryCode: 'ErrorElement', Code: 'EL_CAM', Desc: 'Thiết bị Camera hư hỏng', Enabled: true },
+  { CategoryCode: 'ErrorElement', Code: 'EL_ONT', Desc: 'Cáp quang đứt / suy hao cao', Enabled: true },
+  { CategoryCode: 'ErrorReason', Code: 'RS_CAM_HW', Desc: 'Lỗi phần cứng Camera — cần đổi mới & chuyển Cloud', Enabled: true },
+  { CategoryCode: 'ErrorReason', Code: 'RS_FIBER', Desc: 'Đứt dây thuê bao ngoài trời', Enabled: true },
+  { CategoryCode: 'ProcessingDirection5001', Code: 'DIR_SWAP_CAM', Desc: 'Đổi Camera mới & Chuyển Cloud trên Partner', Enabled: true },
+  { CategoryCode: 'ProcessingDirection5001', Code: 'DIR_SPLICE', Desc: 'Hàn nối lại cáp thuê bao', Enabled: true },
+];
+
 const DEMO_MAINT_ERROR_CATALOG = {
   ErrorElement: {
     Infos: [
@@ -1223,13 +1385,19 @@ const DEMO_MAINT_ERROR_CATALOG = {
         Code: 'EL_CAM',
         Desc: 'Thiết bị Camera hư hỏng',
         Enabled: true,
-        InfoBases: [{ LevelId: 2, Code: '9601' }],
+        InfoBases: [
+          { LevelId: 1, Code: '96' },
+          { LevelId: 2, Code: '9601' },
+        ],
       },
       {
         Code: 'EL_ONT',
         Desc: 'Cáp quang đứt / suy hao cao',
         Enabled: true,
-        InfoBases: [{ LevelId: 2, Code: '1001' }],
+        InfoBases: [
+          { LevelId: 1, Code: '1' },
+          { LevelId: 2, Code: '1001' },
+        ],
       },
     ],
   },
@@ -1239,13 +1407,21 @@ const DEMO_MAINT_ERROR_CATALOG = {
         Code: 'RS_CAM_HW',
         Desc: 'Lỗi phần cứng Camera — cần đổi mới & chuyển Cloud',
         Enabled: true,
-        InfoBases: [{ LevelId: 3, Code: 'EL_CAM' }],
+        InfoBases: [
+          { LevelId: 1, Code: '96' },
+          { LevelId: 2, Code: '9601' },
+          { LevelId: 3, Code: 'EL_CAM' },
+        ],
       },
       {
         Code: 'RS_FIBER',
         Desc: 'Đứt dây thuê bao ngoài trời',
         Enabled: true,
-        InfoBases: [{ LevelId: 3, Code: 'EL_ONT' }],
+        InfoBases: [
+          { LevelId: 1, Code: '1' },
+          { LevelId: 2, Code: '1001' },
+          { LevelId: 3, Code: 'EL_ONT' },
+        ],
       },
     ],
   },
@@ -1255,15 +1431,25 @@ const DEMO_MAINT_ERROR_CATALOG = {
         Code: 'DIR_SWAP_CAM',
         Desc: 'Đổi Camera mới & Chuyển Cloud trên Partner',
         Enabled: true,
-        LevelId: 4,
-        InfoBases: [{ LevelId: 4, Code: 'RS_CAM_HW' }],
+        LevelId: 5001,
+        InfoBases: [
+          { LevelId: 1, Code: '96' },
+          { LevelId: 2, Code: '9601' },
+          { LevelId: 3, Code: 'EL_CAM' },
+          { LevelId: 4, Code: 'RS_CAM_HW' },
+        ],
       },
       {
         Code: 'DIR_SPLICE',
         Desc: 'Hàn nối lại cáp thuê bao',
         Enabled: true,
-        LevelId: 4,
-        InfoBases: [{ LevelId: 4, Code: 'RS_FIBER' }],
+        LevelId: 5001,
+        InfoBases: [
+          { LevelId: 1, Code: '1' },
+          { LevelId: 2, Code: '1001' },
+          { LevelId: 3, Code: 'EL_ONT' },
+          { LevelId: 4, Code: 'RS_FIBER' },
+        ],
       },
     ],
   },
@@ -1622,7 +1808,7 @@ export async function fetchMaintenanceTicketDetail({
           InitStatusCode: '9601',
           ErrorElementCode: 'EL_CAM',
           ErrorReasonCode: 'RS_CAM_HW',
-          ProcessingDiretions: [{ ProcessingDiretionCode: 'DIR_SWAP_CAM', LevelId: 4 }],
+          ProcessingDiretions: [{ ProcessingDiretionCode: 'DIR_SWAP_CAM', LevelId: 5001 }],
         },
       ],
       discussions: [
@@ -2200,6 +2386,7 @@ export async function fetchMaintenanceTicket(
       comboConfig: DEMO_MAINT_COMBO_CONFIG,
       ticketStatusCfg: DEMO_MAINT_TICKET_STATUS_CFG,
       catalogInit: DEMO_MAINT_CATALOG_INIT,
+      exportCatalog: DEMO_MAINT_EXPORT_CATALOG,
       contractProducts: [
         { ServiceId: 1, ServiceName: 'Internet' },
         { ServiceId: 96, ServiceName: 'FPT Camera' },
@@ -2399,20 +2586,22 @@ export async function fetchMaintenanceTicket(
     }
   }
 
-  const [userRes, comboRes, statusCfgRes, listRes, catInitRes, prodRes] = await Promise.allSettled([
-    maintRequestJson(MAINT_ENDPOINTS.userInfo, null, { method: 'POST' }),
-    maintRequestJson(MAINT_ENDPOINTS.loadComboConfig, {}),
-    maintRequestJson(MAINT_ENDPOINTS.getTicketStatus, {}),
-    maintRequestJson(MAINT_ENDPOINTS.getListContractInfo, {
-      objId,
-      contract: resolvedContract,
-      supId: objId,
-    }),
-    maintRequestJson(MAINT_ENDPOINTS.catalogGetInfoInit, { ObjId: 0, IsGetAll: true }),
-    maintRequestJson(MAINT_ENDPOINTS.getContractProduct, {
-      query: `query { contractProducts(contractId: ${objId}) { contractId, contractNo, productId, productName } }`,
-    }),
-  ]);
+  const [userRes, comboRes, statusCfgRes, listRes, catInitRes, prodRes, expCatRes] =
+    await Promise.allSettled([
+      maintRequestJson(MAINT_ENDPOINTS.userInfo, null, { method: 'POST' }),
+      maintRequestJson(MAINT_ENDPOINTS.loadComboConfig, {}),
+      maintRequestJson(MAINT_ENDPOINTS.getTicketStatus, {}),
+      maintRequestJson(MAINT_ENDPOINTS.getListContractInfo, {
+        objId,
+        contract: resolvedContract,
+        supId: objId,
+      }),
+      maintRequestJson(MAINT_ENDPOINTS.catalogGetInfoInit, { ObjId: 0, IsGetAll: true }),
+      maintRequestJson(MAINT_ENDPOINTS.getContractProduct, {
+        query: `query { contractProducts(contractId: ${objId}) { contractId, contractNo, productId, productName } }`,
+      }),
+      maintRequestJson(MAINT_ENDPOINTS.exportCatalog, null, { method: 'GET' }),
+    ]);
 
   const userJson =
     userRes.status === 'fulfilled' && userRes.value?.status === 'ok' ? userRes.value.json : null;
@@ -2453,6 +2642,11 @@ export async function fetchMaintenanceTicket(
       ? ticketSafetyEvaluateReadEnvelope(prodRes.value, { requireData: false })
       : { ok: false };
   const prodRaw = prodEnv.ok ? prodEnv.data?.contractProducts || [] : [];
+  const expCatEnv =
+    expCatRes.status === 'fulfilled'
+      ? ticketSafetyEvaluateReadEnvelope(expCatRes.value, { requireData: false, allowArrayJson: true })
+      : { ok: false };
+  const exportCatalog = expCatEnv.ok && Array.isArray(expCatEnv.data) ? expCatEnv.data : [];
 
   const tickets = normalizeMaintenanceTicketList(
     listRaw,
@@ -2491,6 +2685,7 @@ export async function fetchMaintenanceTicket(
     comboConfig: Array.isArray(comboConfig) ? comboConfig : [],
     ticketStatusCfg,
     catalogInit,
+    exportCatalog,
     contractProducts: Array.isArray(prodRaw)
       ? prodRaw.map((p) => ({ ServiceId: p.productId, ServiceName: p.productName }))
       : [],
@@ -2929,8 +3124,7 @@ function maintErrorRowMatches(sent, srv) {
 }
 
 /**
- * Luu dieu chinh vat tu su dung & vat tu thu hoi len /api/materials/update-equipment.
- * Trên luồng thật hiện tạm khóa mọi thao tác ghi vật tư cho tới khi xác minh ngữ nghĩa ghi đè/gộp và bảo toàn trường ẩn.
+ * Luu dieu chinh vat tu su dung & vat tu thu hoi len /api/materials/update-equipment (preflight + 1 lan + doc lai).
  */
 export async function updateMaintenanceEquipments({
   objId = 0,
@@ -2941,6 +3135,7 @@ export async function updateMaintenanceEquipments({
   logonUser = '',
   lstUse = [],
   lstReturn = [],
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
   const check = validateMaintenanceMaterials({
@@ -2966,59 +3161,150 @@ export async function updateMaintenanceEquipments({
     };
   }
 
-  const guard = ticketSafetyValidateWriteContext({
+  const preflight = await maintPreflightAuthoritativeWrite({
     objId,
     supId,
     contract,
     expectedContract,
     actionLabel: 'Cập nhật vật tư bảo trì',
   });
-  if (!guard.ok) return guard;
+  if (!preflight.ok) return preflight;
 
-  if (maintHasCameraOrLockedRow(lstUse) || maintHasCameraOrLockedRow(lstReturn)) {
-    return ticketSafetyBuildBlockedResult({
-      status: 'error',
-      reason: 'unverified_camera_material_protocol',
-      message:
-        'Tạm khóa lưu vật tư có dòng FPT Camera hoặc CheckReplace=2: chưa xác minh cơ chế ghi đè/gộp, chuyển Cloud và ràng buộc FPT Fife trên FOX-ERP.',
-    });
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(beforeDispatch, 'Cập nhật vật tư bảo trì', {
+    action: 'save_materials',
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+  });
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await maintRequestJson(MAINT_ENDPOINTS.updateEquipment, {
+    ...check.payload,
+    ObjId: numObjId,
+    SupId: numSupId,
+  });
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(
+      res,
+      'Cập nhật vật tư bảo trì',
+      preflight.normContract
+    );
   }
 
-  return ticketSafetyBuildBlockedResult({
-    status: 'error',
-    reason: 'unverified_material_update_protocol',
-    message:
-      'Tạm khóa lưu vật tư trực tiếp trên phiếu bảo trì: chưa xác minh giao thức ghi đè/gộp toàn danh sách và bảo toàn trường ẩn của FOX-ERP.',
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Cập nhật vật tư bảo trì',
+    'Cập nhật vật tư bảo trì thất bại.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const [targetRead, eqRes] = await Promise.all([
+    maintReadAuthoritativeTarget({
+      contract: preflight.normContract,
+      objId: numObjId,
+      supId: numSupId,
+    }),
+    maintRequestJson(MAINT_ENDPOINTS.getTicketEquipments, { ObjId: numObjId, SupId: numSupId }),
+  ]);
+  const eqEnv = ticketSafetyEvaluateReadEnvelope(eqRes, {
+    requireData: true,
+    fallbackMessage: 'Không đọc lại được danh sách vật tư phiếu bảo trì.',
   });
+  if (
+    !targetRead.ok ||
+    !eqEnv.ok ||
+    !eqEnv.data ||
+    typeof eqEnv.data !== 'object' ||
+    Array.isArray(eqEnv.data)
+  ) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật vật tư bảo trì',
+      'readback_failed',
+      'Máy chủ đã nhận lệnh cập nhật vật tư bảo trì, nhưng không đọc lại được ngữ cảnh phiếu và vật tư để xác minh.',
+      preflight.normContract
+    );
+  }
+
+  const readbackMaterials = normalizeMaintenanceMaterials(eqEnv.data);
+  const rowSig = (row) =>
+    `${Number(row?.CodeID || 0)}|${Number(row?.Quantity ?? 1)}|${String(row?.MacAddress || '').trim().toUpperCase()}|${Number(row?.CauseReturn || 0)}`;
+  const expectedUse = check.payload.Equipment.filter((r) => Number(r.IsReturn) === 2)
+    .map(rowSig)
+    .sort();
+  const expectedReturn = check.payload.Equipment.filter((r) => Number(r.IsReturn) === 1)
+    .map(rowSig)
+    .sort();
+  const actualUse = (readbackMaterials.lstUse || []).map(rowSig).sort();
+  const actualReturn = (readbackMaterials.lstReturn || []).map(rowSig).sort();
+  const listMatches = (a, b) => a.length === b.length && a.every((v, idx) => v === b[idx]);
+  if (!listMatches(expectedUse, actualUse) || !listMatches(expectedReturn, actualReturn)) {
+    return ticketSafetyBuildUnknownResult(
+      'Cập nhật vật tư bảo trì',
+      'readback_mismatch',
+      'Máy chủ đã nhận lệnh cập nhật vật tư bảo trì, nhưng danh sách vật tư đọc lại chưa khớp số lượng/mã/MAC vừa gửi.',
+      preflight.normContract
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    ticket: targetRead.ticket,
+    materials: readbackMaterials,
+    message: ack.message || 'Cập nhật vật tư bảo trì thành công!',
+  };
 }
 
 /**
- * Tai danh muc Phan tu loi / Nguyen nhan loi / Huong xu ly cho ma dich vu.
+ * Tai danh muc Phan tu loi / Nguyen nhan loi / Huong xu ly cho ma dich vu (1x retry doc, tu ghep export-catalog).
  */
 export async function fetchMaintenanceErrorCatalog({
   objId = 0,
   supId = 0,
   serviceCodes = [],
+  exportCatalogRows = null,
   forceDemo = false,
 } = {}) {
   if (!isUserscriptEnv() || forceDemo) {
-    return { status: 'ok', mode: 'demo', data: DEMO_MAINT_ERROR_CATALOG };
+    return {
+      status: 'ok',
+      mode: 'demo',
+      data: enrichMaintenanceErrorCatalog(
+        DEMO_MAINT_ERROR_CATALOG,
+        Array.isArray(exportCatalogRows) ? exportCatalogRows : DEMO_MAINT_EXPORT_CATALOG
+      ),
+    };
   }
 
   const codes = (Array.isArray(serviceCodes) ? serviceCodes : [serviceCodes])
     .map((c) => ticketSafetyParseStrictInt(c))
     .filter((n) => n !== null && n > 0);
-  const res = await maintRequestJson(MAINT_ENDPOINTS.getInfoErrorComplete, {
+  const body = {
     ObjId: ticketSafetyParseStrictInt(objId) || 0,
     SupId: ticketSafetyParseStrictInt(supId) || 0,
     Request: 1,
     IsGetAll: true,
     ServiceCodes: codes,
-  });
-  const env = ticketSafetyEvaluateReadEnvelope(res, {
+  };
+  let res = await maintRequestJson(MAINT_ENDPOINTS.getInfoErrorComplete, body);
+  let env = ticketSafetyEvaluateReadEnvelope(res, {
     requireData: false,
     fallbackMessage: 'Không tải được danh mục nguyên nhân lỗi.',
   });
+  if (!env.ok && res.status !== 'iam_expired') {
+    await new Promise((r) => setTimeout(r, 150));
+    res = await maintRequestJson(MAINT_ENDPOINTS.getInfoErrorComplete, body);
+    env = ticketSafetyEvaluateReadEnvelope(res, {
+      requireData: false,
+      fallbackMessage: 'Không tải được danh mục nguyên nhân lỗi.',
+    });
+  }
   if (!env.ok) {
     return {
       status: env.status,
@@ -3026,7 +3312,24 @@ export async function fetchMaintenanceErrorCatalog({
       ...(env.loginUrl ? { loginUrl: env.loginUrl } : {}),
     };
   }
-  return { status: 'ok', mode: 'live', data: env.data || {} };
+  let resolvedExportRows = Array.isArray(exportCatalogRows) ? exportCatalogRows : null;
+  if (!resolvedExportRows) {
+    try {
+      const expRes = await maintRequestJson(MAINT_ENDPOINTS.exportCatalog, null, { method: 'GET' });
+      const expEnv = ticketSafetyEvaluateReadEnvelope(expRes, {
+        requireData: false,
+        allowArrayJson: true,
+      });
+      resolvedExportRows = expEnv.ok && Array.isArray(expEnv.data) ? expEnv.data : [];
+    } catch {
+      resolvedExportRows = [];
+    }
+  }
+  return {
+    status: 'ok',
+    mode: 'live',
+    data: enrichMaintenanceErrorCatalog(env.data || {}, resolvedExportRows),
+  };
 }
 
 /**
@@ -3264,7 +3567,7 @@ export async function updateMaintenanceErrorComplete({
         };
       }
       const resolvedDirCode = hasPCode ? pCodeCheck.value : codeCheck.value;
-      let levelId = 4; // Tương thích nội bộ khi thiếu hoàn toàn cả LevelId lẫn Value (chưa chứng minh ngữ nghĩa API gốc)
+      let levelId = 5001; // Mặc định LevelId 5001 chuẩn cây lỗi FOX-ERP khi thiếu cả LevelId lẫn Value
       const hasLvl = maintHasRawField(d, 'LevelId');
       const hasVal = maintHasRawField(d, 'Value');
       if (hasLvl || hasVal) {
@@ -3667,24 +3970,30 @@ export async function updateMaintenanceTicketInfoAndStatus(params = {}) {
   }
   const requestedStatusCode = String(params.statusCode || '').trim();
   const payloadFinalStatus = ticketSafetyParseStrictInt(payload.Final_Status);
-  if (
-    requestedStatusCode === 'Complete' ||
-    payloadFinalStatus === null ||
-    payloadFinalStatus !== currentFinalStatus
-  ) {
-    return ticketSafetyBuildBlockedResult({
-      status: 'error',
-      reason: 'unverified_status_transition_blocked',
-      message:
-        'Tạm khóa đóng phiếu / chuyển trạng thái bảo trì trực tiếp: chưa xác minh quy trình chuyển trạng thái, điều kiện HiFPT và lỗi trên phiếu gốc FOX-ERP.',
-    });
+  if (payloadFinalStatus === null || payloadFinalStatus < 0) {
+    return {
+      status: 'validation_error',
+      outcome: 'needs_info',
+      mutationAttempted: false,
+      message: 'Mã tình trạng phiếu bảo trì (Final_Status) không hợp lệ.',
+    };
   }
+  const isStatusTransition =
+    requestedStatusCode === 'Complete' || payloadFinalStatus !== currentFinalStatus;
+  const actionLabel = isStatusTransition
+    ? 'Cập nhật / Đóng phiếu bảo trì'
+    : 'Cập nhật thông tin phiếu bảo trì';
 
   const dispatchCheck = ticketSafetyRunBeforeDispatch(
     params.beforeDispatch,
-    'Cập nhật thông tin phiếu bảo trì',
+    actionLabel,
     {
-      action: payload.RepreName !== undefined ? 'save_rep' : 'save_info',
+      action:
+        payload.RepreName !== undefined
+          ? 'save_rep'
+          : isStatusTransition
+          ? 'update_status'
+          : 'save_info',
       contract: preflight.normContract,
       objId: numObjId,
       supId: numSupId,
@@ -3696,14 +4005,14 @@ export async function updateMaintenanceTicketInfoAndStatus(params = {}) {
   if (res.status !== 'ok') {
     return ticketSafetyHandleHttpWriteFailure(
       res,
-      'Cập nhật thông tin phiếu bảo trì',
+      actionLabel,
       preflight.normContract
     );
   }
   const ack = ticketSafetyEvaluateWriteAck(
     res.json,
-    'Cập nhật thông tin phiếu bảo trì',
-    'Cập nhật không thành công.',
+    actionLabel,
+    isStatusTransition ? 'Cập nhật / đóng phiếu bảo trì không thành công.' : 'Cập nhật không thành công.',
     { allowPositiveData: true, targetLabel: preflight.normContract }
   );
   if (ack.ack !== 'positive') return ack.result;
@@ -3716,7 +4025,7 @@ export async function updateMaintenanceTicketInfoAndStatus(params = {}) {
   });
   if (!readRes.ok || !readRes.rawTicket || !readRes.rawDetail || !readRes.ticket) {
     return ticketSafetyBuildUnknownResult(
-      'Cập nhật thông tin phiếu bảo trì',
+      actionLabel,
       'readback_failed',
       'Máy chủ đã nhận lệnh cập nhật, nhưng không đọc lại được bản ghi phiếu hợp lệ để đối chiếu.',
       preflight.normContract
@@ -3727,13 +4036,13 @@ export async function updateMaintenanceTicketInfoAndStatus(params = {}) {
   let matched = false;
   if (payload.RepreName !== undefined) {
     matched =
-      maintRawIntMatches(rt, 'finalstatus', currentFinalStatus) &&
+      maintRawIntMatches(rt, 'finalstatus', payloadFinalStatus) &&
       maintRawStringMatches(rd, 'reprename', payload.RepreName) &&
       maintRawStringMatches(rd, 'reprerelation', payload.RepreRelation) &&
       maintRawStringMatches(rd, 'reprephone', payload.ReprePhone);
   } else {
     matched =
-      maintRawIntMatches(rt, 'finalstatus', currentFinalStatus) &&
+      maintRawIntMatches(rt, 'finalstatus', payloadFinalStatus) &&
       maintNullableCodeMatches(rt, 'urgentnew', payload.UrgentType) &&
       maintNullableCodeMatches(rt, 'nonsethifpt', payload.NonSetHiFPT) &&
       maintNullableCodeMatches(rd, 'reasonincable', payload.ReasonInCable) &&
@@ -3744,9 +4053,9 @@ export async function updateMaintenanceTicketInfoAndStatus(params = {}) {
   }
   if (!matched) {
     return ticketSafetyBuildUnknownResult(
-      'Cập nhật thông tin phiếu bảo trì',
+      actionLabel,
       'readback_mismatch',
-      'Máy chủ báo đã nhận lệnh, nhưng dữ liệu thô đọc lại thiếu trường hoặc chưa khớp thông tin vừa gửi.',
+      'Máy chủ báo đã nhận lệnh, nhưng dữ liệu thô đọc lại thiếu trường hoặc chưa khớp thông tin/trạng thái vừa gửi.',
       preflight.normContract
     );
   }
@@ -3758,12 +4067,12 @@ export async function updateMaintenanceTicketInfoAndStatus(params = {}) {
     verification: 'readback_matched',
     mode: 'live',
     ticket: readRes.ticket,
-    message: ack.message || 'Cập nhật thành công!',
+    message: ack.message || (isStatusTransition ? 'Cập nhật / đóng phiếu bảo trì thành công!' : 'Cập nhật thành công!'),
   };
 }
 
 /**
- * Tra tinh trang phieu bao tri da hoan tat (/api/maintenances/return-final-status).
+ * Tra tinh trang phieu bao tri da hoan tat (/api/maintenances/return-final-status) kem doc lai kiem chung.
  */
 export async function returnMaintenanceTicketStatus({
   objId = 0,
@@ -3771,6 +4080,7 @@ export async function returnMaintenanceTicketStatus({
   contract = '',
   expectedContract = '',
   updateBy = '',
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
   const body = {
@@ -3784,21 +4094,79 @@ export async function returnMaintenanceTicketStatus({
     return { status: 'ok', mode: 'demo', message: 'Trả tình trạng phiếu thành công! (Mô phỏng)', body };
   }
 
-  const guard = ticketSafetyValidateWriteContext({
+  const preflight = await maintPreflightAuthoritativeWrite({
     objId,
     supId,
     contract,
     expectedContract,
     actionLabel: 'Trả tình trạng phiếu bảo trì',
   });
-  if (!guard.ok) return guard;
+  if (!preflight.ok) return preflight;
 
-  return ticketSafetyBuildBlockedResult({
-    status: 'error',
-    reason: 'unverified_return_status_blocked',
-    message:
-      'Tạm khóa Trả tình trạng phiếu bảo trì trực tiếp: chưa xác minh ngữ nghĩa trạng thái đầu ra (0 / 10) trên máy chủ FOX-ERP.',
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(
+    beforeDispatch,
+    'Trả tình trạng phiếu bảo trì',
+    {
+      action: 'return_status',
+      contract: preflight.normContract,
+      objId: numObjId,
+      supId: numSupId,
+    }
+  );
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await maintRequestJson(MAINT_ENDPOINTS.returnFinalStatus, {
+    ...body,
+    ObjId: numObjId,
+    SupId: numSupId,
   });
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(
+      res,
+      'Trả tình trạng phiếu bảo trì',
+      preflight.normContract
+    );
+  }
+
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Trả tình trạng phiếu bảo trì',
+    'Trả tình trạng phiếu bảo trì thất bại.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const readRes = await maintReadAuthoritativeTarget({
+    contract: preflight.normContract,
+    objId: numObjId,
+    supId: numSupId,
+  });
+  const afterStatus =
+    readRes.ok && readRes.rawTicket
+      ? ticketSafetyParseStrictInt(readRes.rawTicket.finalstatus)
+      : null;
+  const returnedToBacklog =
+    afterStatus !== null && [0, 2, 5, 6, 7, 10].includes(afterStatus);
+  if (!readRes.ok || !readRes.rawTicket || !readRes.ticket || !returnedToBacklog) {
+    return ticketSafetyBuildUnknownResult(
+      'Trả tình trạng phiếu bảo trì',
+      afterStatus === null ? 'readback_failed' : 'readback_mismatch',
+      'Máy chủ đã nhận lệnh trả tình trạng phiếu, nhưng chưa xác nhận phiếu quay về trạng thái tồn xử lý. Không tự gửi lại.',
+      preflight.normContract
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    ticket: readRes.ticket,
+    message: ack.message || 'Đã trả tình trạng phiếu về Đang xử lý!',
+  };
 }
 
 /**

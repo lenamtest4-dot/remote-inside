@@ -125,6 +125,8 @@ import {
   DEPLOYMENT_CATALOG_KEYS,
   DEPLOYMENT_ENDPOINTS,
   DEPLOYMENT_EQUIPMENT_TYPE,
+  DEPLOYMENT_TICKET_STATUS,
+  DEPLOYMENT_TICKET_STATUS_LABELS,
   buildCompletedPayload,
   canEditDeploymentCameraPhone,
   clearDeploymentTicketMac,
@@ -144,6 +146,7 @@ import {
   filterEmployeesByBlock,
   findDataFilterText,
   findPartnerByDeptId,
+  normalizeDeploymentRecords,
   normalizeEquipmentList,
   normalizeTicketSummary,
   parseDataFilterOptions,
@@ -160,14 +163,17 @@ import {
 } from '../src/adapters/deployment.js';
 import {
   MAINT_CATALOG_KEYS,
+  MAINT_CONTRACT_STATUS_LABELS,
   MAINT_DISCUSSION_CODES,
   MAINT_ENDPOINTS,
   MAINT_STATUS,
   addMaintenanceDiscussion,
+  buildMaintenanceExportCatalogLookup,
   buildMaintenanceTicketNo,
   buildMaintenanceTicketUrls,
   buildMaintenanceUpdateAndCompletePayload,
   canReturnMaintenanceTicketStatus,
+  enrichMaintenanceErrorCatalog,
   evaluateMaintenanceCameraCloud,
   extractMaintenanceHashFromLocation,
   extractMaintenanceTicketLink,
@@ -176,6 +182,7 @@ import {
   fetchMaintenanceTicket,
   fetchMaintenanceTicketDetail,
   filterAllowedMaintenanceStatuses,
+  maintMatchesErrorTreeAncestors,
   normalizeMaintenanceContract,
   normalizeMaintenanceMaterials,
   normalizeMaintenanceTicketList,
@@ -2795,7 +2802,7 @@ async function runTests() {
   assert.equal(eqNorm.macCount, 1);
 
   assert.match(describeDeploymentCompletionState({ status: 97 }), /Đã nhận ca.*kết quả thực tế có thể khác/);
-  assert.match(describeDeploymentCompletionState({ status: 0 }), /Đang xử lý.*tạm khóa/);
+  assert.match(describeDeploymentCompletionState({ status: 0 }), /Đang xử lý.*Hoàn tất phiếu TK/);
   assert.doesNotMatch(describeDeploymentCompletionState({}), /Đang xử lý|Đã nhận ca/);
   assert.doesNotMatch(describeDeploymentCompletionState({ status: '' }), /Đang xử lý|Đã nhận ca/);
   assert.doesNotMatch(describeDeploymentCompletionState({ status: null }), /Đang xử lý|Đã nhận ca/);
@@ -3023,6 +3030,7 @@ async function runTests() {
   const capturedFoxRequests = [];
   let clearedMac18 = false;
   let updatedCmrPhone18 = false;
+  let completedTicket18 = false;
   try {
     globalThis.window = {
       RemoteInsideNative: {
@@ -3052,7 +3060,7 @@ async function runTests() {
                 Grant: 'Fe26.2**demo-grant-token',
                 DataFilter: sampleFilter,
                 SupportInfInfo: [
-                  { SupId: 900001, DepCode: 'TK.SGN123456.900001', Status: 0, Flag: 1, ConstrucInfo: { OutDoorReUsed: 0 } },
+                  { SupId: 900001, DepCode: 'TK.SGN123456.900001', Status: completedTicket18 ? 1 : 0, Flag: 1, ConstrucInfo: { OutDoorReUsed: 0 } },
                 ],
               },
             };
@@ -3108,6 +3116,7 @@ async function runTests() {
           } else if (parsed.url === DEPLOYMENT_ENDPOINTS.syncOnline) {
             bodyObj = { Succeeded: true, Message: 'Sync OK' };
           } else if (parsed.url === DEPLOYMENT_ENDPOINTS.statusCompleted) {
+            completedTicket18 = true;
             bodyObj = { Succeeded: true, Data: 1, Message: 'Completed OK' };
           }
           grantStore.set(
@@ -3189,9 +3198,10 @@ async function runTests() {
       reasonHiFPT: 2,
       grant: liveTicket.grant,
     });
-    assert.equal(compRes.status, 'error');
-    assert.equal(compRes.reason, 'unverified_complete_protocol');
-    assert.equal(compRes.mutationAttempted, false);
+    assert.equal(compRes.status, 'ok');
+    assert.equal(compRes.outcome, 'succeeded');
+    assert.equal(compRes.verification, 'readback_matched');
+    assert.equal(compRes.mutationAttempted, true);
 
     for (const ep of [
       DEPLOYMENT_ENDPOINTS.getEquipmentOnDep,
@@ -3200,6 +3210,7 @@ async function runTests() {
       DEPLOYMENT_ENDPOINTS.revealPhone,
       DEPLOYMENT_ENDPOINTS.updateCameraPhone,
       DEPLOYMENT_ENDPOINTS.syncOnline,
+      DEPLOYMENT_ENDPOINTS.statusCompleted,
     ]) {
       const req = capturedFoxRequests.find((r) => r.url === ep);
       assert.ok(req, `Expected request to ${ep}`);
@@ -3211,9 +3222,9 @@ async function runTests() {
       'CMR phone update must make exactly 1 HTTP call (no retry)'
     );
     assert.equal(
-      capturedFoxRequests.some((r) => r.url === DEPLOYMENT_ENDPOINTS.statusCompleted),
-      false,
-      'Gated deployment completion must make 0 HTTP calls'
+      capturedFoxRequests.filter((r) => r.url === DEPLOYMENT_ENDPOINTS.statusCompleted).length,
+      1,
+      'Controlled deployment completion must make exactly 1 HTTP call (no retry)'
     );
   } finally {
     if (hadWin18) {
@@ -7635,6 +7646,9 @@ async function runTests() {
       splistRow26.link1 = b.Link1 ?? splistRow26.link1;
       splistRow26.link2 = b.Link2 ?? splistRow26.link2;
       splistRow26.lengthlink = b.LengthLink ?? splistRow26.lengthlink;
+      if (b.Final_Status !== undefined && b.Final_Status !== null) {
+        splistRow26.finalstatus = Number(b.Final_Status);
+      }
       return emit(200, { Succeeded: true, Data: 1, Message: 'OK' });
     }
     if (opts.url === MAINT_ENDPOINTS.updateDiscussion) {
@@ -7642,7 +7656,11 @@ async function runTests() {
       discussions26.push({ Code: b.Code, Note: b.NewDescription, CreateBy: b.LogonUser });
       return emit(200, { Succeeded: true, Data: 1, Message: 'OK' });
     }
-    if (opts.url === MAINT_ENDPOINTS.updateEquipment || opts.url === MAINT_ENDPOINTS.returnFinalStatus) {
+    if (opts.url === MAINT_ENDPOINTS.updateEquipment) {
+      return emit(200, { Succeeded: true, Data: 1, Message: 'OK' });
+    }
+    if (opts.url === MAINT_ENDPOINTS.returnFinalStatus) {
+      splistRow26.finalstatus = 10;
       return emit(200, { Succeeded: true, Data: 1, Message: 'OK' });
     }
     return emit(404, {});
@@ -7689,9 +7707,9 @@ async function runTests() {
     assert.equal(liveCats.macPartners[0].mac, 'DEMO-NEW-CAM-99');
     assert.equal(liveCats.modemCallerId, 'AA:BB:CC:DD:EE:FF');
 
-    // Gated vs allowed live mutations
+    // Controlled live mutations + verified readbacks (Materials, Complete, Return Status)
     maintLiveCalls.length = 0;
-    const eqBlocked = await updateMaintenanceEquipments({
+    const eqOk = await updateMaintenanceEquipments({
       objId: 777888,
       supId: 5501,
       contract: 'SGN777888',
@@ -7701,12 +7719,13 @@ async function runTests() {
       lstUse: liveA.materials.lstUse,
       lstReturn: liveA.materials.lstReturn,
     });
-    assert.equal(eqBlocked.status, 'error');
-    assert.equal(eqBlocked.reason, 'unverified_camera_material_protocol');
-    assert.equal(eqBlocked.mutationAttempted, false);
-    assert.equal(maintLiveCalls.some((c) => c.url === MAINT_ENDPOINTS.updateEquipment), false);
+    assert.equal(eqOk.status, 'ok');
+    assert.equal(eqOk.outcome, 'succeeded');
+    assert.equal(eqOk.verification, 'readback_matched');
+    assert.equal(eqOk.mutationAttempted, true);
+    assert.ok(maintLiveCalls.some((c) => c.url === MAINT_ENDPOINTS.updateEquipment));
 
-    const completeBlocked = await updateMaintenanceTicketInfoAndStatus({
+    const completeOk = await updateMaintenanceTicketInfoAndStatus({
       contract: 'SGN777888',
       expectedContract: 'SGN777888',
       objId: 777888,
@@ -7714,25 +7733,34 @@ async function runTests() {
       accountModify: 'demo.ktv',
       finalStatus: 1,
       statusCode: 'Complete',
+      urgentType: 0,
+      nonSetHiFpt: 0,
+      reasonInCable: 0,
+      reasonMyBao: 0,
+      link1: '',
+      link2: '',
+      lengthLink: 0,
       errorCompletes: [{ ServiceCode: '96', InitStatusCode: '9601', ErrorElementCode: 'EL_CAM' }],
     });
-    assert.equal(completeBlocked.status, 'error');
-    assert.equal(completeBlocked.reason, 'unverified_status_transition_blocked');
-    assert.equal(completeBlocked.mutationAttempted, false);
+    assert.equal(completeOk.status, 'ok');
+    assert.equal(completeOk.outcome, 'succeeded');
+    assert.equal(completeOk.verification, 'readback_matched');
+    assert.equal(completeOk.ticket.finalStatus, 1);
 
-    const retBlocked = await returnMaintenanceTicketStatus({
+    const retOk = await returnMaintenanceTicketStatus({
       objId: 777888,
       supId: 5501,
       contract: 'SGN777888',
       expectedContract: 'SGN777888',
       updateBy: 'demo.ktv',
     });
-    assert.equal(retBlocked.status, 'error');
-    assert.equal(retBlocked.reason, 'unverified_return_status_blocked');
-    assert.equal(retBlocked.mutationAttempted, false);
-    assert.equal(maintLiveCalls.some((c) => c.url === MAINT_ENDPOINTS.returnFinalStatus), false);
+    assert.equal(retOk.status, 'ok');
+    assert.equal(retOk.outcome, 'succeeded');
+    assert.equal(retOk.verification, 'readback_matched');
+    assert.equal(retOk.ticket.finalStatus, 10);
+    assert.ok(maintLiveCalls.some((c) => c.url === MAINT_ENDPOINTS.returnFinalStatus));
 
-    // Allowed same-status info update + verified readback
+    // Same-status info update + verified readback
     const infoOk = await updateMaintenanceTicketInfoAndStatus({
       contract: 'SGN777888',
       expectedContract: 'SGN777888',
@@ -8461,6 +8489,183 @@ async function runTests() {
     'Built Partner Equipment Debt bundles must pass forbiddenDemoDataRe with 0 matches'
   );
   console.log('   OK: Partner Portal — Vật tư tạm ứng KTV tests passed.');
+
+  console.log('29. Testing Synced FOX-ERP BT & TK Scanned Schemas (export-catalog, InfoBases, statuses)...');
+  // 29a. BT statuses & contract statuses
+  assert.equal(MAINT_STATUS.ChoXacMinh, 96);
+  assert.equal(MAINT_CONTRACT_STATUS_LABELS[2], 'Ngưng vì lý do thanh toán');
+  assert.equal(MAINT_CONTRACT_STATUS_LABELS[99], 'Chờ thanh lý');
+  assert.equal(normalizeMaintenanceContract({ status: 6 }).statusName, 'Đã chấm dứt hợp đồng');
+
+  const syncedBtCombo = [
+    {
+      ParentName: MAINT_CATALOG_KEYS.REQUEST_FROM,
+      Datas: [{ Code: '55', Value: 55, Tittle: 'Tổng đài CSKH (Mẫu)', Position: 1, Enabled: true }],
+    },
+  ];
+  const syncedBtList = normalizeMaintenanceTicketList(
+    {
+      splist: [
+        { id: 101, objid: 10, createdate: '2026-12-18T01:00:00Z', finalstatus: 5, requestfrom: 55, flag: 1 },
+        { id: 102, objid: 10, createdate: '2026-12-18T02:00:00Z', finalstatus: 96, requestfrom: 55, flag: 0 },
+        { id: 103, objid: 10, createdate: '2026-12-18T03:00:00Z', finalstatus: 3, requestfrom: 55, flag: 0 },
+        { id: 104, objid: 10, createdate: '2026-12-18T04:00:00Z', finalstatus: 97, requestfrom: 55, flag: 0 },
+      ],
+      splistdetail: [],
+      maintenance_appointment: [],
+      maintenance_assignment: [],
+    },
+    'SGN900111',
+    syncedBtCombo,
+    null
+  );
+  const bySup = Object.fromEntries(syncedBtList.map((t) => [t.supId, t]));
+  assert.equal(bySup[101].statusBucket, 'backlog', 'BT status 5 belongs to Backlogs per live get-ticket-status');
+  assert.equal(bySup[101].clSourceName, 'Tổng đài CSKH (Mẫu)');
+  assert.equal(bySup[102].statusBucket, 'other');
+  assert.equal(bySup[102].statusName, 'Chờ xác minh');
+  assert.equal(bySup[103].statusBucket, 'complete');
+  assert.equal(bySup[104].statusBucket, 'close');
+
+  // 29b. export-catalog lookup + LevelId 5001..5005 sorting + InfoBases ancestor chain matching
+  const exportRows = [
+    { CategoryCode: 'ErrorElement_BK', Code: 'E1', Desc: 'Nhãn dự phòng cũ', Enabled: false },
+    { CategoryCode: 'ErrorElement', Code: 'E1', Desc: 'Cáp thuê bao FTTH', Enabled: true },
+    { CategoryCode: 'ErrorReason', Code: 'R1', Desc: 'Đứt cáp ngoài trời', Enabled: true },
+    { CategoryCode: 'ProcessingDirection5002', Code: 'P2', Desc: 'Hướng mức 5002', Enabled: true },
+    { CategoryCode: 'ProcessingDirection5001', Code: 'P1', Desc: 'Hướng mức 5001', Enabled: true },
+  ];
+  const enrichedCat = enrichMaintenanceErrorCatalog(
+    {
+      ErrorElement: { Infos: [{ Code: 'E1', Desc: '', InfoBases: [{ LevelId: 1, Code: '1' }, { LevelId: 2, Code: '1001' }] }] },
+      ErrorReason: { Infos: [{ Code: 'R1', Desc: '', InfoBases: [{ LevelId: 1, Code: '1' }, { LevelId: 2, Code: '1001' }, { LevelId: 3, Code: 'E1' }] }] },
+      ProcessingDiretions: {
+        Infos: [
+          { Code: 'P2', Desc: '', LevelId: 5002, InfoBases: [{ LevelId: 4, Code: 'R1' }] },
+          { Code: 'P1', Desc: '', LevelId: 5001, InfoBases: [{ LevelId: 4, Code: 'R1' }] },
+        ],
+      },
+    },
+    exportRows
+  );
+  assert.equal(enrichedCat.ErrorElement.Infos[0].Desc, 'Cáp thuê bao FTTH');
+  assert.equal(enrichedCat.ErrorReason.Infos[0].Desc, 'Đứt cáp ngoài trời');
+  assert.equal(enrichedCat.ProcessingDiretions.Infos[0].LevelId, 5001, 'ProcessingDiretions must sort LevelId ascending');
+  assert.equal(enrichedCat.ProcessingDiretions.Infos[0].Desc, 'Hướng mức 5001');
+  assert.equal(enrichedCat.ProcessingDiretions.Infos[1].LevelId, 5002);
+  assert.equal(enrichedCat.ProcessingDiretions.Infos[1].Desc, 'Hướng mức 5002');
+
+  const multiParentBases = [
+    { LevelId: 1, Code: '1' },
+    { LevelId: 2, Code: '1001' },
+    { LevelId: 3, Code: 'E1' },
+  ];
+  assert.equal(maintMatchesErrorTreeAncestors(multiParentBases, 3, ['1', '1001', 'E1']), true);
+  assert.equal(maintMatchesErrorTreeAncestors(multiParentBases, 3, ['1', '1002', 'E1']), false, 'Mismatched ancestor InitStatus must be excluded');
+  assert.equal(maintMatchesErrorTreeAncestors([{ LevelId: 3, Code: 'E1' }], 3, ['1', '1001', 'E1']), true, 'Legacy direct-parent-only InfoBases remain compatible');
+
+  // 29c. Live fetchMaintenanceErrorCatalog 1x read retry + export-catalog hydration
+  const prevGm29 = globalThis.GM_xmlhttpRequest;
+  const hadGm29 = Object.prototype.hasOwnProperty.call(globalThis, 'GM_xmlhttpRequest');
+  try {
+    let errCatCalls29 = 0;
+    globalThis.GM_xmlhttpRequest = (opts) => {
+      if (opts.url === MAINT_ENDPOINTS.getInfoErrorComplete) {
+        errCatCalls29 += 1;
+        if (errCatCalls29 === 1) {
+          opts.onload({ status: 500, responseText: 'Transient error', finalUrl: opts.url, responseHeaders: '' });
+          return;
+        }
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({
+            Succeeded: true,
+            Data: {
+              ErrorElement: { Infos: [{ Code: 'E1', Desc: '' }] },
+              ErrorReason: { Infos: [{ Code: 'R1', Desc: '' }] },
+              ProcessingDiretions: { Infos: [{ Code: 'P1', Desc: '', LevelId: 5001 }] },
+            },
+          }),
+          finalUrl: opts.url,
+          responseHeaders: '',
+        });
+        return;
+      }
+      if (opts.url === MAINT_ENDPOINTS.exportCatalog) {
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({ Succeeded: true, Data: exportRows }),
+          finalUrl: opts.url,
+          responseHeaders: '',
+        });
+        return;
+      }
+      opts.onload({ status: 404, responseText: 'not found', finalUrl: opts.url, responseHeaders: '' });
+    };
+    const catRetryRes = await fetchMaintenanceErrorCatalog({ objId: 10, supId: 20, serviceCodes: ['1'] });
+    assert.equal(catRetryRes.status, 'ok');
+    assert.equal(errCatCalls29, 2, 'Read-only error catalog fetch must retry once on transient 500');
+    assert.equal(catRetryRes.data.ErrorElement.Infos[0].Desc, 'Cáp thuê bao FTTH');
+    assert.equal(catRetryRes.data.ProcessingDiretions.Infos[0].Desc, 'Hướng mức 5001');
+  } finally {
+    if (hadGm29) {
+      globalThis.GM_xmlhttpRequest = prevGm29;
+    } else {
+      delete globalThis.GM_xmlhttpRequest;
+    }
+  }
+
+  // 29d. TK 14 live statuses, extended catalog keys & get-deployment-records normalizer
+  assert.equal(DEPLOYMENT_TICKET_STATUS.ONLINE, 2);
+  assert.equal(DEPLOYMENT_TICKET_STATUS.CANCELLED_WRONG_INFO, 3);
+  assert.equal(DEPLOYMENT_TICKET_STATUS.CUSTOMER_CANCELLED_CONTRACT, 4);
+  assert.equal(DEPLOYMENT_TICKET_STATUS.WAITING_DEPLOYMENT, 6);
+  assert.equal(DEPLOYMENT_TICKET_STATUS_LABELS[6], 'Khách hàng chờ triển khai');
+  assert.equal(DEPLOYMENT_CATALOG_KEYS.OBJECT_STATUS, 'Deloyment_ObjectStatus');
+  assert.equal(DEPLOYMENT_CATALOG_KEYS.STATUS_SURVEY, 'StatusSurvey');
+
+  const tkNormSummary = normalizeTicketSummary({
+    Contract: 'SGN900222',
+    ObjId: 900222,
+    SupportInfInfo: [{ SupId: 777, Status: 6, Flag: 1 }],
+  });
+  assert.equal(tkNormSummary.ticket.statusDesc, 'Khách hàng chờ triển khai');
+
+  const tkRecs = normalizeDeploymentRecords([
+    {
+      SupId: 777,
+      ObjId: 900222,
+      Code: 'BB-01',
+      ContractNo: 'SGN900222',
+      Confirm: true,
+      StatusRender: 2,
+      ServiceIds: [1, 96],
+    },
+  ]);
+  assert.equal(tkRecs.length, 1);
+  assert.equal(tkRecs[0].code, 'BB-01');
+  assert.deepEqual(tkRecs[0].serviceIds, [1, 96]);
+
+  for (const token of [
+    'export-catalog',
+    'maintMatchesErrorTreeAncestors',
+    'Chờ xác minh',
+    'Khách hàng chờ triển khai',
+    'MAINT_CONTRACT_STATUS_LABELS',
+    'normalizeDeploymentRecords',
+  ]) {
+    assert.ok(userscriptContent.includes(token), `Userscript must include ${token}`);
+    assert.ok(androidAssetContent.includes(token), `Android bundle must include ${token}`);
+    assert.ok(iosAssetContent.includes(token), `iOS bundle must include ${token}`);
+  }
+  assert.equal(
+    forbiddenDemoDataRe.test(userscriptContent) ||
+      forbiddenDemoDataRe.test(androidAssetContent) ||
+      forbiddenDemoDataRe.test(iosAssetContent),
+    false,
+    'Built synced BT/TK bundles must pass forbiddenDemoDataRe with 0 matches'
+  );
+  console.log('   OK: Synced FOX-ERP BT & TK Scanned Schemas tests passed.');
 
   await runTicketSafetyTests();
   await runTicketUiSafetyTests();

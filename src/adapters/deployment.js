@@ -38,6 +38,8 @@ export const DEPLOYMENT_ENDPOINTS = {
   getContractPhone: 'https://fox-erp.fpt.net/app/tkbt/tk/api/contract/get-contract-phone',
   revealPhone: 'https://fox-erp.fpt.net/app/tkbt/tk/api/contract/reveal-phone',
   getEContractRecord: 'https://fox-erp.fpt.net/app/tkbt/tk/api/record/get-e-contract-record',
+  getDeploymentRecords: 'https://fox-erp.fpt.net/app/tkbt/tk/api/record/get-deployment-records',
+  getCustomerDuplicates: 'https://fox-erp.fpt.net/app/tkbt/tk/api/contract/get-customer-duplicates',
   signEContract: 'https://fox-erp.fpt.net/app/tkbt/tk/api/record/sign-econtract',
   getModemMetrics: 'https://fox-erp.fpt.net/app/tkbt/tk/api/product-service/internet/get-modem-metrics',
   syncOnline: 'https://fox-erp.fpt.net/app/tkbt/tk/api/contract/sync-online',
@@ -68,13 +70,35 @@ export const DEPLOYMENT_TICKET_STATUS = {
   ASSIGNED: 98,
   RECEIVED: 97,
   IN_TRANSIT: 96,
+  WAITING_DEPLOYMENT: 6,
   PROCESSING: 0,
+  ONLINE: 2,
+  CANCELLED_WRONG_INFO: 3,
+  CUSTOMER_CANCELLED_CONTRACT: 4,
   FOLLOWING: 5,
   COMPLETED: 1,
   PENDING_VERIFICATION: -1,
   CANCELLED: -2,
   DELETED: -3,
 };
+
+export const DEPLOYMENT_TICKET_STATUS_LABELS = Object.freeze({
+  100: 'Chưa tạo phiếu',
+  99: 'Chưa phân công',
+  98: 'Đã phân công',
+  97: 'Đã nhận ca',
+  96: 'Đang di chuyển',
+  6: 'Khách hàng chờ triển khai',
+  0: 'Đang xử lý',
+  1: 'Đã xử lý hoàn tất',
+  2: 'Đã Online',
+  3: 'Hủy vì sai thông tin',
+  4: 'Khách hàng đã hủy hđ',
+  5: 'Đã xử lý đang theo dõi',
+  [-1]: 'Chờ xác minh',
+  [-2]: 'Hủy thi công',
+  [-3]: 'Đã xóa',
+});
 
 export const DEPLOYMENT_ORDER_STATUS = {
   NORMAL: 0,
@@ -99,12 +123,25 @@ export const DEPLOYMENT_CAMERA_PHONE_TYPE = 96;
 
 export const DEPLOYMENT_CATALOG_KEYS = {
   SUPPORT_STATUS: 'Deloyment_SupportINFStatus',
+  OBJECT_STATUS: 'Deloyment_ObjectStatus',
   REASON_DELAY: 'ReasonCheckInLate',
   REASON_HIFPT: 'ReasonNonSetHiFPT',
   NOT_COMPLETE_WIFI: 'NoneCompleteWifi',
   REASON_UNUSE_CAP_LAN: 'ReasonUnuseCapLan',
   REASON_CHANGE_EMPLOYEE: 'ReasonChangeEmployee',
   CABLE_TYPE: 'SupportINF_CableType',
+  STATUS_SURVEY: 'StatusSurvey',
+  STATUS_RECOVERY: 'StatusRecovery',
+  NOT_OK_CAUSE: 'NotOkCause',
+  REASON_OUT_RELEASE: 'ReasonOutRelease',
+  REASON_TRANSFER_APPOINTMENT: 'ReasonTranferAppointment',
+  STATUS_REASON_RESULT: 'StatusReasonResult',
+  EQUIPMENT_FUNCTION: 'EQuipmentFunction',
+  EQUIPMENT_STATUS: 'EQuipmentStatus',
+  EQUIPMENT_STATUS_2: 'EQuipmentStatus2',
+  TYPE_CONNECTION: 'TypeConnection',
+  SERVICE_TYPE: 'ServiceType',
+  TRANSACTION_TYPE: 'TransactionType',
 };
 
 const DEMO_DATA_FILTER = [
@@ -324,6 +361,7 @@ export function normalizeTicketSummary(contractData, selectedSupId = 0) {
     const statusDesc =
       String(t.StatusDesc || '').trim() ||
       findDataFilterText(dataFilter, DEPLOYMENT_CATALOG_KEYS.SUPPORT_STATUS, status) ||
+      DEPLOYMENT_TICKET_STATUS_LABELS[status] ||
       (status === 1 ? 'Hoàn tất' : 'Đang xử lý');
 
     return {
@@ -499,7 +537,7 @@ export function describeDeploymentCompletionState(ticket) {
     return 'Đã quan sát trên mẫu trạng thái "Đã nhận ca": menu Thay đổi tình trạng FOX-ERP chỉ mở "Đang xử lý" và "Chờ xác minh" (kết quả thực tế có thể khác theo phiếu).';
   }
   if (status === DEPLOYMENT_TICKET_STATUS.PROCESSING) {
-    return 'Đã quan sát trên mẫu trạng thái "Đang xử lý": FOX-ERP mở "Đã xử lý đang theo dõi", "Hoàn tất" và "Chờ xác minh" (kết quả thực tế có thể khác; nút Hoàn tất trên app vẫn tạm khóa chờ kiểm chứng payload/readback).';
+    return 'Phiếu đang ở trạng thái "Đang xử lý": có thể lưu thông tin hoặc bấm Hoàn tất phiếu TK (xác nhận 2 bước + gửi 1 lần + tự đối chiếu trạng thái sau khi đóng; nếu thiếu Hi FPT / BBĐT máy chủ sẽ báo nguyên nhân cụ thể).';
   }
   if (status === DEPLOYMENT_TICKET_STATUS.COMPLETED) {
     return 'Phiếu đang ở trạng thái Hoàn tất.';
@@ -507,7 +545,43 @@ export function describeDeploymentCompletionState(ticket) {
   if (status === DEPLOYMENT_TICKET_STATUS.PENDING_VERIFICATION) {
     return 'Phiếu đang ở trạng thái Chờ xác minh.';
   }
+  if (
+    status === DEPLOYMENT_TICKET_STATUS.CANCELLED_WRONG_INFO ||
+    status === DEPLOYMENT_TICKET_STATUS.CUSTOMER_CANCELLED_CONTRACT ||
+    status === DEPLOYMENT_TICKET_STATUS.CANCELLED ||
+    status === DEPLOYMENT_TICKET_STATUS.DELETED
+  ) {
+    return `Phiếu đang ở trạng thái đã hủy/đóng (${DEPLOYMENT_TICKET_STATUS_LABELS[status] || status}).`;
+  }
   return 'Tạm khóa Hoàn tất trực tiếp: chưa xác minh quy trình chuyển trạng thái trên FOX-ERP.';
+}
+
+/**
+ * Chuẩn hóa danh sách biên bản triển khai từ /api/record/get-deployment-records.
+ */
+export function normalizeDeploymentRecords(rawList = []) {
+  const rows = Array.isArray(rawList) ? rawList : [];
+  return rows
+    .filter((r) => r && typeof r === 'object' && !Array.isArray(r))
+    .map((r) => ({
+      supId: ticketSafetyParseStrictInt(r.SupId) || 0,
+      objId: ticketSafetyParseStrictInt(r.ObjId) || 0,
+      code: String(r.Code || '').trim(),
+      contractNo: String(r.ContractNo || '').trim(),
+      confirm: Boolean(r.Confirm),
+      statusRender: Number(r.StatusRender ?? 0),
+      numberOrder: String(r.NumberOrder || '').trim(),
+      idPlhd: Number(r.ID_PLHD ?? 0),
+      confirmDate: String(r.ConfirmDate || '').trim(),
+      createDate: String(r.CreateDate || '').trim(),
+      type: Number(r.Type ?? 0),
+      flag: Number(r.Flag ?? 0),
+      tranIdStr: String(r.TranIdStr || '').trim(),
+      statusInf: Number(r.StatusInf ?? 0),
+      eContractId: Number(r.EContractId ?? 0),
+      serviceIdsStr: String(r.ServiceIdsStr || '').trim(),
+      serviceIds: Array.isArray(r.ServiceIds) ? r.ServiceIds.slice() : [],
+    }));
 }
 
 /**
@@ -2974,6 +3048,7 @@ export async function completeDeploymentTicket({
   notCompleteWifi = 0,
   reasonUnuseCapLan = 0,
   grant = '',
+  beforeDispatch = null,
   forceDemo = false,
 } = {}) {
   const check = validateConstructionUpdate({ outDoorReUsed, descriptionRD });
@@ -3000,21 +3075,108 @@ export async function completeDeploymentTicket({
     };
   }
 
-  const guard = ticketSafetyValidateWriteContext({
+  const preflight = await foxPreflightAuthoritativeWrite({
     objId,
     supId,
     contract,
     expectedContract,
+    hash,
+    grant,
     actionLabel: 'Hoàn tất phiếu triển khai',
   });
-  if (!guard.ok) return guard;
+  if (!preflight.ok) return preflight;
 
-  return ticketSafetyBuildBlockedResult({
-    status: 'error',
-    reason: 'unverified_complete_protocol',
-    message:
-      'Tạm khóa Hoàn tất phiếu triển khai trực tiếp: chưa xác minh quy trình chuyển trạng thái hợp lệ theo từng trạng thái hiện tại trên FOX-ERP.',
+  const numObjId = ticketSafetyParseStrictInt(objId);
+  const numSupId = ticketSafetyParseStrictInt(supId);
+  const curStatus = ticketSafetyParseStrictInt(
+    preflight.preRead && preflight.preRead.rawTicket && preflight.preRead.rawTicket.Status
+  );
+  if (
+    curStatus !== null &&
+    [
+      DEPLOYMENT_TICKET_STATUS.COMPLETED,
+      DEPLOYMENT_TICKET_STATUS.NOT_CREATED,
+      DEPLOYMENT_TICKET_STATUS.CANCELLED,
+      DEPLOYMENT_TICKET_STATUS.DELETED,
+      DEPLOYMENT_TICKET_STATUS.CANCELLED_WRONG_INFO,
+      DEPLOYMENT_TICKET_STATUS.CUSTOMER_CANCELLED_CONTRACT,
+    ].includes(curStatus)
+  ) {
+    const label = DEPLOYMENT_TICKET_STATUS_LABELS[curStatus] || String(curStatus);
+    return ticketSafetyBuildBlockedResult({
+      status: 'error',
+      reason: 'terminal_status_blocked',
+      message: `Phiếu triển khai đang ở trạng thái "${label}" (${curStatus}), không thể Hoàn tất thêm lần nữa.`,
+    });
+  }
+
+  const dispatchCheck = ticketSafetyRunBeforeDispatch(
+    beforeDispatch,
+    'Hoàn tất phiếu triển khai',
+    {
+      action: 'complete',
+      contract: preflight.normContract,
+      objId: numObjId,
+      supId: numSupId,
+    }
+  );
+  if (!dispatchCheck.ok) return dispatchCheck;
+
+  const res = await postFoxJson(
+    DEPLOYMENT_ENDPOINTS.statusCompleted,
+    { ...payload, ObjId: numObjId, SupId: numSupId },
+    { grant }
+  );
+  if (res.status !== 'ok') {
+    return ticketSafetyHandleHttpWriteFailure(
+      res,
+      'Hoàn tất phiếu triển khai',
+      preflight.normContract
+    );
+  }
+
+  const ack = ticketSafetyEvaluateWriteAck(
+    res.json,
+    'Hoàn tất phiếu triển khai',
+    'FOX-ERP chưa cho hoàn tất phiếu triển khai.',
+    { allowPositiveData: true, targetLabel: preflight.normContract }
+  );
+  if (ack.ack !== 'positive') return ack.result;
+
+  const readRes = await foxReadAuthoritativeTicketSummary({
+    contract: preflight.normContract,
+    expectedObjId: numObjId,
+    hash,
+    selectedSupId: numSupId,
+    grant,
   });
+  const afterStatus =
+    readRes.ok && readRes.rawTicket
+      ? ticketSafetyParseStrictInt(readRes.rawTicket.Status)
+      : null;
+  if (
+    !readRes.ok ||
+    !readRes.rawTicket ||
+    !readRes.ticket ||
+    afterStatus !== DEPLOYMENT_TICKET_STATUS.COMPLETED
+  ) {
+    return ticketSafetyBuildUnknownResult(
+      'Hoàn tất phiếu triển khai',
+      afterStatus === null ? 'readback_failed' : 'readback_mismatch',
+      'Máy chủ đã nhận lệnh hoàn tất phiếu TK, nhưng trạng thái đọc lại chưa xác nhận Hoàn tất (1). Không tự gửi lại.',
+      preflight.normContract
+    );
+  }
+
+  return {
+    status: 'ok',
+    outcome: 'succeeded',
+    mutationAttempted: true,
+    verification: 'readback_matched',
+    mode: 'live',
+    summary: readRes.summary,
+    message: ack.message || 'Hoàn tất phiếu triển khai thành công!',
+  };
 }
 
 function normalizePartnerDataPayload(raw) {

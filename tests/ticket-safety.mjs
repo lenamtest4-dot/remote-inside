@@ -311,6 +311,7 @@ export async function runTicketSafetyTests() {
     let eqRows = [{ EfId: 1, IdCode: 33096, TypeId: 1, IsMac: 1, Mac: '001122334455' }];
     let supportRows = [{ SupId: 900001, ObjId: 1000001, Contract: 'SGN123456', Flag: 1, Status: 0 }];
     let clearPostMode = 'ok';
+    let tkCompletedPostMode = 'ok';
     let ecMode = 'signed';
     let phonesMode = 'single_cmr';
     let cmrRevealAfter = '0901234567';
@@ -370,6 +371,12 @@ export async function runTicketSafetyTests() {
           eqRows = [null];
         } else if (clearPostMode === 'changed_id') {
           eqRows = [{ EfId: 99, IdCode: 33096, TypeId: 1, IsMac: 1, Mac: '' }];
+        }
+        return respond(200, { Succeeded: true, Data: 1 });
+      }
+      if (req.url === DEPLOYMENT_ENDPOINTS.statusCompleted) {
+        if (tkCompletedPostMode === 'ok') {
+          supportRows = supportRows.map((row) => ({ ...row, Status: 1 }));
         }
         return respond(200, { Succeeded: true, Data: 1 });
       }
@@ -512,20 +519,62 @@ export async function runTicketSafetyTests() {
       assert.equal(abortedCmr.status, 'cancelled');
       assert.equal(abortedCmr.mutationAttempted, false);
 
-      const gatedComplete = await completeDeploymentTicket({
+      const cancelledComplete = await completeDeploymentTicket({
+        objId: 1000001,
+        supId: 900001,
+        contract: 'SGN123456',
+        expectedContract: 'SGN123456',
+        beforeDispatch: () => false,
+      });
+      assert.equal(cancelledComplete.status, 'cancelled');
+      assert.equal(cancelledComplete.mutationAttempted, false);
+
+      supportRows = [{ SupId: 900001, ObjId: 1000001, Contract: 'SGN123456', Flag: 1, Status: 1 }];
+      const terminalComplete = await completeDeploymentTicket({
         objId: 1000001,
         supId: 900001,
         contract: 'SGN123456',
         expectedContract: 'SGN123456',
       });
-      assert.equal(gatedComplete.reason, 'unverified_complete_protocol');
-      assert.equal(gatedComplete.mutationAttempted, false);
+      assert.equal(terminalComplete.reason, 'terminal_status_blocked');
+      assert.equal(terminalComplete.mutationAttempted, false);
 
       assert.equal(
         env.calls.filter((c) => TK_MUTATION_URLS.has(c.url)).length,
         0,
         'No TK mutation endpoint may be called across blocked/cancelled scenarios'
       );
+
+      // TK Hoàn tất phiếu: mismatch -> unknown, Status=1 readback -> succeeded (1 write call, 0 retry)
+      env.calls.length = 0;
+      supportRows = [{ SupId: 900001, ObjId: 1000001, Contract: 'SGN123456', Flag: 1, Status: 0 }];
+      tkCompletedPostMode = 'mismatch';
+      const completeMismatch = await completeDeploymentTicket({
+        objId: 1000001,
+        supId: 900001,
+        contract: 'SGN123456',
+        expectedContract: 'SGN123456',
+      });
+      assert.equal(completeMismatch.status, 'unknown');
+      assert.equal(completeMismatch.outcome, 'unknown');
+      assert.equal(completeMismatch.mutationAttempted, true);
+      assert.equal(env.calls.filter((c) => c.url === DEPLOYMENT_ENDPOINTS.statusCompleted).length, 1);
+
+      env.calls.length = 0;
+      supportRows = [{ SupId: 900001, ObjId: 1000001, Contract: 'SGN123456', Flag: 1, Status: 0 }];
+      tkCompletedPostMode = 'ok';
+      const completeOk = await completeDeploymentTicket({
+        objId: 1000001,
+        supId: 900001,
+        contract: 'SGN123456',
+        expectedContract: 'SGN123456',
+      });
+      assert.equal(completeOk.status, 'ok');
+      assert.equal(completeOk.outcome, 'succeeded');
+      assert.equal(completeOk.verification, 'readback_matched');
+      assert.equal(env.calls.filter((c) => c.url === DEPLOYMENT_ENDPOINTS.statusCompleted).length, 1);
+      supportRows = [{ SupId: 900001, ObjId: 1000001, Contract: 'SGN123456', Flag: 1, Status: 0 }];
+      env.calls.length = 0;
 
       // CMR single dispatch + readback match -> succeeded (1 write call)
       cmrUpdated = false;
@@ -635,10 +684,13 @@ export async function runTicketSafetyTests() {
     let splistDetails = [];
     let discussions = [];
     let errorRows = [];
+    let eqState = { lstUse: [], lstReturn: [] };
     let onUpdateDiscussion = null;
     let onUpdateError = null;
     let onUpdateFlag = null;
     let onUpdateInfo = null;
+    let onUpdateEquip = null;
+    let onReturnStatus = null;
 
     const resetValidState = () => {
       splistRows = [
@@ -675,10 +727,13 @@ export async function runTicketSafetyTests() {
       ];
       discussions = [];
       errorRows = [];
+      eqState = { lstUse: [], lstReturn: [] };
       onUpdateDiscussion = null;
       onUpdateError = null;
       onUpdateFlag = null;
       onUpdateInfo = null;
+      onUpdateEquip = null;
+      onReturnStatus = null;
     };
 
     const env = createGmMockEnv((req, respond) => {
@@ -694,6 +749,7 @@ export async function runTicketSafetyTests() {
       }
       if (req.url === MAINT_ENDPOINTS.getDiscussionByCode) return respond(200, { Data: discussions });
       if (req.url === MAINT_ENDPOINTS.getInitAndErrorByTicket) return respond(200, { Data: errorRows });
+      if (req.url === MAINT_ENDPOINTS.getTicketEquipments) return respond(200, { Data: eqState });
       if (req.url === MAINT_ENDPOINTS.updateDiscussion) {
         if (onUpdateDiscussion) onUpdateDiscussion(req.body);
         return respond(200, { Succeeded: true, Data: 1 });
@@ -708,6 +764,14 @@ export async function runTicketSafetyTests() {
       }
       if (req.url === MAINT_ENDPOINTS.ticketUpdateAndComplete) {
         if (onUpdateInfo) onUpdateInfo(req.body);
+        return respond(200, { Succeeded: true, Data: 1 });
+      }
+      if (req.url === MAINT_ENDPOINTS.updateEquipment) {
+        if (onUpdateEquip) onUpdateEquip(req.body);
+        return respond(200, { Succeeded: true, Data: 1 });
+      }
+      if (req.url === MAINT_ENDPOINTS.returnFinalStatus) {
+        if (onReturnStatus) onReturnStatus(req.body);
         return respond(200, { Succeeded: true, Data: 1 });
       }
       return respond(404, {});
@@ -850,7 +914,7 @@ export async function runTicketSafetyTests() {
         assert.equal(badInfoRes.mutationAttempted, false);
       }
 
-      // Gated BT writes -> 0 mutation calls
+      // Controlled BT writes -> 0 mutation calls when cancelled beforeDispatch
       resetValidState();
       assert.equal(
         (
@@ -861,22 +925,10 @@ export async function runTicketSafetyTests() {
             expectedContract: 'SGN777888',
             lstUse: [{ CodeID: 10, FunctionName: 'Modem', ParentName: 'Modem', Type: 1, IsMac: 0, Quantity: 1 }],
             lstReturn: [],
+            beforeDispatch: () => false,
           })
-        ).reason,
-        'unverified_material_update_protocol'
-      );
-      assert.equal(
-        (
-          await updateMaintenanceEquipments({
-            objId: 777888,
-            supId: 5501,
-            contract: 'SGN777888',
-            expectedContract: 'SGN777888',
-            lstUse: [{ CodeID: 4906, FunctionName: 'FPT Camera', ParentName: 'FPT Camera', Type: 96, IsMac: 1, MacAddress: 'CAM1', Quantity: 1 }],
-            lstReturn: [{ CodeID: 4907, ParentName: 'FPT Camera', Type: 96, IsMac: 1, MacAddress: 'CAM0', Quantity: 1 }],
-          })
-        ).reason,
-        'unverified_camera_material_protocol'
+        ).status,
+        'cancelled'
       );
       assert.equal(
         (
@@ -887,9 +939,10 @@ export async function runTicketSafetyTests() {
             expectedContract: 'SGN777888',
             finalStatus: 1,
             statusCode: 'Complete',
+            beforeDispatch: () => false,
           })
-        ).reason,
-        'unverified_status_transition_blocked'
+        ).status,
+        'cancelled'
       );
       assert.equal(
         (
@@ -898,9 +951,10 @@ export async function runTicketSafetyTests() {
             supId: 5501,
             contract: 'SGN777888',
             expectedContract: 'SGN777888',
+            beforeDispatch: () => false,
           })
-        ).reason,
-        'unverified_return_status_blocked'
+        ).status,
+        'cancelled'
       );
 
       assert.equal(
@@ -908,6 +962,113 @@ export async function runTicketSafetyTests() {
         0,
         'No BT mutation endpoint may be called across blocked/validation/gated scenarios'
       );
+
+      // Post-write BT materials -> unknown on mismatch; succeeded on readback match (1 call)
+      resetValidState();
+      env.calls.length = 0;
+      const matMismatch = await updateMaintenanceEquipments({
+        objId: 777888,
+        supId: 5501,
+        contract: 'SGN777888',
+        expectedContract: 'SGN777888',
+        lstUse: [{ CodeID: 10, FunctionName: 'Modem', ParentName: 'Modem', Type: 1, IsMac: 0, Quantity: 1 }],
+        lstReturn: [],
+      });
+      assert.equal(matMismatch.status, 'unknown');
+      assert.equal(env.calls.filter((c) => c.url === MAINT_ENDPOINTS.updateEquipment).length, 1);
+
+      resetValidState();
+      env.calls.length = 0;
+      onUpdateEquip = () => {
+        eqState = {
+          lstUse: [{ CodeID: 10, FunctionName: 'Modem', ParentName: 'Modem', Type: 1, IsMac: 0, Quantity: 1 }],
+          lstReturn: [],
+        };
+      };
+      const matOk = await updateMaintenanceEquipments({
+        objId: 777888,
+        supId: 5501,
+        contract: 'SGN777888',
+        expectedContract: 'SGN777888',
+        lstUse: [{ CodeID: 10, FunctionName: 'Modem', ParentName: 'Modem', Type: 1, IsMac: 0, Quantity: 1 }],
+        lstReturn: [],
+      });
+      assert.equal(matOk.status, 'ok');
+      assert.equal(matOk.outcome, 'succeeded');
+      assert.equal(matOk.verification, 'readback_matched');
+      assert.equal(env.calls.filter((c) => c.url === MAINT_ENDPOINTS.updateEquipment).length, 1);
+
+      // Post-write BT Complete transition -> unknown on mismatch; succeeded when finalstatus=1
+      resetValidState();
+      env.calls.length = 0;
+      const completeStatusMismatch = await updateMaintenanceTicketInfoAndStatus({
+        objId: 777888,
+        supId: 5501,
+        contract: 'SGN777888',
+        expectedContract: 'SGN777888',
+        urgentType: 0,
+        nonSetHiFpt: 0,
+        reasonInCable: 0,
+        reasonMyBao: 0,
+        finalStatus: 1,
+        statusCode: 'Complete',
+      });
+      assert.equal(completeStatusMismatch.status, 'unknown');
+      assert.equal(env.calls.filter((c) => c.url === MAINT_ENDPOINTS.ticketUpdateAndComplete).length, 1);
+
+      resetValidState();
+      env.calls.length = 0;
+      onUpdateInfo = () => {
+        splistRows[0].finalstatus = 1;
+      };
+      const completeStatusOk = await updateMaintenanceTicketInfoAndStatus({
+        objId: 777888,
+        supId: 5501,
+        contract: 'SGN777888',
+        expectedContract: 'SGN777888',
+        urgentType: 0,
+        nonSetHiFpt: 0,
+        reasonInCable: 0,
+        reasonMyBao: 0,
+        finalStatus: 1,
+        statusCode: 'Complete',
+      });
+      assert.equal(completeStatusOk.status, 'ok');
+      assert.equal(completeStatusOk.outcome, 'succeeded');
+      assert.equal(completeStatusOk.verification, 'readback_matched');
+      assert.equal(env.calls.filter((c) => c.url === MAINT_ENDPOINTS.ticketUpdateAndComplete).length, 1);
+
+      // Post-write BT return-final-status -> unknown if still terminal; succeeded when returned to backlog
+      resetValidState();
+      env.calls.length = 0;
+      splistRows[0].finalstatus = 97;
+      const returnMismatch = await returnMaintenanceTicketStatus({
+        objId: 777888,
+        supId: 5501,
+        contract: 'SGN777888',
+        expectedContract: 'SGN777888',
+      });
+      assert.equal(returnMismatch.status, 'unknown');
+      assert.equal(env.calls.filter((c) => c.url === MAINT_ENDPOINTS.returnFinalStatus).length, 1);
+
+      resetValidState();
+      env.calls.length = 0;
+      splistRows[0].finalstatus = 97;
+      onReturnStatus = () => {
+        splistRows[0].finalstatus = 10;
+      };
+      const returnOk = await returnMaintenanceTicketStatus({
+        objId: 777888,
+        supId: 5501,
+        contract: 'SGN777888',
+        expectedContract: 'SGN777888',
+      });
+      assert.equal(returnOk.status, 'ok');
+      assert.equal(returnOk.outcome, 'succeeded');
+      assert.equal(returnOk.verification, 'readback_matched');
+      assert.equal(env.calls.filter((c) => c.url === MAINT_ENDPOINTS.returnFinalStatus).length, 1);
+      resetValidState();
+      env.calls.length = 0;
 
       // Post-write missing Code on note -> unknown
       resetValidState();
@@ -1005,7 +1166,7 @@ export async function runTicketSafetyTests() {
             InitStatusCode: '9601',
             ErrorElementCode: 'EL_1',
             ErrorReasonCode: '',
-            ProcessingDiretions: [{ ProcessingDiretionCode: 'DIR_1', LevelId: 4 }],
+            ProcessingDiretions: [{ ProcessingDiretionCode: 'DIR_1', LevelId: 5001 }],
           },
         ];
       };

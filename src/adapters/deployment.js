@@ -531,13 +531,16 @@ export function normalizeEquipmentList(rows) {
 export function describeDeploymentCompletionState(ticket) {
   const status = ticketSafetyParseStrictInt(ticket && ticket.status);
   if (status === null) {
-    return 'Tạm khóa Hoàn tất trực tiếp: chưa xác minh quy trình chuyển trạng thái trên FOX-ERP.';
+    return 'Chưa xác định trạng thái phiếu triển khai; kiểm tra lại phiếu trước khi bấm Hoàn tất phiếu TK.';
   }
   if (status === DEPLOYMENT_TICKET_STATUS.RECEIVED) {
     return 'Đã quan sát trên mẫu trạng thái "Đã nhận ca": menu Thay đổi tình trạng FOX-ERP chỉ mở "Đang xử lý" và "Chờ xác minh" (kết quả thực tế có thể khác theo phiếu).';
   }
   if (status === DEPLOYMENT_TICKET_STATUS.PROCESSING) {
     return 'Phiếu đang ở trạng thái "Đang xử lý": có thể lưu thông tin hoặc bấm Hoàn tất phiếu TK (xác nhận 2 bước + gửi 1 lần + tự đối chiếu trạng thái sau khi đóng; nếu thiếu Hi FPT / BBĐT máy chủ sẽ báo nguyên nhân cụ thể).';
+  }
+  if (status === DEPLOYMENT_TICKET_STATUS.ONLINE) {
+    return 'Phiếu đang ở trạng thái "Đã Online": có thể lưu thông tin hoặc bấm Hoàn tất phiếu TK (xác nhận 2 bước + gửi 1 lần + tự đối chiếu trạng thái sau khi đóng; nếu thiếu Hi FPT / BBĐT máy chủ sẽ báo nguyên nhân cụ thể).';
   }
   if (status === DEPLOYMENT_TICKET_STATUS.COMPLETED) {
     return 'Phiếu đang ở trạng thái Hoàn tất.';
@@ -546,6 +549,7 @@ export function describeDeploymentCompletionState(ticket) {
     return 'Phiếu đang ở trạng thái Chờ xác minh.';
   }
   if (
+    status === DEPLOYMENT_TICKET_STATUS.NOT_CREATED ||
     status === DEPLOYMENT_TICKET_STATUS.CANCELLED_WRONG_INFO ||
     status === DEPLOYMENT_TICKET_STATUS.CUSTOMER_CANCELLED_CONTRACT ||
     status === DEPLOYMENT_TICKET_STATUS.CANCELLED ||
@@ -553,7 +557,8 @@ export function describeDeploymentCompletionState(ticket) {
   ) {
     return `Phiếu đang ở trạng thái đã hủy/đóng (${DEPLOYMENT_TICKET_STATUS_LABELS[status] || status}).`;
   }
-  return 'Tạm khóa Hoàn tất trực tiếp: chưa xác minh quy trình chuyển trạng thái trên FOX-ERP.';
+  const label = DEPLOYMENT_TICKET_STATUS_LABELS[status] || `Mã ${status}`;
+  return `Phiếu đang ở trạng thái "${label}": có thể lưu thông tin hoặc bấm Hoàn tất phiếu TK (xác nhận 2 bước + gửi 1 lần + tự đối chiếu trạng thái sau khi đóng; máy chủ FOX-ERP sẽ kiểm tra điều kiện cuối cùng).`;
 }
 
 /**
@@ -2394,7 +2399,7 @@ export function evaluateDeploymentCameraPhoneReadiness({
       eligibleByObservedCriteria: false,
       statusCode: 'incomplete',
       statusLabel: 'Chưa đủ điều kiện nền sửa SĐT CMR',
-      hint: `Còn thiếu: ${missingReasons.join('; ')}. (Kết quả kiểm tra trên app chỉ tham khảo theo mẫu đã khảo sát; nút ghi vẫn đang khóa.)`,
+      hint: `Còn thiếu: ${missingReasons.join('; ')}. (Kết quả kiểm tra trên app chỉ tham khảo theo mẫu đã khảo sát; nút Sửa SĐT CMR sẽ tự mở khi đủ điều kiện nền.)`,
     };
   }
 

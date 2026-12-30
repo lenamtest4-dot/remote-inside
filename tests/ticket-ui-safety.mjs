@@ -244,13 +244,13 @@ function createTicketUiHarness(overrides = {}) {
     loadMaintEmployeeInfoInModal,
     handleMaintOpenBbntView,
     handleMaintPreviewUrgentReply,
-    handleMaintSendUrgentReplyBlocked,
+    handleMaintSendUrgentReply,
     handleMaintPreviewDemarcation,
-    handleMaintSendDemarcationBlocked,
+    handleMaintSendDemarcation,
     handleMaintPreviewAppointment,
-    handleMaintSendAppointmentBlocked,
+    handleMaintSendAppointment,
     handleMaintPreviewPriority,
-    handleMaintSendPriorityBlocked,
+    handleMaintSendPriority,
     handleMaintSaveMaterials,
     handleMaintSaveRep,
     handleMaintSaveErrors,
@@ -1656,10 +1656,10 @@ export async function runTicketUiSafetyTests() {
       assert.ok(findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Giục tiến độ').length === 1);
       assert.ok(findNodes(tree, (n) => n.textContent === 'Khách giục lần 2').length >= 1);
 
-      const previewBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước (không gửi)')[0];
-      const sendBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && /Gửi lên FOX-ERP/.test(n.textContent || ''))[0];
+      const previewBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước payload')[0];
+      const sendBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Gửi phản hồi lên FOX-ERP')[0];
       assert.ok(previewBtn && previewBtn.disabled === false);
-      assert.ok(sendBtn && sendBtn.disabled === true, 'Send button MUST remain disabled');
+      assert.ok(sendBtn && sendBtn.disabled === false, 'Controlled urgent send button must be enabled for 2-step confirm');
 
       // Repeated preview clicks in both demo and live mode trigger ZERO network and ZERO opRegistry mutations
       previewBtn.dispatchEvent('click');
@@ -1680,19 +1680,21 @@ export async function runTicketUiSafetyTests() {
       assert.ok(findNodes(previewBanner, (n) => n.textContent === 'Chỉ xem trước — chưa gửi FOX-ERP').length === 1);
       assert.ok(findNodes(previewBanner, (n) => n.textContent === 'Chưa gửi FOX-ERP (chỉ xem trước)').length === 1);
 
-      // Direct blocked send handler (even when fake disabled click invoked or called directly)
+      // 2-step confirm click arms urgent_reply without dispatching network
       sendBtn.dispatchEvent('click');
-      const blkRes = api.handleMaintSendUrgentReplyBlocked();
-      assert.equal(blkRes.status, 'error');
-      assert.equal(blkRes.reason, 'unverified_urgent_reply_readback');
-      assert.equal(blkRes.mutationAttempted, false);
+      assert.equal(api.state.maintArmedAction, 'urgent_reply');
+      assert.equal(netCalls, 0);
+      api.state.maintArmedAction = '';
+      api.state.maintBusyKey = 'other';
+      assert.equal((await api.handleMaintSendUrgentReply()).reason, 'write_in_flight');
+      api.state.maintBusyKey = '';
       assert.equal(netCalls, 0);
       assert.equal(api.ticketOpRegistry.size, 0);
 
       // Missing SrCode disables composer and direct preview fails
       fx.maintTicket.srCode = '';
       tree = api.renderConfirmSheet();
-      const disabledPreviewBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước (không gửi)')[0];
+      const disabledPreviewBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước payload')[0];
       assert.equal(disabledPreviewBtn.disabled, true);
       assert.equal(api.handleMaintPreviewUrgentReply().reason, 'missing_srcode');
 
@@ -1769,7 +1771,7 @@ export async function runTicketUiSafetyTests() {
     api.render();
     const oldNote = findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-urgent-notes')[0];
     const oldSelect = findNodes(api.confirmLayer, (n) => n.id === 'ri-maint-urgent-status')[0];
-    const oldPreviewBtn = findNodes(api.confirmLayer, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước (không gửi)')[0];
+    const oldPreviewBtn = findNodes(api.confirmLayer, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước payload')[0];
 
     // Preview works on mounted DOM; raw main-input edit clears preview state & confirmLayer DOM WITHOUT redrawing mainInput
     assert.equal(api.handleMaintPreviewUrgentReply().status, 'ok');
@@ -2162,12 +2164,12 @@ export async function runTicketUiSafetyTests() {
 
       let tree = api.confirmLayer;
       assert.equal(findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Phân tuyến').length, 1);
-      const sendBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && /Gửi lên FOX-ERP/.test(n.textContent || ''))[0];
-      assert.ok(sendBtn && sendBtn.disabled === true, 'Demarcation send button MUST remain disabled');
+      const sendBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Gửi phân tuyến lên FOX-ERP')[0];
+      assert.ok(sendBtn && sendBtn.disabled === false, 'Controlled demarcation send button must be enabled for 2-step confirm');
 
       // 2. Cascading select: switch partner 22 -> 11 clears block & emp and filters block options
       const oldPartnerSel = findNodes(tree, (n) => n.id === 'ri-maint-demarc-partner')[0];
-      const oldPreviewBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước (không gửi)')[0];
+      const oldPreviewBtn = findNodes(tree, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước payload')[0];
       oldPartnerSel.value = '11';
       oldPartnerSel.dispatchEvent('change');
       assert.equal(api.state.maintDemarcationDraft.partnerId, '11');
@@ -2200,7 +2202,7 @@ export async function runTicketUiSafetyTests() {
       noteEl.dispatchEvent('input');
 
       api.setUserscriptMode(true);
-      const previewBtn = findNodes(api.confirmLayer, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước (không gửi)')[0];
+      const previewBtn = findNodes(api.confirmLayer, (n) => n.tagName === 'BUTTON' && n.textContent === 'Xem trước payload')[0];
       previewBtn.dispatchEvent('click');
       const previewRes = api.state.maintDemarcationPreview;
       assert.ok(previewRes && previewRes.status === 'ok');
@@ -2219,12 +2221,13 @@ export async function runTicketUiSafetyTests() {
       assert.equal(netCalls, 0);
       assert.equal(api.ticketOpRegistry.size, 0);
 
-      // Blocked send handler returns unverified_maint_reassign_write without network/opRegistry mutation
+      // Controlled send button arms reassign_demarcation without dispatching network
       sendBtn.dispatchEvent('click');
-      const blkRes = api.handleMaintSendDemarcationBlocked();
-      assert.equal(blkRes.status, 'error');
-      assert.equal(blkRes.reason, 'unverified_maint_reassign_write');
-      assert.equal(blkRes.mutationAttempted, false);
+      assert.equal(api.state.maintArmedAction, 'reassign_demarcation');
+      api.state.maintArmedAction = '';
+      api.state.maintBusyKey = 'other';
+      assert.equal((await api.handleMaintSendDemarcation()).reason, 'write_in_flight');
+      api.state.maintBusyKey = '';
       assert.equal(netCalls, 0);
       assert.equal(api.ticketOpRegistry.size, 0);
 
@@ -2518,19 +2521,18 @@ export async function runTicketUiSafetyTests() {
       api.state.isOpen = true;
       api.setUserscriptMode(true);
 
-      // Live appointment lookup is blocked before any request.
+      // Live appointment send handler respects write_in_flight guard without network calls
       const beforeAppt = netCalls;
-      await api.loadMaintLookupSection('appointment_tick', { appointmentDate: '2026-12-12' });
-      assert.equal(netCalls, beforeAppt);
-      assert.equal(api.state.maintLookupData.appointment_tick, undefined);
-      assert.equal(api.handleMaintSendAppointmentBlocked().mutationAttempted, false);
+      api.state.maintBusyKey = 'other';
+      assert.equal((await api.handleMaintSendAppointment()).reason, 'write_in_flight');
+      api.state.maintBusyKey = '';
       assert.equal(netCalls, beforeAppt);
 
-      // 2. Load Ưu tiên -> preview on backlog succeeds (0 net calls), non-backlog ticket blocked cleanly
+      // 2. Load Ưu tiên -> preview on backlog succeeds (0 net calls), controlled 2-step button enabled
       await api.loadMaintLookupSection('priority');
       api.render();
-      const prioSendBtn = findNodes(api.confirmLayer, (n) => n.tagName === 'BUTTON' && /Gửi lên FOX-ERP/.test(n.textContent || ''))[0];
-      assert.ok(prioSendBtn && prioSendBtn.disabled === true, 'Priority send button MUST remain disabled');
+      const prioSendBtn = findNodes(api.confirmLayer, (n) => n.tagName === 'BUTTON' && n.textContent === 'Gửi ưu tiên lên FOX-ERP')[0];
+      assert.ok(prioSendBtn && prioSendBtn.disabled === false, 'Controlled priority send button must be enabled for 2-step confirm');
       const callsBeforePrioPreview = netCalls;
       const prioPreview = api.handleMaintPreviewPriority();
       assert.equal(prioPreview.status, 'ok');
@@ -2538,9 +2540,9 @@ export async function runTicketUiSafetyTests() {
       assert.equal(prioPreview.payload.RequestForm, 9);
       assert.equal(netCalls, callsBeforePrioPreview);
 
-      const blkPrio = api.handleMaintSendPriorityBlocked();
-      assert.equal(blkPrio.reason, 'unverified_maint_priority_write');
-      assert.equal(blkPrio.mutationAttempted, false);
+      api.state.maintBusyKey = 'other';
+      assert.equal((await api.handleMaintSendPriority()).reason, 'write_in_flight');
+      api.state.maintBusyKey = '';
 
       // Off-tab / write-busy blocks direct preview calls & clears preview
       api.state.maintBusyKey = 'saving';

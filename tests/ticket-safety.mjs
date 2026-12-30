@@ -47,6 +47,7 @@ import {
   buildMaintenanceDemarcationPreview,
   buildMaintenancePriorityPreview,
   buildMaintenanceUrgentReplyPreview,
+  fetchMaintenanceAppointment4DaysSlots,
   fetchMaintenanceAppointmentHistory,
   fetchMaintenanceAppointmentSlots,
   fetchMaintenanceAssignHistory,
@@ -63,10 +64,14 @@ import {
   fetchMaintenanceUrgentDetail,
   maintIsFinalStatusInBacklogs,
   normalizeMaintenanceTicketList,
+  reassignMaintenanceTicket,
+  replyMaintenanceUrgentDiscussion,
   returnMaintenanceTicketStatus,
   swapMaintenanceLastTicket,
+  updateMaintenanceAppointment,
   updateMaintenanceEquipments,
   updateMaintenanceErrorComplete,
+  updateMaintenancePriority,
   updateMaintenanceServiceInit,
   updateMaintenanceTicketInfoAndStatus,
 } from '../src/adapters/maintenance.js';
@@ -1729,8 +1734,8 @@ export async function runTicketSafetyTests() {
   {
     assert.equal(
       Object.values(MAINT_ENDPOINTS).some((u) => /reply-discussion/i.test(String(u))),
-      false,
-      'reply-discussion write endpoint must NOT be wired in MAINT_ENDPOINTS during Stage 3A'
+      true,
+      'reply-discussion controlled endpoint must be wired in MAINT_ENDPOINTS'
     );
 
     // SrCode must come ONLY from unique matching splistdetail[].srcode
@@ -2072,9 +2077,9 @@ export async function runTicketSafetyTests() {
   // 30. BT Phân tuyến (Giai đoạn 3B read-only catalog + local preview only, live write locked)
   {
     assert.equal(
-      Object.values(MAINT_ENDPOINTS).some((u) => String(u).includes('update-assign-manual')),
-      false,
-      'MAINT_ENDPOINTS must not wire update-assign-manual live write'
+      Object.values(MAINT_ENDPOINTS).some((u) => String(u).includes('update-assign-manual-gw-v2')),
+      true,
+      'MAINT_ENDPOINTS must wire verified update-assign-manual-gw-v2 endpoint'
     );
     assert.equal(MAINT_DEMARCATION_LOCK_REASON, 'unverified_maint_reassign_write');
 
@@ -2368,8 +2373,77 @@ export async function runTicketSafetyTests() {
       },
     ];
     const apptCalls = [];
+    let apptSubTeamMode = 'ok';
+    let apptSlotsMode = 'ok';
+    let appt4DaysMode = 'ok';
+    let apptWriteMode = 'ok';
+    let apptReadbackTz = '08:00 - 10:00';
     const env = createGmMockEnv((req, respond) => {
       apptCalls.push(req);
+      if (req.url === MAINT_ENDPOINTS.optimalAssignGetSubTeamIdMain) {
+        if (apptSubTeamMode === 'ok') {
+          return respond(200, {
+            Data: {
+              BlockID: 101,
+              BlockName: 'Block Live 1',
+              DeptID: 10,
+              InfDivname: 'TIN-HCM',
+              LocationIDBlock: 79,
+              OwnerType: 1,
+              Partner: 10,
+              PlotsId: 501,
+              PlotsName: 'Tổ 1',
+              PlotsFullName: 'Tổ 1 - HCM',
+              Subid: 'SUB1',
+              Supporter: 'TIN-HCM',
+            },
+          });
+        }
+        return respond(500, { Message: 'Subteam error' });
+      }
+      if (req.url === MAINT_ENDPOINTS.getTimeZoneAbillityListGwAsync) {
+        if (apptSlotsMode === 'ok') {
+          return respond(200, {
+            Data: [
+              { Timezone: '08:00 - 10:00', TimeCount: 1, TimezoneAbility: 3, AbilityDesc: 1, ColorCode: '#16a34a', Reason: '', BlueDescCoreAI: 1, IsShow: true },
+              { Timezone: '13:30 - 15:30', TimeCount: 4, TimezoneAbility: 4, AbilityDesc: 0, ColorCode: '#dc2626', Reason: 'Múi đỏ', BlueDescCoreAI: 0, IsShow: true },
+              { Timezone: '21:30 - 23:30', TimeCount: 0, TimezoneAbility: 0, AbilityDesc: -1, ColorCode: '#9ca3af', Reason: 'Khóa', BlueDescCoreAI: 0, IsShow: true },
+            ],
+          });
+        }
+        return respond(500, { Message: 'Slots error' });
+      }
+      if (req.url === MAINT_ENDPOINTS.getTimeZoneAbillity4DaysListGwAsync) {
+        if (appt4DaysMode === 'ok') {
+          return respond(200, {
+            Data: [
+              { Timezone: '10:00 - 12:00', Date: '13-12-2026', DateForBinding: '13-12-2026', AbilityDesc: 1, BlueDescCoreAI: 1 },
+              { Timezone: '15:30 - 17:30', Date: '14-12-2026', DateForBinding: '14-12-2026', AbilityDesc: 0, BlueDescCoreAI: 0 },
+            ],
+          });
+        }
+        return respond(500, { Message: '4days error' });
+      }
+      if (req.url === MAINT_ENDPOINTS.getContractFromMicro) {
+        return respond(200, { Data: { maintenancecontract: [{ objid: 3201, contract: 'SGN320100' }] } });
+      }
+      if (req.url === MAINT_ENDPOINTS.getListContractInfo) {
+        return respond(200, {
+          Data: {
+            splist: [{ id: 7201, objid: 3201, finalstatus: 10, flag: 1, timezoneblue: apptReadbackTz }],
+            splistdetail: [{ supportlistid: 7201 }],
+          },
+        });
+      }
+      if (req.url === MAINT_ENDPOINTS.getAppointmentHistory) {
+        return respond(200, { Data: [] });
+      }
+      if (req.url === MAINT_ENDPOINTS.updateAppointmentGw) {
+        return respond(200, {
+          Succeeded: apptWriteMode === 'ok',
+          Data: { Appointment_Result: apptWriteMode === 'ok' ? 1 : 0, Message: apptWriteMode === 'ok' ? 'OK' : 'Denied' },
+        });
+      }
       respond(500, { Message: 'Unexpected appointment request' });
     });
 
@@ -2430,21 +2504,33 @@ export async function runTicketSafetyTests() {
       assert.equal(mismatchIds.reason, 'invalid_target_ids');
       assert.equal(apptCalls.length, 0);
 
-      for (const extra of [{}, { permissions: null }, { initAndErrors: null }, { comboConfig: [] }]) {
-        const blocked = await fetchMaintenanceAppointmentSlots({
-          contract: sampleContract, ticket: sampleTicket, initAndErrors: sampleInits,
-          comboConfig: apptCombo, permissions: { IsTINPNC: false },
-          userLogin: 'demo.ktv', appointmentDate: '2026-12-12', ...extra,
-        });
-        assert.equal(blocked.reason, 'unverified_appointment_read_context');
-        assert.equal(apptCalls.length, 0);
-      }
+      // Live 2-step appointment read (SubTeam + 1-day slots) and 4-day blue2 read
+      const liveAppt = await fetchMaintenanceAppointmentSlots({
+        contract: sampleContract, ticket: sampleTicket, initAndErrors: sampleInits,
+        comboConfig: apptCombo, permissions: { IsTINPNC: false },
+        userLogin: 'demo.ktv', appointmentDate: '2026-12-12',
+      });
+      assert.equal(liveAppt.status, 'ok');
+      assert.equal(liveAppt.mode, 'live');
+      assert.equal(apptCalls.some((c) => c.url === MAINT_ENDPOINTS.optimalAssignGetSubTeamIdMain), true);
+      assert.equal(apptCalls.some((c) => c.url === MAINT_ENDPOINTS.getTimeZoneAbillityListGwAsync), true);
+
+      const live4Days = await fetchMaintenanceAppointment4DaysSlots({
+        contract: sampleContract, ticket: sampleTicket, subTeam: liveAppt.data.subTeam,
+        initAndErrors: sampleInits, comboConfig: apptCombo, permissions: { IsTINPNC: false },
+        userLogin: 'demo.ktv', appointmentDate: '2026-12-12',
+      });
+      assert.equal(live4Days.status, 'ok');
+      assert.equal(live4Days.data.length, 1);
+      assert.equal(live4Days.data[0].timezone, '10:00 - 12:00');
+      const req4Days = apptCalls.find((c) => c.url === MAINT_ENDPOINTS.getTimeZoneAbillity4DaysListGwAsync);
+      assert.equal(req4Days.body.apiType, 0);
+
       const sampleAppt = await fetchMaintenanceAppointmentSlots({
         contract: sampleContract, ticket: sampleTicket, comboConfig: apptCombo,
         userLogin: 'demo.ktv', appointmentDate: '2026-12-12', forceDemo: true,
       });
       assert.equal(sampleAppt.mode, 'demo');
-      assert.equal(apptCalls.length, 0);
 
       const callsBeforePreview = apptCalls.length;
       const validApptArgs = {
@@ -2458,7 +2544,7 @@ export async function runTicketSafetyTests() {
         permissions: { IsTINPNC: false },
         initAndErrors: sampleInits,
         comboConfig: apptCombo,
-        appointmentData: sampleAppt.data,
+        appointmentData: liveAppt.data,
         appointmentDate: '2026-12-12',
         timezone: '08:00 - 10:00',
         causeId: '1',
@@ -2483,9 +2569,19 @@ export async function runTicketSafetyTests() {
         ...validApptArgs,
         timezone: '13:30 - 15:30',
       });
-      assert.equal(redSlotBlocked.status, 'error');
-      assert.equal(redSlotBlocked.reason, 'unverified_4days_timezone_live');
+      assert.equal(redSlotBlocked.status, 'validation_error');
+      assert.equal(redSlotBlocked.reason, 'missing_red_slot_blue2');
       assert.equal(redSlotBlocked.mutationAttempted, false);
+
+      const redSlotOk = buildMaintenanceAppointmentPreview({
+        ...validApptArgs,
+        timezone: '13:30 - 15:30',
+        blue2Slot: live4Days.data[0],
+      });
+      assert.equal(redSlotOk.status, 'ok');
+      assert.equal(redSlotOk.payload.IsBlue, 1);
+      assert.equal(redSlotOk.payload.TimezoneBlue2, '10:00 - 12:00');
+      assert.equal(redSlotOk.payload.AppointmentDateBlue2, '13-12-2026');
 
       const lockedSlotBlocked = buildMaintenanceAppointmentPreview({
         ...validApptArgs,
@@ -2498,7 +2594,7 @@ export async function runTicketSafetyTests() {
         { ...validApptArgs, expectedContract: 'OTHER999' },
         { ...validApptArgs, ticket: { ...sampleTicket, statusBucket: 'complete' } },
         { ...validApptArgs, appointmentDate: '2026-12-13' },
-        { ...validApptArgs, appointmentData: { ...sampleAppt.data, mode: 'live' } },
+        { ...validApptArgs, appointmentData: { ...liveAppt.data, mode: 'other' } },
         { ...validApptArgs, timezone: '' },
         { ...validApptArgs, permissions: null },
         { ...validApptArgs, comboConfig: [], causeId: '1' },
@@ -2509,6 +2605,24 @@ export async function runTicketSafetyTests() {
         assert.equal(res.mutationAttempted, false);
       }
       assert.equal(apptCalls.length, callsBeforePreview, 'Appointment preview must send ZERO network requests');
+
+      // Controlled live updateMaintenanceAppointment: cancelled, mismatch -> unknown, match -> succeeded
+      const cancelAppt = await updateMaintenanceAppointment({ ...validApptArgs, beforeDispatch: () => false });
+      assert.equal(cancelAppt.status, 'cancelled');
+      assert.equal(apptCalls.filter((c) => c.url === MAINT_ENDPOINTS.updateAppointmentGw).length, 0);
+
+      apptReadbackTz = '17:30 - 19:30';
+      const mismatchAppt = await updateMaintenanceAppointment(validApptArgs);
+      assert.equal(mismatchAppt.status, 'unknown');
+      assert.equal(apptCalls.filter((c) => c.url === MAINT_ENDPOINTS.updateAppointmentGw).length, 1);
+
+      apptCalls.length = 0;
+      apptReadbackTz = '08:00 - 10:00';
+      const okAppt = await updateMaintenanceAppointment(validApptArgs);
+      assert.equal(okAppt.status, 'ok');
+      assert.equal(okAppt.outcome, 'succeeded');
+      assert.equal(okAppt.verification, 'readback_matched');
+      assert.equal(apptCalls.filter((c) => c.url === MAINT_ENDPOINTS.updateAppointmentGw).length, 1);
     } finally {
       env.restore();
     }
@@ -2691,6 +2805,10 @@ export async function runTicketSafetyTests() {
       MAINT_ENDPOINTS.saveErrors,
       MAINT_ENDPOINTS.updateDiscussion,
       MAINT_ENDPOINTS.returnFinalStatus,
+      MAINT_ENDPOINTS.replyDiscussion,
+      MAINT_ENDPOINTS.updateAssignManualGwV2,
+      MAINT_ENDPOINTS.updateAppointmentGw,
+      MAINT_ENDPOINTS.updatePriorityAssignmentGw,
     ]);
     let decryptHandler = () => ({
       Succeeded: true,
@@ -2892,6 +3010,141 @@ export async function runTicketSafetyTests() {
       assert.equal(env.calls.some((c) => c.url === MAINT_ENDPOINTS.updateDiscussion), false);
     } finally {
       env.restore();
+    }
+  }
+
+  // 34. Controlled live write verification for BT Urgent Reply, Demarcation Reassign & Priority
+  {
+    let urgentStatusAfter = 2;
+    let urgentNoteAfter = 'Đã hẹn khách lúc 15h';
+    let empAfter = 'EMP900';
+    let prioGroupStatus = 2;
+    let prioUrgentNewAfter = 0;
+    const calls34 = [];
+    const env34 = createGmMockEnv((req, respond) => {
+      calls34.push(req);
+      if (req.url === MAINT_ENDPOINTS.getContractFromMicro) {
+        return respond(200, { Data: { maintenancecontract: [{ objid: 6601, contract: 'SGN660100' }] } });
+      }
+      if (req.url === MAINT_ENDPOINTS.getListContractInfo) {
+        return respond(200, {
+          Data: {
+            splist: [{ id: 8801, objid: 6601, finalstatus: 10, flag: 1, urgentnew: prioUrgentNewAfter, assignmentcodeemp: empAfter }],
+            splistdetail: [{ supportlistid: 8801, reprename: 'A' }],
+          },
+        });
+      }
+      if (req.url === MAINT_ENDPOINTS.replyDiscussion) {
+        return respond(200, { Succeeded: true, Data: 1 });
+      }
+      if (req.url === MAINT_ENDPOINTS.getCustomerUrgentDetail) {
+        return respond(200, {
+          Data: [{
+            Id: 502,
+            UrgentNumber: 2,
+            Status: urgentStatusAfter,
+            UrgentType: 2,
+            Department: 'CSKH',
+            CreateAt: '2026-12-11T09:00:00',
+            CreateBy: 'cskh.demo',
+            Note: 'Gấp',
+            ReplyInfos: [{ UrgentNumber: 1, Note: urgentNoteAfter }],
+          }],
+        });
+      }
+      if (req.url === MAINT_ENDPOINTS.updateAssignManualGwV2) {
+        return respond(200, { Succeeded: true, Data: { Result: 1, ResultDes: 'OK' } });
+      }
+      if (req.url === MAINT_ENDPOINTS.getHistoryReleaseOnline) {
+        return respond(200, { Data: [] });
+      }
+      if (req.url === MAINT_ENDPOINTS.getInfoBySupId) {
+        return respond(200, { Data: { GroupIdStatus: prioGroupStatus } });
+      }
+      if (req.url === MAINT_ENDPOINTS.updatePriorityAssignmentGw) {
+        return respond(200, { Succeeded: true, Data: { Result: 1, ResultDesc: 'OK' } });
+      }
+      return respond(404, {});
+    });
+    try {
+      const urgentArgs = {
+        contract: 'SGN660100',
+        expectedContract: 'SGN660100',
+        objId: 6601,
+        supId: 8801,
+        ticketCode: 'SR-6601',
+        account: 'ktv.test',
+        latest: { id: 502, urgentNumber: 2, status: 1, replyValid: true },
+        urgentItems: [{ id: 502, urgentNumber: 2, status: 1, replyValid: true }],
+        status: 2,
+        notes: 'Đã hẹn khách lúc 15h',
+        comboConfig: [{ ParentName: 'TicketUrgentProgressStatus', Datas: [{ Value: 1, Tittle: 'Đang xử lý' }, { Value: 2, Tittle: 'Đã xử lý' }] }],
+        backlogs: [10],
+        finalStatus: 10,
+      };
+      assert.equal((await replyMaintenanceUrgentDiscussion({ ...urgentArgs, beforeDispatch: () => false })).status, 'cancelled');
+      urgentStatusAfter = 1;
+      assert.equal((await replyMaintenanceUrgentDiscussion(urgentArgs)).status, 'unknown');
+      urgentStatusAfter = 2;
+      const urgentOk = await replyMaintenanceUrgentDiscussion(urgentArgs);
+      assert.equal(urgentOk.status, 'ok');
+      assert.equal(urgentOk.verification, 'readback_matched');
+
+      const demarcArgs = {
+        contract: 'SGN660100',
+        expectedContract: 'SGN660100',
+        objId: 6601,
+        supId: 8801,
+        supporter: 'TIN',
+        account: 'ktv.test',
+        partnerId: '22',
+        blockId: '55',
+        employeeCode: 'EMP900',
+        causeId: 1,
+        catalogData: {
+          canLoad: true,
+          partners: [{ partnerId: '22', title: 'TIN', ownerType: 1 }],
+          blocks: [{ partnerId: '22', id: '55', title: 'Block 55' }],
+          employees: [{ partnerId: '22', blockId: '55', codeEmployee: 'EMP900', insideAccount: 'ktv.emp' }],
+        },
+        comboConfig: [{ ParentName: 'MaintenanceReasonAssignManual', Datas: [{ Value: 1, Tittle: 'Điều phối' }] }],
+      };
+      assert.equal((await reassignMaintenanceTicket({ ...demarcArgs, beforeDispatch: () => false })).status, 'cancelled');
+      empAfter = 'EMP000';
+      assert.equal((await reassignMaintenanceTicket(demarcArgs)).status, 'unknown');
+      empAfter = 'EMP900';
+      const demarcOk = await reassignMaintenanceTicket(demarcArgs);
+      assert.equal(demarcOk.status, 'ok');
+      assert.equal(demarcOk.verification, 'readback_matched');
+
+      const prioArgs = {
+        contract: 'SGN660100',
+        expectedContract: 'SGN660100',
+        objId: 6601,
+        supId: 8801,
+        deptId: 10,
+        finalStatus: 10,
+        backlogs: [10],
+        account: 'ktv.test',
+        priorityData: {
+          item: { deptId: 10, infDivName: 'TIN', quotaPriorityUsed: 1, quotaPriorityTotal: 5, quotaHandleAssignUsed: 0, quotaHandleAssignUsedTotal: 10 },
+        },
+      };
+      calls34.length = 0;
+      prioGroupStatus = 2;
+      const prioNotBacklog = await updateMaintenancePriority(prioArgs);
+      assert.equal(prioNotBacklog.reason, 'not_backlog_ticket');
+      assert.equal(calls34.filter((c) => c.url === MAINT_ENDPOINTS.updatePriorityAssignmentGw).length, 0);
+
+      prioGroupStatus = 1;
+      prioUrgentNewAfter = 0;
+      assert.equal((await updateMaintenancePriority(prioArgs)).status, 'unknown');
+      prioUrgentNewAfter = 4;
+      const prioOk = await updateMaintenancePriority(prioArgs);
+      assert.equal(prioOk.status, 'ok');
+      assert.equal(prioOk.verification, 'readback_matched');
+    } finally {
+      env34.restore();
     }
   }
 

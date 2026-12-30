@@ -173,6 +173,7 @@ import {
   canReturnMaintenanceTicketStatus,
   enrichMaintenanceErrorCatalog,
   evaluateMaintenanceCameraCloud,
+  fetchMaintenanceAppointment4DaysSlots,
   fetchMaintenanceAppointmentHistory,
   fetchMaintenanceAppointmentSlots,
   fetchMaintenanceAssignHistory,
@@ -196,11 +197,15 @@ import {
   maintMatchesErrorTreeAncestors,
   normalizeMaintenanceMaterials,
   parseMaintenanceComboOptions,
+  reassignMaintenanceTicket,
+  replyMaintenanceUrgentDiscussion,
   returnMaintenanceTicketStatus,
   selectActiveMaintenanceTicket,
   swapMaintenanceLastTicket,
+  updateMaintenanceAppointment,
   updateMaintenanceEquipments,
   updateMaintenanceErrorComplete,
+  updateMaintenancePriority,
   updateMaintenanceServiceInit,
   updateMaintenanceTicketInfoAndStatus,
   validateMaintenanceMaterials,
@@ -745,6 +750,10 @@ export function mountRemoteInside({
     maintAppointmentDraft: null,
     maintAppointmentPreview: null,
     maintAppointmentPreviewError: '',
+    maintAppointment4DaysLoading: false,
+    maintAppointment4DaysError: '',
+    maintAppointment4DaysSlots: [],
+    maintAppointment4DaysSeq: 0,
     maintPriorityPreview: null,
     maintPriorityPreviewError: '',
     recallLoading: false,
@@ -4470,27 +4479,64 @@ export function mountRemoteInside({
   }
 
   /**
-   * Khóa thao tác gửi phản hồi giục tiến độ lên FOX-ERP vì chưa xác minh trường đọc lại trên ReplyInfos.
+   * Gửi phản hồi giục tiến độ BT lên FOX-ERP (xác nhận 2 bước + preflight + gửi 1 lần + đọc lại đối chiếu).
    */
-  function handleMaintSendUrgentReplyBlocked() {
-    const msg =
-      'Tạm khóa gửi phản hồi giục tiến độ trực tiếp lên FOX-ERP (unverified_urgent_reply_readback): chưa xác minh đầy đủ trường đọc lại trên ReplyInfos sau khi lưu.';
-    if (
-      state.confirmAction &&
-      state.confirmAction.id === 'maint_ticket' &&
-      state.maintTab === 'lookup' &&
-      state.maintLookupKind === 'urgent'
-    ) {
-      state.maintUrgentPreviewError = msg;
-      renderConfirm();
-    }
-    return {
-      status: 'error',
-      reason: 'unverified_urgent_reply_readback',
-      outcome: 'failed',
-      mutationAttempted: false,
-      message: msg,
-    };
+  function handleMaintSendUrgentReply() {
+    let previewRes = null;
+    return runMaintMutation({
+      busyKey: 'urgent_reply',
+      pendingText: 'Đang gửi phản hồi giục tiến độ lên FOX-ERP…',
+      fallbackErr: 'Cập nhật giục tiến độ không thành công.',
+      logAction: 'Phản hồi giục tiến độ BT',
+      validateSync: (snap) => {
+        const res = handleMaintPreviewUrgentReply();
+        if (!res || res.status !== 'ok') {
+          return {
+            status: (res && res.status) || 'validation_error',
+            message: (res && res.message) || 'Chưa đủ điều kiện gửi phản hồi giục tiến độ.',
+          };
+        }
+        previewRes = res;
+        return null;
+      },
+      fn: (snap, beforeDispatch) => {
+        const urgentData = (state.maintLookupData && state.maintLookupData.urgent) || {};
+        const draft = state.maintUrgentReplyDraft || {};
+        return replyMaintenanceUrgentDiscussion({
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          objId: snap.objId,
+          supId: snap.supId,
+          ticketCode:
+            (snap.ticketCopy && (snap.ticketCopy.srCode || (snap.ticketCopy.raw && snap.ticketCopy.raw.SrCode))) ||
+            '',
+          account: snap.accountModify,
+          latest: urgentData.latest || null,
+          urgentItems: urgentData.items || [],
+          status: draft.status,
+          notes: draft.notes,
+          comboConfig: (snap.infoDraft && snap.infoDraft.comboConfigCopy) || state.maintComboConfig || [],
+          backlogs: state.maintTicketStatusCfg && state.maintTicketStatusCfg.Backlogs,
+          finalStatus: snap.finalStatus,
+          beforeDispatch,
+        });
+      },
+      onOk: (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        state.maintUrgentReplyPreview = null;
+        state.maintUrgentPreviewError = '';
+        if (res.ticket) {
+          state.maintTicket = res.ticket;
+          syncMaintTicketIntoList(res.ticket);
+        }
+        if (res.urgentData) {
+          state.maintLookupData = { ...(state.maintLookupData || {}), urgent: res.urgentData };
+          maintSyncUrgentDraftFromData(snap.contract, snap.objId, snap.supId, res.urgentData, {
+            resetDraft: true,
+          });
+        }
+      },
+    });
   }
 
   function maintBuildDemarcationTicketKey(contract, objId, supId, ticket) {
@@ -4695,27 +4741,55 @@ export function mountRemoteInside({
   }
 
   /**
-   * Khóa thao tác gửi Phân tuyến bảo trì lên FOX-ERP cho tới khi xác minh giao thức ghi & đọc lại.
+   * Gửi Phân tuyến bảo trì BT lên FOX-ERP (7 keys chuẩn, xác nhận 2 bước + preflight + gửi 1 lần + đọc lại).
    */
-  function handleMaintSendDemarcationBlocked() {
-    const msg =
-      `Tạm khóa gửi Phân tuyến bảo trì lên FOX-ERP (${MAINT_DEMARCATION_LOCK_REASON}): chưa xác minh đầy đủ kết quả ghi thật và đọc lại sau khi phân tuyến.`;
-    if (
-      state.confirmAction &&
-      state.confirmAction.id === 'maint_ticket' &&
-      state.maintTab === 'lookup' &&
-      state.maintLookupKind === 'demarcation'
-    ) {
-      state.maintDemarcationPreviewError = msg;
-      renderConfirm();
-    }
-    return {
-      status: 'error',
-      reason: MAINT_DEMARCATION_LOCK_REASON,
-      outcome: 'failed',
-      mutationAttempted: false,
-      message: msg,
-    };
+  function handleMaintSendDemarcation() {
+    return runMaintMutation({
+      busyKey: 'reassign_demarcation',
+      pendingText: 'Đang gửi Phân tuyến bảo trì lên FOX-ERP…',
+      fallbackErr: 'Phân tuyến bảo trì không thành công.',
+      logAction: 'Phân tuyến bảo trì BT',
+      validateSync: () => {
+        const res = handleMaintPreviewDemarcation();
+        if (!res || res.status !== 'ok') {
+          return {
+            status: (res && res.status) || 'validation_error',
+            message: (res && res.message) || 'Chưa đủ điều kiện gửi Phân tuyến bảo trì.',
+          };
+        }
+        return null;
+      },
+      fn: (snap, beforeDispatch) => {
+        const ticket = snap.ticketCopy || {};
+        const draft = state.maintDemarcationDraft || {};
+        return reassignMaintenanceTicket({
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          objId: snap.objId,
+          supId: snap.supId,
+          supporter: ticket.supporter || (ticket.raw && ticket.raw.Partner) || '',
+          account: snap.accountModify,
+          partnerId: draft.partnerId,
+          blockId: draft.blockId,
+          employeeCode: draft.employeeCode,
+          causeId: draft.causeId,
+          note: draft.note,
+          catalogData: (state.maintLookupData && state.maintLookupData.demarcation) || null,
+          comboConfig: (snap.infoDraft && snap.infoDraft.comboConfigCopy) || state.maintComboConfig || [],
+          beforeDispatch,
+        });
+      },
+      onOk: (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        state.maintDemarcationPreview = null;
+        state.maintDemarcationPreviewError = '';
+        if (res.ticket) {
+          state.maintTicket = res.ticket;
+          syncMaintTicketIntoList(res.ticket);
+          applyMaintTicketDraft(res.ticket, state.maintMaterials, state.maintInitAndErrors);
+        }
+      },
+    });
   }
 
   function maintBuildSimpleTicketKey(contract, objId, supId) {
@@ -4734,6 +4808,9 @@ export function mountRemoteInside({
       state.maintAppointmentDraft = null;
       state.maintAppointmentPreview = null;
       state.maintAppointmentPreviewError = '';
+      state.maintAppointment4DaysLoading = false;
+      state.maintAppointment4DaysError = '';
+      state.maintAppointment4DaysSlots = [];
       return;
     }
     const ticketKey = maintBuildSimpleTicketKey(contractStr, objId, supId);
@@ -4756,10 +4833,79 @@ export function mountRemoteInside({
       ticketKey,
       appointmentDate: dataDate,
       timezone: '',
+      blue2Slot: null,
       causeId: prevCause,
     };
     state.maintAppointmentPreview = null;
     state.maintAppointmentPreviewError = '';
+    state.maintAppointment4DaysLoading = false;
+    state.maintAppointment4DaysError = '';
+    state.maintAppointment4DaysSlots = [];
+  }
+
+  /**
+   * Tải danh sách múi xanh 4 ngày (Blue2) khi người dùng chọn múi đỏ (AbilityDesc === 0).
+   */
+  async function loadMaintAppointment4DaysSlots() {
+    if (isAnyTicketWriteBusy()) return;
+    const contract = state.maintContract;
+    const ticket = state.maintTicket;
+    const apptData = state.maintLookupData ? state.maintLookupData.appointment_tick : null;
+    const draft = state.maintAppointmentDraft;
+    if (!contract || !ticket || !apptData || !draft || !draft.appointmentDate) return;
+    const userLogin = String((state.maintUserInfo && state.maintUserInfo.UserName) || '').trim();
+    if (!userLogin) return;
+
+    const seq = (Number(state.maintAppointment4DaysSeq) || 0) + 1;
+    state.maintAppointment4DaysSeq = seq;
+    state.maintAppointment4DaysLoading = true;
+    state.maintAppointment4DaysError = '';
+    state.maintAppointment4DaysSlots = [];
+    renderConfirm();
+    const expectedGen = Number(state.confirmGeneration) || 0;
+    const expectedReqSeq = Number(state.maintReqSeq) || 0;
+    const expectedLookupSeq = Number(state.maintLookupSeq) || 0;
+    const stillCurrent = () =>
+      (Number(state.maintAppointment4DaysSeq) || 0) === seq &&
+      (Number(state.confirmGeneration) || 0) === expectedGen &&
+      (Number(state.maintReqSeq) || 0) === expectedReqSeq &&
+      (Number(state.maintLookupSeq) || 0) === expectedLookupSeq &&
+      state.confirmAction &&
+      state.confirmAction.id === 'maint_ticket' &&
+      state.maintTab === 'lookup' &&
+      state.maintLookupKind === 'appointment_tick';
+
+    try {
+      const res = await fetchMaintenanceAppointment4DaysSlots({
+        contract,
+        ticket,
+        subTeam: apptData.subTeam,
+        initAndErrors: state.maintInitAndErrors || [],
+        catalogInit: state.maintCatalogInit || null,
+        comboConfig: state.maintComboConfig || [],
+        permissions: state.maintPermissions || null,
+        userLogin,
+        appointmentDate: draft.appointmentDate,
+      });
+      if (!stillCurrent()) return;
+      if (res && res.status === 'ok') {
+        state.maintAppointment4DaysSlots = Array.isArray(res.data) ? res.data : [];
+        if (state.maintAppointment4DaysSlots.length === 0) {
+          state.maintAppointment4DaysError = 'Không tìm thấy múi xanh 4 ngày khả dụng.';
+        }
+      } else {
+        state.maintAppointment4DaysError =
+          (res && res.message) || 'Không tải được múi xanh 4 ngày.';
+      }
+    } catch {
+      if (!stillCurrent()) return;
+      state.maintAppointment4DaysError = 'Lỗi tải múi xanh 4 ngày.';
+    } finally {
+      if (stillCurrent()) {
+        state.maintAppointment4DaysLoading = false;
+        renderConfirm();
+      }
+    }
   }
 
   /**
@@ -4872,6 +5018,7 @@ export function mountRemoteInside({
       appointmentData: data,
       appointmentDate: state.maintAppointmentDraft.appointmentDate,
       timezone: state.maintAppointmentDraft.timezone,
+      blue2Slot: state.maintAppointmentDraft.blue2Slot || null,
       causeId: state.maintAppointmentDraft.causeId,
     });
     if (res.status === 'ok') {
@@ -4887,27 +5034,57 @@ export function mountRemoteInside({
   }
 
   /**
-   * Khóa thao tác gửi Tích hẹn bảo trì lên FOX-ERP cho tới khi xác minh API 4 ngày và kết quả ghi/đọc lại.
+   * Gửi Tích hẹn bảo trì BT lên FOX-ERP (xác nhận 2 bước + preflight + gửi 1 lần + đọc lại đối chiếu).
    */
-  function handleMaintSendAppointmentBlocked() {
-    const msg =
-      `Tạm khóa gửi Tích hẹn bảo trì lên FOX-ERP (${MAINT_APPOINTMENT_LOCK_REASON}): chưa xác minh đầy đủ giao thức ghi và đọc lại sau khi tích hẹn.`;
-    if (
-      state.confirmAction &&
-      state.confirmAction.id === 'maint_ticket' &&
-      state.maintTab === 'lookup' &&
-      state.maintLookupKind === 'appointment_tick'
-    ) {
-      state.maintAppointmentPreviewError = msg;
-      renderConfirm();
-    }
-    return {
-      status: 'error',
-      reason: MAINT_APPOINTMENT_LOCK_REASON,
-      outcome: 'failed',
-      mutationAttempted: false,
-      message: msg,
-    };
+  function handleMaintSendAppointment() {
+    return runMaintMutation({
+      busyKey: 'update_appointment',
+      pendingText: 'Đang gửi Tích hẹn bảo trì lên FOX-ERP…',
+      fallbackErr: 'Tích hẹn bảo trì không thành công.',
+      logAction: 'Tích hẹn bảo trì BT',
+      validateSync: () => {
+        const res = handleMaintPreviewAppointment();
+        if (!res || res.status !== 'ok') {
+          return {
+            status: (res && res.status) || 'validation_error',
+            message: (res && res.message) || 'Chưa đủ điều kiện gửi Tích hẹn bảo trì.',
+          };
+        }
+        return null;
+      },
+      fn: (snap, beforeDispatch) => {
+        const draft = state.maintAppointmentDraft || {};
+        return updateMaintenanceAppointment({
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          objId: snap.objId,
+          supId: snap.supId,
+          account: snap.accountModify,
+          ticket: snap.ticketCopy || state.maintTicket,
+          contractObj: state.maintContract,
+          permissions: state.maintPermissions || null,
+          initAndErrors: state.maintInitAndErrors || [],
+          catalogInit: state.maintCatalogInit || null,
+          comboConfig: (snap.infoDraft && snap.infoDraft.comboConfigCopy) || state.maintComboConfig || [],
+          appointmentData: (state.maintLookupData && state.maintLookupData.appointment_tick) || null,
+          appointmentDate: draft.appointmentDate,
+          timezone: draft.timezone,
+          blue2Slot: draft.blue2Slot || null,
+          causeId: draft.causeId,
+          beforeDispatch,
+        });
+      },
+      onOk: (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        state.maintAppointmentPreview = null;
+        state.maintAppointmentPreviewError = '';
+        if (res.ticket) {
+          state.maintTicket = res.ticket;
+          syncMaintTicketIntoList(res.ticket);
+          applyMaintTicketDraft(res.ticket, state.maintMaterials, state.maintInitAndErrors);
+        }
+      },
+    });
   }
 
   /**
@@ -5001,27 +5178,51 @@ export function mountRemoteInside({
   }
 
   /**
-   * Khóa thao tác gửi Ưu tiên phân công bảo trì lên FOX-ERP cho tới khi xác minh kết quả ghi & đọc lại.
+   * Gửi Ưu tiên phân công BT lên FOX-ERP (kiểm tra phiếu tồn qua get-info-by-supid + 2 bước + đọc lại).
    */
-  function handleMaintSendPriorityBlocked() {
-    const msg =
-      `Tạm khóa gửi Ưu tiên bảo trì lên FOX-ERP (${MAINT_PRIORITY_LOCK_REASON}): chưa xác minh kết quả ghi thật và đọc lại trên FOX-ERP.`;
-    if (
-      state.confirmAction &&
-      state.confirmAction.id === 'maint_ticket' &&
-      state.maintTab === 'lookup' &&
-      state.maintLookupKind === 'priority'
-    ) {
-      state.maintPriorityPreviewError = msg;
-      renderConfirm();
-    }
-    return {
-      status: 'error',
-      reason: MAINT_PRIORITY_LOCK_REASON,
-      outcome: 'failed',
-      mutationAttempted: false,
-      message: msg,
-    };
+  function handleMaintSendPriority() {
+    return runMaintMutation({
+      busyKey: 'update_priority',
+      pendingText: 'Đang kiểm tra phiếu tồn & gửi Ưu tiên lên FOX-ERP…',
+      fallbackErr: 'Cập nhật ưu tiên bảo trì không thành công.',
+      logAction: 'Ưu tiên phân công BT',
+      validateSync: () => {
+        const res = handleMaintPreviewPriority();
+        if (!res || res.status !== 'ok') {
+          return {
+            status: (res && res.status) || 'validation_error',
+            message: (res && res.message) || 'Chưa đủ điều kiện gửi Ưu tiên bảo trì.',
+          };
+        }
+        return null;
+      },
+      fn: (snap, beforeDispatch) => {
+        const ticket = snap.ticketCopy || state.maintTicket || {};
+        const deptId = ticketSafetyParseStrictInt(ticket.deptId ?? (ticket.raw && ticket.raw.DeptId)) || 0;
+        return updateMaintenancePriority({
+          contract: snap.contract,
+          expectedContract: snap.expectedContract,
+          objId: snap.objId,
+          supId: snap.supId,
+          deptId,
+          finalStatus: ticket.finalStatus,
+          backlogs: state.maintTicketStatusCfg && state.maintTicketStatusCfg.Backlogs,
+          account: snap.accountModify,
+          priorityData: (state.maintLookupData && state.maintLookupData.priority) || null,
+          beforeDispatch,
+        });
+      },
+      onOk: (res, snap, isCurrentOp) => {
+        if (!isCurrentOp()) return;
+        state.maintPriorityPreview = null;
+        state.maintPriorityPreviewError = '';
+        if (res.ticket) {
+          state.maintTicket = res.ticket;
+          syncMaintTicketIntoList(res.ticket);
+          applyMaintTicketDraft(res.ticket, state.maintMaterials, state.maintInitAndErrors);
+        }
+      },
+    });
   }
 
   /**
@@ -11113,7 +11314,7 @@ export function mountRemoteInside({
           el('div', { className: 'ri-confirm-input-wrap' }, [
             el('div', {
               className: 'ri-confirm-label',
-              text: `Soạn phản hồi lần ${data.latest.urgentNumber} (Chỉ xem trước cục bộ)`,
+              text: `Soạn phản hồi lần ${data.latest.urgentNumber}`,
             }),
             el('label', { className: 'ri-confirm-label', for: 'ri-maint-urgent-status', text: 'Kết quả xử lý' }),
             statusSelect,
@@ -11124,27 +11325,28 @@ export function mountRemoteInside({
                 type: 'button',
                 className: 'ri-secondary-btn',
                 disabled: isBusy || !canCompose,
-                text: 'Xem trước (không gửi)',
+                text: 'Xem trước payload',
                 onClick: () => {
                   if (!stillSameComposerCtx()) return;
                   handleMaintPreviewUrgentReply();
                 },
               }),
-              el('button', {
-                type: 'button',
-                className: 'ri-primary-btn',
-                disabled: true,
-                title: 'Tạm khóa gửi thật (unverified_urgent_reply_readback)',
-                text: 'Gửi lên FOX-ERP — đang khóa',
-                onClick: () => {
-                  if (!stillSameComposerCtx()) return;
-                  handleMaintSendUrgentReplyBlocked();
-                },
+              buildSheetArmedConfirmRow({
+                armKey: 'urgent_reply',
+                idleLabel: 'Gửi phản hồi lên FOX-ERP',
+                idleClass: 'ri-primary-btn',
+                confirmLabel: 'Xác nhận gửi phản hồi',
+                busyKey: 'urgent_reply',
+                armedField: 'maintArmedAction',
+                busyField: 'maintBusyKey',
+                disabled: isBusy || !canCompose,
+                title: 'Gửi phản hồi giục tiến độ 1 lần lên FOX-ERP và đọc lại đối chiếu.',
+                onConfirm: handleMaintSendUrgentReply,
               }),
             ]),
             el('div', {
               className: 'ri-field-hint',
-              text: 'Tạm khóa gửi thật (unverified_urgent_reply_readback): chưa xác minh đầy đủ trường đọc lại trên ReplyInfos sau khi ghi.',
+              text: 'Xác nhận 2 bước, gửi 1 lần không tự retry và tự đọc lại lịch sử giục tiến độ để xác minh.',
             }),
           ])
         );
@@ -11531,27 +11733,28 @@ export function mountRemoteInside({
                 type: 'button',
                 className: 'ri-secondary-btn',
                 disabled: isBusy || !canCompose,
-                text: 'Xem trước (không gửi)',
+                text: 'Xem trước payload',
                 onClick: () => {
                   if (!stillSameDemarcationCtx()) return;
                   handleMaintPreviewDemarcation();
                 },
               }),
-              el('button', {
-                type: 'button',
-                className: 'ri-primary-btn',
-                disabled: true,
-                title: `Tạm khóa gửi thật (${MAINT_DEMARCATION_LOCK_REASON})`,
-                text: 'Gửi lên FOX-ERP — đang khóa',
-                onClick: () => {
-                  if (!stillSameDemarcationCtx()) return;
-                  handleMaintSendDemarcationBlocked();
-                },
+              buildSheetArmedConfirmRow({
+                armKey: 'reassign_demarcation',
+                idleLabel: 'Gửi phân tuyến lên FOX-ERP',
+                idleClass: 'ri-primary-btn',
+                confirmLabel: 'Xác nhận phân tuyến',
+                busyKey: 'reassign_demarcation',
+                armedField: 'maintArmedAction',
+                busyField: 'maintBusyKey',
+                disabled: isBusy || !canCompose,
+                title: 'Gửi lệnh phân tuyến bảo trì 1 lần lên FOX-ERP (7 trường chuẩn, không gửi ô Ghi chú) và đọc lại xác minh.',
+                onConfirm: handleMaintSendDemarcation,
               }),
             ]),
             el('div', {
               className: 'ri-field-hint',
-              text: `Tạm khóa gửi thật (${MAINT_DEMARCATION_LOCK_REASON}): mới mở đọc danh mục và xem trước cục bộ; chưa mở ghi/đọc lại Phân tuyến bảo trì.`,
+              text: 'Xác nhận 2 bước, gửi 1 lần và tự đọc lại nhân sự phụ trách (API FOX-ERP chỉ nhận 7 trường chuẩn, không gửi ô Ghi chú).',
             }),
           ])
         );
@@ -11794,13 +11997,13 @@ export function mountRemoteInside({
               'div',
               { className: 'ri-history-list' },
               slots.map((slot, idx) => {
-                const isSelectable = slot.abilityDesc === 1;
+                const isSelectable = slot.abilityDesc === 1 || slot.abilityDesc === 0;
                 const isRed = slot.abilityDesc === 0;
                 const isPicked = Boolean(draft.timezone && draft.timezone === slot.timezone);
-                const statusLabel = isSelectable
+                const statusLabel = slot.abilityDesc === 1
                   ? 'Khả dụng'
                   : isRed
-                  ? 'Múi đỏ (cần API 4 ngày — khóa chọn)'
+                  ? 'Múi đỏ (chọn thêm múi xanh 4 ngày)'
                   : `Đang khóa (${slot.abilityDesc})`;
                 return el('div', { className: 'ri-history-card' }, [
                   el('div', {
@@ -11817,12 +12020,87 @@ export function mountRemoteInside({
                       id: `ri-maint-appt-slot-${idx}`,
                       className: isPicked ? 'ri-primary-btn' : 'ri-secondary-btn',
                       disabled: isBusy || !canCompose || !isSelectable,
-                      text: isPicked ? 'Đã chọn múi này' : isSelectable ? 'Chọn múi này' : 'Không khả dụng',
+                      text: isPicked
+                        ? isRed
+                          ? 'Đã chọn múi đỏ'
+                          : 'Đã chọn múi này'
+                        : isSelectable
+                        ? isRed
+                          ? 'Chọn múi đỏ'
+                          : 'Chọn múi này'
+                        : 'Không khả dụng',
                       onClick: () => {
                         if (!stillSameApptCtx() || !isSelectable) return;
                         state.maintAppointmentDraft = {
                           ...state.maintAppointmentDraft,
                           timezone: slot.timezone,
+                          blue2Slot: null,
+                        };
+                        state.maintAppointmentPreview = null;
+                        state.maintAppointmentPreviewError = '';
+                        if (isRed) {
+                          loadMaintAppointment4DaysSlots();
+                        } else {
+                          state.maintAppointment4DaysLoading = false;
+                          state.maintAppointment4DaysError = '';
+                          state.maintAppointment4DaysSlots = [];
+                          renderConfirm();
+                        }
+                      },
+                    }),
+                  ]),
+                ]);
+              })
+            );
+
+      const pickedSlotObj = slots.find((s) => s && s.timezone === draft.timezone) || null;
+      const blue2Blocks = [];
+      if (pickedSlotObj && pickedSlotObj.abilityDesc === 0) {
+        if (state.maintAppointment4DaysLoading) {
+          blue2Blocks.push(
+            el('div', { className: 'ri-sheet-status is-loading' }, [
+              el('span', { className: 'ri-spinner' }),
+              el('span', { text: 'Đang tải múi xanh 4 ngày (Blue2)…' }),
+            ])
+          );
+        } else if (state.maintAppointment4DaysError) {
+          blue2Blocks.push(
+            el('div', { className: 'ri-sheet-status', 'data-tone': 'warn' }, [
+              el('div', { text: state.maintAppointment4DaysError }),
+            ])
+          );
+        }
+        const b2Slots = Array.isArray(state.maintAppointment4DaysSlots)
+          ? state.maintAppointment4DaysSlots
+          : [];
+        if (b2Slots.length > 0) {
+          blue2Blocks.push(
+            el('div', { className: 'ri-confirm-label', text: 'Chọn múi xanh 4 ngày song song (Blue2)' }),
+            el(
+              'div',
+              { className: 'ri-history-list' },
+              b2Slots.map((b2, bIdx) => {
+                const pickedB2 =
+                  draft.blue2Slot &&
+                  draft.blue2Slot.date === b2.date &&
+                  draft.blue2Slot.timezone === b2.timezone;
+                return el('div', { className: 'ri-history-card' }, [
+                  el('div', {
+                    className: 'ri-history-macs',
+                    text: `${b2.date} • ${b2.timezone}`,
+                  }),
+                  el('div', { className: 'ri-result-actions' }, [
+                    el('button', {
+                      type: 'button',
+                      id: `ri-maint-appt-blue2-${bIdx}`,
+                      className: pickedB2 ? 'ri-primary-btn' : 'ri-secondary-btn',
+                      disabled: isBusy || !canCompose,
+                      text: pickedB2 ? 'Đã chọn Blue2' : 'Chọn Blue2',
+                      onClick: () => {
+                        if (!stillSameApptCtx()) return;
+                        state.maintAppointmentDraft = {
+                          ...state.maintAppointmentDraft,
+                          blue2Slot: { ...b2 },
                         };
                         state.maintAppointmentPreview = null;
                         state.maintAppointmentPreviewError = '';
@@ -11832,7 +12110,10 @@ export function mountRemoteInside({
                   ]),
                 ]);
               })
-            );
+            )
+          );
+        }
+      }
 
       const feedbackContainer = el('div', {
         className: 'ri-maint-appt-feedback',
@@ -11849,39 +12130,42 @@ export function mountRemoteInside({
           dateInput,
           el('label', { className: 'ri-confirm-label', for: 'ri-maint-appt-cause', text: 'Lý do chuyển hẹn' }),
           causeSelect,
-          el('div', { className: 'ri-confirm-label', text: 'Danh sách múi hẹn (Chỉ đọc & chọn múi khả dụng)' }),
+          el('div', { className: 'ri-confirm-label', text: 'Danh sách múi hẹn' }),
           slotListEl,
+          ...blue2Blocks,
           el('div', { className: 'ri-result-actions' }, [
             el('button', {
               type: 'button',
               className: 'ri-secondary-btn',
               disabled: isBusy || !canCompose,
-              text: 'Xem trước (không gửi)',
+              text: 'Xem trước payload',
               onClick: () => {
                 if (!stillSameApptCtx()) return;
                 handleMaintPreviewAppointment();
               },
             }),
-            el('button', {
-              type: 'button',
-              className: 'ri-primary-btn',
-              disabled: true,
-              title: `Tạm khóa gửi thật (${MAINT_APPOINTMENT_LOCK_REASON})`,
-              text: 'Gửi lên FOX-ERP — đang khóa',
-              onClick: () => {
-                if (!stillSameApptCtx()) return;
-                handleMaintSendAppointmentBlocked();
-              },
+            buildSheetArmedConfirmRow({
+              armKey: 'update_appointment',
+              idleLabel: 'Gửi tích hẹn lên FOX-ERP',
+              idleClass: 'ri-primary-btn',
+              confirmLabel: 'Xác nhận tích hẹn',
+              busyKey: 'update_appointment',
+              armedField: 'maintArmedAction',
+              busyField: 'maintBusyKey',
+              disabled: isBusy || !canCompose,
+              title: 'Gửi Tích hẹn 1 lần lên FOX-ERP và đọc lại múi hẹn đối chiếu.',
+              onConfirm: handleMaintSendAppointment,
             }),
           ]),
           el('div', {
             className: 'ri-field-hint',
-            text: `Tạm khóa gửi thật (${MAINT_APPOINTMENT_LOCK_REASON}): chưa xác minh API 4 ngày (múi đỏ) và đọc lại sau khi gửi Tích hẹn.`,
+            text: 'Xác nhận 2 bước, gửi 1 lần và tự đọc lại múi hẹn/lịch sử. Nếu chọn múi đỏ cần chọn thêm 1 múi xanh 4 ngày (Blue2).',
           }),
         ])
       );
 
       const preview = state.maintAppointmentPreview;
+      const draftB2 = draft.blue2Slot || null;
       const previewMatchesCurrent = Boolean(
         canCompose &&
           !isBusy &&
@@ -11896,6 +12180,8 @@ export function mountRemoteInside({
           ticketSafetyParseStrictInt(preview.supId) === expectedSupId &&
           String(preview.appointmentDate || '') === String(draft.appointmentDate || '') &&
           String(preview.timezone || '') === String(draft.timezone || '') &&
+          String(preview.payload.TimezoneBlue2 || '') === String((draftB2 && draftB2.timezone) || '') &&
+          String(preview.payload.AppointmentDateBlue2 || '') === String((draftB2 && draftB2.date) || '') &&
           ticketSafetyParseStrictInt(preview.causeValue) === (ticketSafetyParseStrictInt(draft.causeId) || 0) &&
           String(preview.payload.LogonUser || '') === userAccount
       );
@@ -12032,33 +12318,34 @@ export function mountRemoteInside({
 
       blocks.push(
         el('div', { className: 'ri-confirm-input-wrap' }, [
-          el('div', { className: 'ri-confirm-label', text: 'Ưu tiên phân công (Chỉ xem trước cục bộ)' }),
+          el('div', { className: 'ri-confirm-label', text: 'Ưu tiên phân công' }),
           el('div', { className: 'ri-result-actions' }, [
             el('button', {
               type: 'button',
               className: 'ri-secondary-btn',
               disabled: isBusy || !canCompose,
-              text: 'Xem trước (không gửi)',
+              text: 'Xem trước payload',
               onClick: () => {
                 if (!stillSamePriorityCtx()) return;
                 handleMaintPreviewPriority();
               },
             }),
-            el('button', {
-              type: 'button',
-              className: 'ri-primary-btn',
-              disabled: true,
-              title: `Tạm khóa gửi thật (${MAINT_PRIORITY_LOCK_REASON})`,
-              text: 'Gửi lên FOX-ERP — đang khóa',
-              onClick: () => {
-                if (!stillSamePriorityCtx()) return;
-                handleMaintSendPriorityBlocked();
-              },
+            buildSheetArmedConfirmRow({
+              armKey: 'update_priority',
+              idleLabel: 'Gửi ưu tiên lên FOX-ERP',
+              idleClass: 'ri-primary-btn',
+              confirmLabel: 'Xác nhận ưu tiên',
+              busyKey: 'update_priority',
+              armedField: 'maintArmedAction',
+              busyField: 'maintBusyKey',
+              disabled: isBusy || !canCompose,
+              title: 'Kiểm tra trạng thái tồn live (get-info-by-supid), gửi Ưu tiên 1 lần và đọc lại UrgentNew=4.',
+              onConfirm: handleMaintSendPriority,
             }),
           ]),
           el('div', {
             className: 'ri-field-hint',
-            text: `Tạm khóa gửi thật (${MAINT_PRIORITY_LOCK_REASON}): chỉ đánh giá cục bộ; chưa xác minh trạng thái live tại thời điểm gửi.`,
+            text: 'Xác nhận 2 bước: tự kiểm tra phiếu tồn live qua get-info-by-supid, gửi 1 lần và đối chiếu UrgentNew=4.',
           }),
         ])
       );
@@ -20648,7 +20935,7 @@ export function mountRemoteInside({
           el('button', {
             type: 'button',
             className: 'ri-primary-btn',
-            text: 'Inside (7 lệnh + FOX-ERP)',
+            text: 'Inside (8 lệnh + FOX-ERP)',
             onClick: () =>
               jumpToPortalTab('http://inside.fpt.net/default.asp#remote-inside&portal=inside', 'inside'),
           }),

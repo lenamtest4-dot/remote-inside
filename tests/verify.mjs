@@ -2803,9 +2803,13 @@ async function runTests() {
 
   assert.match(describeDeploymentCompletionState({ status: 97 }), /Đã nhận ca.*kết quả thực tế có thể khác/);
   assert.match(describeDeploymentCompletionState({ status: 0 }), /Đang xử lý.*Hoàn tất phiếu TK/);
-  assert.doesNotMatch(describeDeploymentCompletionState({}), /Đang xử lý|Đã nhận ca/);
-  assert.doesNotMatch(describeDeploymentCompletionState({ status: '' }), /Đang xử lý|Đã nhận ca/);
-  assert.doesNotMatch(describeDeploymentCompletionState({ status: null }), /Đang xử lý|Đã nhận ca/);
+  assert.match(describeDeploymentCompletionState({ status: 2 }), /Đã Online.*Hoàn tất phiếu TK/);
+  assert.doesNotMatch(describeDeploymentCompletionState({ status: 2 }), /Tạm khóa/);
+  assert.match(describeDeploymentCompletionState({ status: 96 }), /Đang di chuyển.*Hoàn tất phiếu TK/);
+  assert.doesNotMatch(describeDeploymentCompletionState({ status: 96 }), /Tạm khóa/);
+  assert.doesNotMatch(describeDeploymentCompletionState({}), /Đang xử lý|Đã nhận ca|Tạm khóa/);
+  assert.doesNotMatch(describeDeploymentCompletionState({ status: '' }), /Đang xử lý|Đã nhận ca|Tạm khóa/);
+  assert.doesNotMatch(describeDeploymentCompletionState({ status: null }), /Đang xử lý|Đã nhận ca|Tạm khóa/);
 
   const realShapeSummary = normalizeTicketSummary({
     ObjId: 1000001,
@@ -7809,6 +7813,12 @@ async function runTests() {
     MAINT_ENDPOINTS.updateEquipment,
     MAINT_ENDPOINTS.ticketUpdateAndComplete,
     MAINT_ENDPOINTS.returnFinalStatus,
+    MAINT_ENDPOINTS.replyDiscussion,
+    MAINT_ENDPOINTS.updateAssignManualGwV2,
+    MAINT_ENDPOINTS.getTimeZoneAbillity4DaysListGwAsync,
+    MAINT_ENDPOINTS.updateAppointmentGw,
+    MAINT_ENDPOINTS.getInfoBySupId,
+    MAINT_ENDPOINTS.updatePriorityAssignmentGw,
     'get-info-errror-complete',
   ]) {
     assert.ok(userscriptContent.includes(token), `Userscript must include ${token}`);
